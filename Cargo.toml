@@ -1,0 +1,41 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+license = "MIT OR Apache-2.0"
+rust-version = "1.85"
+authors = ["LasFar"]
+repository = "https://github.com/OhLasFar/pixtray"
+
+[workspace.dependencies]
+anyhow = "1"
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+clap = { version = "4", features = ["derive"] }
+
+pixtray-core = { path = "crates/pixtray-core" }
+pixtray-capture = { path = "crates/pixtray-capture" }
+pixtray-annotate = { path = "crates/pixtray-annotate" }
+pixtray-bundle = { path = "crates/pixtray-bundle" }
+pixtray-mcp = { path = "crates/pixtray-mcp" }
+pixtray-ipc = { path = "crates/pixtray-ipc" }
+pixtray-media = { path = "crates/pixtray-media" }
+pixtray-security = { path = "crates/pixtray-security" }
+pixtray-app = { path = "crates/pixtray-app" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"

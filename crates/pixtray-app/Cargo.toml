@@ -1,0 +1,16 @@
+[package]
+name = "pixtray-app"
+description = "PixTray tray app and GUI shell"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+pixtray-core.workspace = true
+tracing.workspace = true
