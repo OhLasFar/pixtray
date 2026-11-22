@@ -29,6 +29,7 @@ pixtray-ipc = { path = "crates/pixtray-ipc" }
 pixtray-media = { path = "crates/pixtray-media" }
 pixtray-security = { path = "crates/pixtray-security" }
 pixtray-app = { path = "crates/pixtray-app" }
+pixtray-store = { path = "crates/pixtray-store" }
 
 [workspace.lints.rust]
 # deny, not forbid: OS-interop islands (CreateProcessW, pipe DACLs) may opt in

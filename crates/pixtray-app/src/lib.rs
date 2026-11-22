@@ -14,6 +14,11 @@ use serde_json::json;
 /// Binding fails if another `PixTray` instance already holds the endpoint,
 /// which enforces the single-instance rule.
 pub fn run() -> Result<()> {
+    // F5: create the data root and open the shared catalog before serving.
+    // Capture/bundle/MCP tasks write through this same store.
+    let store = pixtray_store::Store::open_default().map_err(Error::from)?;
+    tracing::info!(root = %store.root().display(), "pixtray store ready");
+
     let name = pixtray_ipc::endpoint_name();
     let listener = pixtray_ipc::Listener::bind(&name).map_err(|e| {
         Error::Ipc(format!(

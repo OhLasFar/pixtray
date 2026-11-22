@@ -23,6 +23,10 @@ pub enum Error {
     #[error("bundle error: {0}")]
     Bundle(String),
 
+    /// The local store (`SQLite`, capture files) failed.
+    #[error("store error: {0}")]
+    Store(String),
+
     /// The MCP server or transport failed.
     #[error("mcp error: {0}")]
     Mcp(String),
