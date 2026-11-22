@@ -51,11 +51,17 @@ fn window_enumeration_has_c4_metadata() {
     // z_order is the EnumWindows order: strictly increasing, 0 = topmost.
     let mut sorted = windows.clone();
     sorted.sort_by_key(|w| w.z_order);
-    assert_eq!(windows.iter().map(|w| w.z_order).collect::<Vec<_>>(),
-               sorted.iter().map(|w| w.z_order).collect::<Vec<_>>());
+    assert_eq!(
+        windows.iter().map(|w| w.z_order).collect::<Vec<_>>(),
+        sorted.iter().map(|w| w.z_order).collect::<Vec<_>>()
+    );
     assert!(windows.iter().all(|w| !w.bounds.is_empty()));
     assert!(windows.iter().all(|w| w.display_id.is_some()));
-    assert!(windows.iter().any(|w| !w.process.is_empty() && !w.title.is_empty()));
+    assert!(
+        windows
+            .iter()
+            .any(|w| !w.process.is_empty() && !w.title.is_empty())
+    );
 }
 
 #[test]
