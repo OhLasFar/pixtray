@@ -45,6 +45,14 @@ enum Command {
 }
 
 fn main() -> Result<()> {
+    let cli = Cli::parse();
+
+    // The tray app owns its own file logging (F6, rolling files under the
+    // data root). Subcommands log to stderr: stdout is reserved for the
+    // MCP protocol and scriptable output.
+    if cli.command.is_none() {
+        return pixtray_app::run().context("app failed");
+    }
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -52,10 +60,8 @@ fn main() -> Result<()> {
         )
         .init();
 
-    let cli = Cli::parse();
     match cli.command {
-        // No arguments: launch the tray app (single instance, task F2).
-        None => pixtray_app::run().context("app failed"),
+        None => unreachable!("handled above"),
         Some(Command::Mcp) => match pixtray_mcp::run_stdio_helper() {
             Ok(code) => std::process::exit(code),
             Err(e) => Err(e).context("mcp helper failed"),

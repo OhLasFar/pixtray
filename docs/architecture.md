@@ -21,8 +21,8 @@ Status: implemented for F2 (prototype ping). Security hardening lands in F4.
 
 - `pixtray.exe` without arguments is the tray application. It binds the IPC
   endpoint and keeps it for its whole lifetime. `FILE_FLAG_FIRST_PIPE_INSTANCE`
-  (via `interprocess`) makes the bind fail when an instance already runs, which
-  is the single-instance guard.
+  makes the bind fail when an instance already runs, which is the
+  single-instance guard.
 - `pixtray mcp` is a thin stdio helper launched by the MCP client. It connects
   to the app, handshakes, then relays MCP traffic (rmcp loop lands in M1).
   stdout is reserved for the MCP protocol; diagnostics go to stderr.
@@ -137,6 +137,25 @@ sequenceDiagram
     H-->>H: clean error to stderr, non-zero exit
     Note over H: next launch auto-starts a fresh app (flow 2)
 ```
+
+## Configuration, logs, telemetry (F6)
+
+- `<data root>/config.toml` (`pixtray-core::config`), schema versioned via
+  `version = 1`. Defaults are the safe ones: `mcp.enabled = false`,
+  `mcp.http.enabled = false` (loopback-only bind enforced), `upload.enabled
+  = false`, retention 30 days / 2 GiB. `ConfigHandle::get()` hot-reloads on
+  file mtime change - `mcp.status` already reads the live value.
+- Corrupt or foreign-version config: moved aside to
+  `config.toml.corrupt-<ts>.bak`, defaults rewritten, `ConfigStatus`
+  surfaced (log line now, toast in H5).
+- Logs: `tracing` to daily-rotating `<root>/logs/pixtray.log.<date>`
+  (`tracing-appender`, non-blocking). Level from `logging.level`,
+  `RUST_LOG` wins when set. Log lines carry ids, paths and errors - never
+  image bytes or OCR text.
+- Crash handler: panic hook writes `<root>/logs/crashes/crash-<ts>.txt`
+  (message, location, backtrace) locally. Optional real minidumps later.
+- **Zero telemetry**: no network code exists in the app path; startup does
+  no I/O beyond the local config, store, logs and IPC pipe (S5 verifies).
 
 ## Later hardening (post-F4)
 

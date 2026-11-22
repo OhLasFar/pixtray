@@ -17,3 +17,6 @@ pixtray-ipc.workspace = true
 pixtray-store.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

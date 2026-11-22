@@ -14,9 +14,30 @@ use serde_json::json;
 /// Binding fails if another `PixTray` instance already holds the endpoint,
 /// which enforces the single-instance rule.
 pub fn run() -> Result<()> {
+    let root = pixtray_store::default_root().map_err(Error::from)?;
+
+    // F6: config first (it carries the log level), then file logging and
+    // the local crash handler. No network call happens anywhere here.
+    let (cfg, status) = pixtray_core::ConfigHandle::open(root.join("config.toml"))
+        .map_err(|e| Error::Config(e.to_string()))?;
+    let logs_dir = root.join("logs");
+    let _log_guard = pixtray_core::logging::init(&logs_dir, &cfg.get().logging.level)
+        .map_err(|e| Error::Config(format!("log init: {e}")))?;
+    pixtray_core::logging::install_crash_handler(&logs_dir.join("crashes"))
+        .map_err(|e| Error::Config(format!("crash handler: {e}")))?;
+    match status {
+        pixtray_core::ConfigStatus::Clean | pixtray_core::ConfigStatus::Created => {}
+        pixtray_core::ConfigStatus::CorruptedBackedUp(p)
+        | pixtray_core::ConfigStatus::UnknownVersionBackedUp(p) => {
+            // H5 surfaces this as a toast; the log line is the record for now.
+            tracing::error!(backup = %p.display(),
+                "config file was unreadable; backed up and reset to defaults");
+        }
+    }
+
     // F5: create the data root and open the shared catalog before serving.
     // Capture/bundle/MCP tasks write through this same store.
-    let store = pixtray_store::Store::open_default().map_err(Error::from)?;
+    let store = pixtray_store::Store::open(&root).map_err(Error::from)?;
     tracing::info!(root = %store.root().display(), "pixtray store ready");
 
     let name = pixtray_ipc::endpoint_name();
@@ -26,18 +47,19 @@ pub fn run() -> Result<()> {
         ))
     })?;
     tracing::info!(endpoint = %name, "pixtray app listening on ipc");
-    pixtray_ipc::accept_loop(&listener, handle_request)
+    let cfg = std::sync::Arc::new(cfg);
+    pixtray_ipc::accept_loop(&listener, move |req| handle_request(req, &cfg))
         .map_err(|e| Error::Ipc(format!("ipc accept loop: {e}")))
 }
 
 /// Method table served over IPC. F2 scope: `ping` and `mcp.status`.
 /// Later tasks add capture/bundle/focus methods behind the security layer.
-fn handle_request(req: &Request) -> Response {
+fn handle_request(req: &Request, cfg: &pixtray_core::ConfigHandle) -> Response {
     match req.method.as_str() {
         "ping" => Response::ok(req.id, json!("pong")),
-        // MCP stays OFF by default until the user enables it in Settings
-        // (F6 loads this from config.toml; hard-coded off is the safe default).
-        "mcp.status" => Response::ok(req.id, json!({ "enabled": false })),
+        // F6: live value from config.toml, hot-reloaded on each call.
+        // MCP stays OFF until the user enables it in Settings.
+        "mcp.status" => Response::ok(req.id, json!({ "enabled": cfg.get().mcp.enabled })),
         _ => Response::err(
             req.id,
             "UNKNOWN_METHOD",
@@ -48,21 +70,34 @@ fn handle_request(req: &Request) -> Response {
 
 #[cfg(test)]
 mod tests {
+    fn test_cfg() -> pixtray_core::ConfigHandle {
+        let dir = tempfile::tempdir().expect("tmp");
+        // Keep the tempdir alive by leaking it in tests.
+        let path = dir.keep().join("config.toml");
+        let (h, _) = pixtray_core::ConfigHandle::open(path).expect("cfg");
+        h
+    }
+
     #[test]
     fn ping_and_unknown_methods() {
-        let pong =
-            super::handle_request(&pixtray_ipc::Request::new(1, "ping", serde_json::json!({})));
+        let cfg = test_cfg();
+        let pong = super::handle_request(
+            &pixtray_ipc::Request::new(1, "ping", serde_json::json!({})),
+            &cfg,
+        );
         assert_eq!(pong.result, Some(serde_json::json!("pong")));
 
-        let status = super::handle_request(&pixtray_ipc::Request::new(
-            2,
-            "mcp.status",
-            serde_json::json!({}),
-        ));
+        let status = super::handle_request(
+            &pixtray_ipc::Request::new(2, "mcp.status", serde_json::json!({})),
+            &cfg,
+        );
+        // MCP defaults OFF even with no config file on disk.
         assert_eq!(status.result, Some(serde_json::json!({ "enabled": false })));
 
-        let unknown =
-            super::handle_request(&pixtray_ipc::Request::new(3, "nope", serde_json::json!({})));
+        let unknown = super::handle_request(
+            &pixtray_ipc::Request::new(3, "nope", serde_json::json!({})),
+            &cfg,
+        );
         assert_eq!(
             unknown.error.map(|e| e.code),
             Some("UNKNOWN_METHOD".to_string())
