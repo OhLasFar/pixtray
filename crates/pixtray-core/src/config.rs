@@ -222,6 +222,8 @@ pub struct ShortcutsConfig {
     /// Clipboard reference format for agent handoff (H4):
     /// `path`, `at`, `uri`, `md`, `wsl`.
     pub agent_ref: String,
+    /// Global kill switch: cut every agent's access at once (S4).
+    pub agent_kill_switch: String,
 }
 
 /// Which post-capture pipeline tray captures follow (H2): `amis`
@@ -285,6 +287,7 @@ impl Default for ShortcutsConfig {
             capture_copy_image: "PrintScreen".to_string(),
             capture_copy_path: "Ctrl+PrintScreen".to_string(),
             agent_ref: "path".to_string(),
+            agent_kill_switch: "Ctrl+Alt+Shift+K".to_string(),
         }
     }
 }

@@ -101,4 +101,7 @@ cargo test --workspace
 gh pr checks <N>
 ```
 
-E2E : `pixtray.exe` (app+store), `pixtray mcp` → `MCP_DISABLED` exit 3.
+E2E : `pixtray.exe` (app+store) ; `pixtray mcp` sert MCP en stdio (outils
+→ `MCP_DISABLED` tant que `mcp.enabled = false`) ; instance isolée pour les
+tests : `PIXTRAY_DATA_DIR=<dossier absolu>` + `PIXTRAY_INSTANCE=<alnum>`
+(voir `crates/pixtray-cli/tests/mcp_e2e.rs`).

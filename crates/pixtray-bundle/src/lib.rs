@@ -138,6 +138,12 @@ impl Bundle {
         Ok(b)
     }
 
+    /// Record who created the bundle (`user` or `agent:<client>`).
+    pub fn set_source(&mut self, source: &str) -> Result<(), String> {
+        self.manifest.source = source.to_string();
+        self.write_manifest()
+    }
+
     /// Reopen an existing bundle dir (unsealed or sealed).
     pub fn open(dir: &Path) -> Result<Self, String> {
         let raw = std::fs::read(dir.join("manifest.json")).map_err(|e| format!("manifest: {e}"))?;

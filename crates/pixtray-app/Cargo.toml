@@ -17,9 +17,12 @@ pixtray-bundle.workspace = true
 pixtray-capture.workspace = true
 pixtray-core.workspace = true
 pixtray-ipc.workspace = true
+pixtray-security.workspace = true
 pixtray-store.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+base64 = "0.23"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 tracing.workspace = true
 
 [target.'cfg(target_os = "windows")'.dependencies]
@@ -36,6 +39,9 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_DataExchange",
     "Win32_System_Memory",
     "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Controls_Dialogs",
     "Win32_UI_WindowsAndMessaging",
 ] }

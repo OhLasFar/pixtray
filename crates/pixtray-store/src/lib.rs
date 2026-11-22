@@ -43,7 +43,15 @@ const AUDIT_DIR: &str = "audit";
 const DB_FILE: &str = "db.sqlite";
 
 /// Default data root: `%LOCALAPPDATA%\PixTray` (or the platform equivalent).
+///
+/// `PIXTRAY_DATA_DIR` overrides it (portable installs, isolated E2E tests);
+/// it must be an absolute path.
 pub fn default_root() -> Result<PathBuf> {
+    if let Some(d) = std::env::var_os("PIXTRAY_DATA_DIR").map(PathBuf::from)
+        && d.is_absolute()
+    {
+        return Ok(d);
+    }
     dirs::data_local_dir()
         .map(|d| d.join("PixTray"))
         .ok_or_else(|| Error::NoDataDir("LOCALAPPDATA not set".to_string()))
