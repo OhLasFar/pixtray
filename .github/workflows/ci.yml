@@ -56,5 +56,5 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libxcb1-dev libxrandr-dev libdbus-1-dev \
             libpipewire-0.3-dev libwayland-dev libegl-dev libglib2.0-dev \
-            clang libclang-dev pkg-config
+            libgbm-dev clang libclang-dev pkg-config
       - run: cargo build --workspace --locked
