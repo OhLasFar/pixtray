@@ -41,6 +41,128 @@ pub struct Config {
     pub profile: ProfileConfig,
     /// Any kind of upload. OFF by default; there is no telemetry to gate.
     pub upload: UploadConfig,
+    /// What agents may see and how (S2-S5).
+    pub security: SecurityConfig,
+}
+
+/// Agent visibility policy (S2), redaction (S3), confirmations and audit
+/// (S4), quotas (S5). Defaults are the restrictive option.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SecurityConfig {
+    /// `denylist` (default: everything except the deny rules) or
+    /// `allowlist` (agents only see the allowed processes).
+    pub mode: String,
+    /// Extra blocked executables (case-insensitive, e.g. `signal.exe`),
+    /// on top of the built-in password-manager list.
+    pub deny_processes: Vec<String>,
+    /// Blocked window titles (regex, case-insensitive).
+    pub deny_titles: Vec<String>,
+    /// Allowed executables in `allowlist` mode.
+    pub allow_processes: Vec<String>,
+    /// Per-client rules: `"<client>" = ["proc.exe", ...]` extra denies.
+    pub deny_by_client: std::collections::BTreeMap<String, Vec<String>>,
+    /// Automatic redaction of images and text sent to agents (S3).
+    pub redact: RedactConfig,
+    /// Permanent masked zones per app (S3 b).
+    pub zones: Vec<ZoneRule>,
+    /// Confirmations (S4).
+    pub confirm: ConfirmConfig,
+    /// Toast when an agent captures; `false` = silent mode (S4).
+    pub notify_agent_captures: bool,
+    /// Captures per minute and per client (S5).
+    pub captures_per_minute: u32,
+}
+
+/// S3 redaction switches (independent toggles, hence the bools).
+#[allow(clippy::struct_excessive_bools)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RedactConfig {
+    /// Master switch for agent-bound copies.
+    pub enabled: bool,
+    /// Also mask e-mail addresses.
+    pub emails: bool,
+    /// Run OCR to find secrets in pixels (Windows OCR, local).
+    pub ocr: bool,
+    /// Mask UI Automation password fields.
+    pub password_fields: bool,
+    /// Extra secret patterns (regex).
+    pub patterns: Vec<String>,
+    /// Literal strings never masked (false-positive exceptions).
+    pub exceptions: Vec<String>,
+}
+
+/// A rectangle always masked in one app's window, relative to the
+/// window's top-left (S3 b), e.g. a browser URL bar.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ZoneRule {
+    /// Executable name, case-insensitive.
+    pub process: String,
+    /// Left, relative to the window.
+    pub x: i32,
+    /// Top, relative to the window.
+    pub y: i32,
+    /// Width; `0` = full window width.
+    pub w: i32,
+    /// Height.
+    pub h: i32,
+}
+
+/// Which agent actions need an explicit user click (S4).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ConfirmConfig {
+    /// First contact of an unknown MCP client.
+    pub new_client: bool,
+    /// `focus_window` (always by default).
+    pub focus: bool,
+    /// Whole-screen captures by an agent.
+    pub full_screen: bool,
+    /// Clients the user answered "always" for (`client:action`).
+    pub always: Vec<String>,
+}
+
+impl Default for SecurityConfig {
+    fn default() -> Self {
+        Self {
+            mode: "denylist".into(),
+            deny_processes: Vec::new(),
+            deny_titles: Vec::new(),
+            allow_processes: Vec::new(),
+            deny_by_client: std::collections::BTreeMap::new(),
+            redact: RedactConfig::default(),
+            zones: Vec::new(),
+            confirm: ConfirmConfig::default(),
+            notify_agent_captures: true,
+            captures_per_minute: 30,
+        }
+    }
+}
+
+impl Default for RedactConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            emails: false,
+            ocr: true,
+            password_fields: true,
+            patterns: Vec::new(),
+            exceptions: Vec::new(),
+        }
+    }
+}
+
+impl Default for ConfirmConfig {
+    fn default() -> Self {
+        Self {
+            new_client: true,
+            focus: true,
+            full_screen: false,
+            always: Vec::new(),
+        }
+    }
 }
 
 /// MCP server configuration. Both transports are disabled by default; the
@@ -187,6 +309,12 @@ impl Config {
 
     /// Validate cross-field invariants after loading.
     fn validate(&self) -> Result<()> {
+        if self.security.mode != "denylist" && self.security.mode != "allowlist" {
+            return Err(Error::Config(format!(
+                "security.mode must be \"denylist\" or \"allowlist\", got {:?}",
+                self.security.mode
+            )));
+        }
         if self.mcp.http.bind != "127.0.0.1" && self.mcp.http.bind != "localhost" {
             return Err(Error::Config(format!(
                 "mcp.http.bind must be a loopback address, got {:?}",

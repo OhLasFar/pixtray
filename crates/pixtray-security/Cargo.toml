@@ -1,6 +1,6 @@
 [package]
 name = "pixtray-security"
-description = "PixTray allow/deny lists, audit log and redaction policy"
+description = "PixTray security policy: window allow/deny lists, redaction, audit, quotas, path sandbox"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -13,5 +13,26 @@ workspace = true
 
 [dependencies]
 pixtray-core.workspace = true
+regex = "1"
 serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.62", features = [
+    "Foundation",
+    "Foundation_Collections",
+    "Globalization",
+    "Graphics_Imaging",
+    "Media_Ocr",
+    "Storage_Streams",
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_System_Ole",
+    "Win32_System_Variant",
+    "Win32_UI_Accessibility",
+] }
+
+[dev-dependencies]
+pixtray-annotate.workspace = true
+tempfile = "3"

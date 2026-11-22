@@ -7,5 +7,7 @@ pub mod config;
 mod error;
 pub mod logging;
 
-pub use config::{Config, ConfigHandle, ConfigStatus};
+pub use config::{
+    Config, ConfigHandle, ConfigStatus, ConfirmConfig, RedactConfig, SecurityConfig, ZoneRule,
+};
 pub use error::{Error, Result};
