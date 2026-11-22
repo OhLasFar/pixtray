@@ -2,11 +2,13 @@
 //! isolated with `PIXTRAY_DATA_DIR` + `PIXTRAY_INSTANCE`.
 //!
 //! Covers: initialize, tools/list (schemas, no action tool), MCP OFF ->
-//! `MCP_DISABLED`, ON without restart, bundle tools, list_displays,
+//! `MCP_DISABLED`, ON without restart, bundle tools, `list_displays`,
 //! a real screen capture (accepted as `CAPTURE_FAILED` on headless CI),
 //! the audit journal, and the kill switch.
 
 #![cfg(target_os = "windows")]
+// `json!` literals are passed straight in; borrowing them is noise.
+#![allow(clippy::needless_pass_by_value)]
 
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, Command, Stdio};
