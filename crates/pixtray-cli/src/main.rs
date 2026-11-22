@@ -69,6 +69,15 @@ enum Command {
         #[arg(long)]
         name: Option<String>,
     },
+    /// Open the annotation editor on a PNG capture.
+    Edit {
+        /// Capture file.
+        image: std::path::PathBuf,
+        /// Capture top-left on the virtual desktop, `x,y` (step markers
+        /// are also reported in screen coordinates).
+        #[arg(long, default_value = "0,0", allow_hyphen_values = true)]
+        origin: String,
+    },
     /// Watch a directory and capture the app on every rebuild.
     Watch {
         /// Directory to watch.
@@ -125,6 +134,14 @@ fn main() -> Result<()> {
             profile: profile.as_deref(),
         }),
         Some(Command::Bundle { action, name }) => run_bundle(&action, name.as_deref()),
+        Some(Command::Edit { image, origin }) => {
+            let mut it = origin
+                .split(',')
+                .map(|v| v.trim().parse::<i32>().unwrap_or(0));
+            let origin = (it.next().unwrap_or(0), it.next().unwrap_or(0));
+            pixtray_app::editor::run(pixtray_app::editor::EditorArgs { image, origin })
+                .map_err(anyhow::Error::msg)
+        }
         Some(Command::Watch { .. }) => bail!("watch mode not implemented yet (task M13)"),
     }
 }

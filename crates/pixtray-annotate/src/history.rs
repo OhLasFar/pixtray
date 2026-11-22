@@ -131,6 +131,16 @@ impl Editor {
         true
     }
 
+    /// Merge the last `n` commands into one undo step (an eraser drag
+    /// removes several objects but undoes as one).
+    pub fn squash(&mut self, n: usize) {
+        if n < 2 || n > self.undo.len() {
+            return;
+        }
+        let tail = self.undo.split_off(self.undo.len() - n);
+        self.undo.push(Cmd::Batch(tail));
+    }
+
     /// Something to undo.
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
@@ -265,6 +275,17 @@ mod tests {
         for _ in 0..4 {
             assert!(ed.redo());
         }
+        ed.undo();
+        ed.undo();
+        ed.redo();
+        ed.redo();
+        ed.squash(2);
+        assert!(ed.undo());
+        assert_eq!(
+            ed.doc().transform.rotate,
+            0,
+            "squashed batch undone at once"
+        );
         assert!(ed.doc().objects.is_empty());
         assert_eq!(ed.doc().transform.rotate, 1);
         assert!(!ed.redo());

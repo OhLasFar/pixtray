@@ -92,7 +92,9 @@ fn smooth_path(points: &[Pt]) -> Option<tiny_skia::Path> {
     pb.finish()
 }
 
-fn draw_object(pm: &mut Pixmap, obj: &Object) {
+/// Draw one object onto `pm` (the editor uses it for live previews in
+/// view coordinates).
+pub fn draw_object(pm: &mut Pixmap, obj: &Object) {
     let st = &obj.style;
     match &obj.shape {
         Shape::Stroke { points, pressure } => draw_pen(pm, points, pressure, st),

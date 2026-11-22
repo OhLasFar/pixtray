@@ -280,20 +280,26 @@ pub fn run_profile(profile: Profile, frame: &Frame, path: &std::path::Path, ref_
             }
         }
         Profile::Annoter => {
-            // A* editor pending: open the PNG in the default viewer so
-            // the profile is usable today.
-            #[cfg(target_os = "windows")]
-            let _ = std::process::Command::new("explorer").arg(path).spawn();
-            #[cfg(target_os = "macos")]
-            let _ = std::process::Command::new("open").arg(path).spawn();
-            #[cfg(target_os = "linux")]
-            let _ = std::process::Command::new("xdg-open").arg(path).spawn();
-            toast(
-                "PixTray",
-                "Annoter : éditeur en cours (section A), fichier ouvert",
-            );
+            // A* editor: separate process so the tray loop never blocks.
+            match open_editor(path, frame.origin) {
+                Ok(()) => {}
+                Err(e) => toast("PixTray", &format!("Éditeur : {e}")),
+            }
         }
     }
+}
+
+/// Launch `pixtray edit <path> --origin x,y` as its own process.
+pub fn open_editor(path: &std::path::Path, origin: (i32, i32)) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    std::process::Command::new(exe)
+        .arg("edit")
+        .arg(path)
+        .arg("--origin")
+        .arg(format!("{},{}", origin.0, origin.1))
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 /// What a shortcut press does end to end (overlay -> capture -> clip).
