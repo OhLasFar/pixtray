@@ -7,6 +7,7 @@
 
 pub mod capture;
 pub mod overlay;
+pub mod tray;
 
 use pixtray_core::{Error, Result};
 use pixtray_ipc::{Request, Response};
@@ -51,8 +52,90 @@ pub fn run() -> Result<()> {
     })?;
     tracing::info!(endpoint = %name, "pixtray app listening on ipc");
     let cfg = std::sync::Arc::new(cfg);
-    pixtray_ipc::accept_loop(&listener, move |req| handle_request(req, &cfg))
-        .map_err(|e| Error::Ipc(format!("ipc accept loop: {e}")))
+    std::thread::spawn({
+        let listener = listener;
+        let cfg = cfg.clone();
+        move || {
+            if let Err(e) =
+                pixtray_ipc::accept_loop(&listener, move |req| handle_request(req, &cfg))
+            {
+                tracing::error!("ipc accept loop: {e}");
+            }
+        }
+    });
+
+    // H5: tray icon + menu on the main thread's message pump.
+    #[cfg(target_os = "windows")]
+    {
+        run_tray(&cfg)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        // No tray off Windows for MVP: park the main thread.
+        loop {
+            std::thread::park();
+        }
+    }
+}
+
+/// winit pump loop driving the tray icon and menu events (H5).
+#[cfg(target_os = "windows")]
+fn run_tray(cfg: &pixtray_core::ConfigHandle) -> Result<()> {
+    use winit::application::ApplicationHandler;
+    use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+
+    struct Pump {
+        tray: Option<tray::Tray>,
+        mcp_enabled: bool,
+        data_root: std::path::PathBuf,
+    }
+
+    impl ApplicationHandler for Pump {
+        fn resumed(&mut self, _el: &ActiveEventLoop) {
+            if self.tray.is_none() {
+                let ctx = tray::TrayCtx {
+                    mcp_enabled: self.mcp_enabled,
+                    data_root: self.data_root.clone(),
+                };
+                match tray::Tray::new(&ctx) {
+                    Ok(t) => self.tray = Some(t),
+                    Err(e) => tracing::error!("tray: {e}"),
+                }
+            }
+        }
+
+        fn window_event(
+            &mut self,
+            _el: &ActiveEventLoop,
+            _id: winit::window::WindowId,
+            _event: winit::event::WindowEvent,
+        ) {
+        }
+
+        fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+            let mut quit = false;
+            if let Some(t) = &self.tray {
+                t.pump(&mut quit);
+            }
+            if quit {
+                el.exit();
+                return;
+            }
+            el.set_control_flow(ControlFlow::wait_duration(
+                std::time::Duration::from_millis(100),
+            ));
+        }
+    }
+
+    let el = EventLoop::new().map_err(|e| Error::Config(format!("event loop: {e}")))?;
+    let mut pump = Pump {
+        tray: None,
+        mcp_enabled: cfg.get().mcp.enabled,
+        data_root: pixtray_store::default_root().unwrap_or_default(),
+    };
+    el.run_app(&mut pump)
+        .map_err(|e| Error::Config(format!("event loop: {e}")))?;
+    Ok(())
 }
 
 /// Method table served over IPC. F2 scope: `ping` and `mcp.status`.
