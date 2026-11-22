@@ -2804,9 +2804,14 @@ dependencies = [
 name = "pixtray-security"
 version = "0.1.0"
 dependencies = [
+ "pixtray-annotate",
  "pixtray-core",
+ "regex",
  "serde",
+ "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
+ "windows 0.62.2",
 ]
 
 [[package]]

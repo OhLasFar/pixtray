@@ -30,7 +30,20 @@ exceptions = []
 multiple-versions = "warn"
 wildcards = "allow"
 highlight = "all"
-deny = []
+# S5 zero network by default: no HTTP/TLS client may enter the binary.
+# The optional local MCP HTTP transport (M9, v1) will be a server bound to
+# 127.0.0.1 and must be reviewed against this list when it lands.
+deny = [
+    { name = "reqwest" },
+    { name = "ureq" },
+    { name = "curl" },
+    { name = "isahc" },
+    { name = "attohttpc" },
+    { name = "surf" },
+    { name = "native-tls" },
+    { name = "openssl" },
+    { name = "rustls" },
+]
 skip = []
 skip-tree = []
 
