@@ -62,7 +62,8 @@ Skills Asana à lire par tout agent (Devin, Claude Code, Cursor, Grok) :
 
 - Stack : `rmcp` (SDK MCP), `xcap` + `windows-capture` (WGC), `tiny-skia`,
   `global-hotkey`, `arboard`, `gif`, Media Foundation (vidéo), OCR Windows,
-  `rusqlite` bundled + FTS5. GUI : **egui/eframe** (ADR-001).
+  `rusqlite` bundled + FTS5. GUI : **egui/eframe 0.35** pour Settings (ADR-001, 0.35 = dernière compatible
+  rustc 1.93) ; overlay et éditeur en winit + tiny-skia (+ softbuffer).
 - Pas de gifski dans le binaire (AGPL), pas de ffmpeg embarqué.
 - **MCP désactivé par défaut.** Stdio + HTTP local optionnel 127.0.0.1
   avec token. Le MCP voit l'écran, met au premier plan, **ne clique
@@ -82,15 +83,15 @@ Skills Asana à lire par tout agent (Devin, Claude Code, Cursor, Grok) :
 ## État du projet
 
 - Repo : https://github.com/OhLasFar/pixtray (privé, public à la v1).
-- Livré : F1 (PR#1), F3 (PR#2), F2 (PR#3), F4 (PR#4), F5 (PR#5) -
-  PRs empilées, jamais mergées par l'agent.
-- IPC : pipe `\\.\pipe\pixtray-<SID>` (DACL user-only), framing
-  length-prefix 8 MiB, JSON-RPC v1, streaming progress.
-- Store : `pixtray-store`, `%LOCALAPPDATA%\PixTray\`, SQLite + FTS5,
-  rétention/purge, doc `docs/storage.md`.
-- Phase 0 restante : F6 (config/logs/erreurs), F7 (audit ZoneLock).
-- MVP ensuite : captures C*, annotations A*, hotkeys/tray H* (icône tray
-  = H5), bundles B*, MCP M*, sécurité S*, puis U1/U5/P4/E3/L4.
+- `main` contient F1-F7, C1-C5, C9, H1-H5, B1, B2 (PR #19).
+- PRs empilées : #20 annotation A1-A10 (sauf A8 v1) → #21 sécurité S1-S5
+  → #22 MCP M1-M4, M7, M12 + S4 runtime → #23 M11 connecter un agent,
+  U1 Settings (egui 0.35), U5 perf, P4 QA.
+- Commits au nom de LasFar (`104170187+OhLasFar@users.noreply.github.com`).
+- MCP : `pixtray mcp` (rmcp 3.11), outils dans `pixtray-mcp/src/tools.rs`,
+  exécution + politique dans `pixtray-app/src/agent.rs`.
+- Restant MVP : E3 (nom, marques, domaines : décision LasFar), validation
+  manuelle (stylet, clients réels, DPI, pare-feu), puis v1 (C6, M5, M6, M9...).
 
 ## Vérifications rapides
 

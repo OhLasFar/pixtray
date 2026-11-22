@@ -16,6 +16,18 @@ pub fn default_backend() -> Box<dyn CaptureBackend> {
     }
 }
 
+/// Capture options from Settings (U1): cursor on/off.
+fn opts() -> CaptureOpts {
+    let cursor = pixtray_store::default_root()
+        .ok()
+        .and_then(|r| pixtray_core::ConfigHandle::open(r.join("config.toml")).ok())
+        .is_some_and(|(c, _)| c.get().capture.cursor);
+    CaptureOpts {
+        cursor,
+        ..CaptureOpts::default()
+    }
+}
+
 /// One scripted capture without the overlay (display / all-displays).
 ///
 /// `delay` is the C5 timer: seconds to wait before grabbing.
@@ -46,7 +58,7 @@ pub fn capture(
             )));
         }
     };
-    backend.capture(&target, &CaptureOpts::default())
+    backend.capture(&target, &opts())
 }
 
 /// Interactive capture: delay, then the selection overlay, then the grab.
@@ -68,7 +80,7 @@ pub fn interactive(
         return Ok(None);
     };
     tracing::info!(ready_ms = sel.ready_ms, "overlay ready");
-    let frame = backend.capture(&sel.target, &CaptureOpts::default())?;
+    let frame = backend.capture(&sel.target, &opts())?;
     Ok(Some((sel.target, frame)))
 }
 

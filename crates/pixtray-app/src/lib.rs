@@ -8,9 +8,11 @@
 pub mod agent;
 pub mod capture;
 pub mod clipboard_files;
+pub mod connect;
 pub mod editor;
 pub mod hotkeys;
 pub mod overlay;
+pub mod settings;
 pub mod tray;
 #[cfg(target_os = "windows")]
 pub mod win_focus;
