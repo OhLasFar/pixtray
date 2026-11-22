@@ -1,28 +1,220 @@
-//! Tray application and GUI shell.
+//! Tray application process and GUI shell.
 //!
-//! The GUI framework is decided by the F3 spike (ADR-001): Tauri 2 or a
-//! native stack (egui / iced / Slint). `run` is the entry point used by the
-//! `pixtray` binary when invoked without arguments.
+//! Process model (F2, docs/architecture.md): `pixtray` with no arguments runs
+//! this function. It binds the IPC endpoint (`FILE_FLAG_FIRST_PIPE_INSTANCE`
+//! doubles as the single-instance guard), serves requests from the CLI and
+//! MCP helpers, and will host the tray icon and egui windows (ADR-001).
 
-use pixtray_core::Result;
+pub mod capture;
+pub mod clipboard_files;
+pub mod hotkeys;
+pub mod overlay;
+pub mod tray;
 
-/// Run the tray application.
+use pixtray_core::{Error, Result};
+use pixtray_ipc::{Request, Response};
+use serde_json::json;
+
+/// Run the tray application: bind the IPC endpoint and serve requests.
 ///
-/// Currently a placeholder that returns an explicit error until the F3 GUI
-/// spike lands; the process model (single instance, named mutex) is task F2.
+/// Binding fails if another `PixTray` instance already holds the endpoint,
+/// which enforces the single-instance rule.
 pub fn run() -> Result<()> {
-    tracing::info!("pixtray app requested; GUI shell lands with the F3 spike");
-    Err(pixtray_core::Error::Config(
-        "GUI shell not implemented yet (pending ADR-001)".to_string(),
-    ))
+    let root = pixtray_store::default_root().map_err(Error::from)?;
+
+    // F6: config first (it carries the log level), then file logging and
+    // the local crash handler. No network call happens anywhere here.
+    let (cfg, status) = pixtray_core::ConfigHandle::open(root.join("config.toml"))
+        .map_err(|e| Error::Config(e.to_string()))?;
+    let logs_dir = root.join("logs");
+    let _log_guard = pixtray_core::logging::init(&logs_dir, &cfg.get().logging.level)
+        .map_err(|e| Error::Config(format!("log init: {e}")))?;
+    pixtray_core::logging::install_crash_handler(&logs_dir.join("crashes"))
+        .map_err(|e| Error::Config(format!("crash handler: {e}")))?;
+    match status {
+        pixtray_core::ConfigStatus::Clean | pixtray_core::ConfigStatus::Created => {}
+        pixtray_core::ConfigStatus::CorruptedBackedUp(p)
+        | pixtray_core::ConfigStatus::UnknownVersionBackedUp(p) => {
+            // H5 surfaces this as a toast; the log line is the record for now.
+            tracing::error!(backup = %p.display(),
+                "config file was unreadable; backed up and reset to defaults");
+        }
+    }
+
+    // F5: create the data root and open the shared catalog before serving.
+    // Capture/bundle/MCP tasks write through this same store.
+    let store = pixtray_store::Store::open(&root).map_err(Error::from)?;
+    tracing::info!(root = %store.root().display(), "pixtray store ready");
+
+    let name = pixtray_ipc::endpoint_name();
+    let listener = pixtray_ipc::Listener::bind(&name).map_err(|e| {
+        Error::Ipc(format!(
+            "cannot bind {name}: {e} (another PixTray instance is probably running)"
+        ))
+    })?;
+    tracing::info!(endpoint = %name, "pixtray app listening on ipc");
+    let cfg = std::sync::Arc::new(cfg);
+    std::thread::spawn({
+        let listener = listener;
+        let cfg = cfg.clone();
+        move || {
+            if let Err(e) =
+                pixtray_ipc::accept_loop(&listener, move |req| handle_request(req, &cfg))
+            {
+                tracing::error!("ipc accept loop: {e}");
+            }
+        }
+    });
+
+    // H1-H4: register the two global shortcuts with the configured
+    // agent reference format. A config change needs an app restart for
+    // the registration itself (documented; hot-reload is v1 scope).
+    #[cfg(target_os = "windows")]
+    let _hotkeys = {
+        let c = cfg.get();
+        let fmt = hotkeys::RefFormat::parse(&c.shortcuts.agent_ref);
+        match hotkeys::register(
+            &c.shortcuts.capture_copy_image,
+            &c.shortcuts.capture_copy_path,
+            fmt,
+        ) {
+            Ok(m) => {
+                tracing::info!("global hotkeys registered");
+                Some(m)
+            }
+            Err(e) => {
+                tracing::error!("hotkey registration failed: {e}");
+                None
+            }
+        }
+    };
+
+    // H5: tray icon + menu on the main thread's message pump.
+    #[cfg(target_os = "windows")]
+    {
+        run_tray(&cfg)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        // No tray off Windows for MVP: park the main thread.
+        loop {
+            std::thread::park();
+        }
+    }
+}
+
+/// winit pump loop driving the tray icon and menu events (H5).
+#[cfg(target_os = "windows")]
+fn run_tray(cfg: &pixtray_core::ConfigHandle) -> Result<()> {
+    use winit::application::ApplicationHandler;
+    use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+
+    struct Pump {
+        tray: Option<tray::Tray>,
+        mcp_enabled: bool,
+        profile: String,
+        data_root: std::path::PathBuf,
+    }
+
+    impl ApplicationHandler for Pump {
+        fn resumed(&mut self, _el: &ActiveEventLoop) {
+            if self.tray.is_none() {
+                let ctx = tray::TrayCtx {
+                    mcp_enabled: self.mcp_enabled,
+                    initial_profile: self.profile.clone(),
+                    data_root: self.data_root.clone(),
+                };
+                match tray::Tray::new(&ctx) {
+                    Ok(t) => self.tray = Some(t),
+                    Err(e) => tracing::error!("tray: {e}"),
+                }
+            }
+        }
+
+        fn window_event(
+            &mut self,
+            _el: &ActiveEventLoop,
+            _id: winit::window::WindowId,
+            _event: winit::event::WindowEvent,
+        ) {
+        }
+
+        fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+            let mut quit = false;
+            if let Some(t) = &self.tray {
+                t.pump(&mut quit);
+            }
+            if quit {
+                el.exit();
+                return;
+            }
+            el.set_control_flow(ControlFlow::wait_duration(
+                std::time::Duration::from_millis(100),
+            ));
+        }
+    }
+
+    let el = EventLoop::new().map_err(|e| Error::Config(format!("event loop: {e}")))?;
+    let mut pump = Pump {
+        tray: None,
+        mcp_enabled: cfg.get().mcp.enabled,
+        profile: cfg.get().profile.default.clone(),
+        data_root: pixtray_store::default_root().unwrap_or_default(),
+    };
+    el.run_app(&mut pump)
+        .map_err(|e| Error::Config(format!("event loop: {e}")))?;
+    Ok(())
+}
+
+/// Method table served over IPC. F2 scope: `ping` and `mcp.status`.
+/// Later tasks add capture/bundle/focus methods behind the security layer.
+fn handle_request(req: &Request, cfg: &pixtray_core::ConfigHandle) -> Response {
+    match req.method.as_str() {
+        "ping" => Response::ok(req.id, json!("pong")),
+        // F6: live value from config.toml, hot-reloaded on each call.
+        // MCP stays OFF until the user enables it in Settings.
+        "mcp.status" => Response::ok(req.id, json!({ "enabled": cfg.get().mcp.enabled })),
+        _ => Response::err(
+            req.id,
+            "UNKNOWN_METHOD",
+            format!("unknown method {:?}", req.method),
+        ),
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    fn test_cfg() -> pixtray_core::ConfigHandle {
+        let dir = tempfile::tempdir().expect("tmp");
+        // Keep the tempdir alive by leaking it in tests.
+        let path = dir.keep().join("config.toml");
+        let (h, _) = pixtray_core::ConfigHandle::open(path).expect("cfg");
+        h
+    }
 
     #[test]
-    fn run_reports_unimplemented() {
-        assert!(run().is_err());
+    fn ping_and_unknown_methods() {
+        let cfg = test_cfg();
+        let pong = super::handle_request(
+            &pixtray_ipc::Request::new(1, "ping", serde_json::json!({})),
+            &cfg,
+        );
+        assert_eq!(pong.result, Some(serde_json::json!("pong")));
+
+        let status = super::handle_request(
+            &pixtray_ipc::Request::new(2, "mcp.status", serde_json::json!({})),
+            &cfg,
+        );
+        // MCP defaults OFF even with no config file on disk.
+        assert_eq!(status.result, Some(serde_json::json!({ "enabled": false })));
+
+        let unknown = super::handle_request(
+            &pixtray_ipc::Request::new(3, "nope", serde_json::json!({})),
+            &cfg,
+        );
+        assert_eq!(
+            unknown.error.map(|e| e.code),
+            Some("UNKNOWN_METHOD".to_string())
+        );
     }
 }

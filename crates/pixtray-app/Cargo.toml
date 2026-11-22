@@ -12,5 +12,28 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+pixtray-bundle.workspace = true
+pixtray-capture.workspace = true
 pixtray-core.workspace = true
+pixtray-ipc.workspace = true
+pixtray-store.workspace = true
+serde_json.workspace = true
 tracing.workspace = true
+
+[target.'cfg(target_os = "windows")'.dependencies]
+arboard = "3"
+global-hotkey = "0.7"
+tauri-winrt-notification = "0.7"
+tray-icon = "0.26"
+winit = "0.30"
+tiny-skia = "0.12"
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+tempfile = "3"

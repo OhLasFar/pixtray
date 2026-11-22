@@ -1,40 +1,28 @@
 //! Local IPC between the tray app, the `pixtray` CLI and the MCP helper.
 //!
-//! Windows: `\\.\pipe\pixtray-<SID>` restricted to the current user.
-//! Unix: `$XDG_RUNTIME_DIR/pixtray.sock` mode 0600. Task F4 implements the
-//! transport; only the versioned message envelope lives here for now.
+//! Windows: `\\.\pipe\pixtray-<SID>` with a DACL limited to the owning user
+//! SID; the client PID and exe path are read for the audit log (F4).
+//! Unix: `$XDG_RUNTIME_DIR/pixtray.sock` mode 0600 plus `SO_PEERCRED`.
+//!
+//! The envelope is versioned (`{v, id, method, params}` to `{id, result |
+//! error}`) over length-prefixed JSON frames capped at 8 MiB. Bulk payloads
+//! travel as file paths, never inline. Responses may emit `progress` frames
+//! before the terminal one for long-running operations.
 
-/// Wire protocol version, sent as `v` in every message and checked during
-/// the handshake. Bump on any breaking change (task F4).
-pub const PROTOCOL_VERSION: u16 = 1;
+mod error;
+mod peer;
+mod proto;
+mod sys;
+mod transport;
 
-/// Request envelope: `{v, id, method, params}`.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct Request {
-    /// Protocol version, always [`PROTOCOL_VERSION`] when writing.
-    pub v: u16,
-    /// Correlates a [`Response`] to this request.
-    pub id: u64,
-    /// Method name, e.g. `ping` or `capture`.
-    pub method: String,
-    /// Method parameters.
-    pub params: serde_json::Value,
-}
+pub use error::Error;
+pub use peer::PeerInfo;
+pub use proto::{PROTOCOL_VERSION, Request, Response, RpcError};
+pub use sys::{Connection, Listener};
+pub use transport::{
+    accept_loop, call, call_streaming, connect, endpoint_name, fuzz, handle_connection,
+    recv_request, recv_response, send_progress, send_request, send_response,
+};
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn request_roundtrips_through_json() {
-        let req = Request {
-            v: PROTOCOL_VERSION,
-            id: 7,
-            method: "ping".to_string(),
-            params: serde_json::json!({}),
-        };
-        let json = serde_json::to_string(&req).expect("serialization is infallible");
-        let back: Request = serde_json::from_str(&json).expect("valid request json");
-        assert_eq!(back, req);
-    }
-}
+/// Result alias for IPC operations.
+pub type Result<T> = std::result::Result<T, Error>;

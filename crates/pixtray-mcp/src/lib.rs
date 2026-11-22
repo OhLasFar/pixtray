@@ -3,6 +3,14 @@
 //! Hard rule: the server lets agents *see* (capture, list windows/displays,
 //! OCR, diff) and focus windows. It must never gain click or keyboard input.
 //! Disabled by default; enabled explicitly in Settings (task U1).
+//!
+//! `pixtray mcp` runs [`run_stdio_helper`]: a thin process the MCP client
+//! launches, which relays to the running app over IPC (F2). The rmcp server
+//! itself lands with task M1.
+
+mod helper;
+
+pub use helper::run_stdio_helper;
 
 /// Whether the MCP server accepts connections.
 ///

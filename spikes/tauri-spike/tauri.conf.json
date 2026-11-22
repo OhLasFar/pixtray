@@ -1,0 +1,25 @@
+{
+    "$schema": "https://schema.tauri.app/config/2",
+    "productName": "pixtray-tauri-spike",
+    "version": "0.1.0",
+    "identifier": "dev.pixtray.spike.tauri",
+    "build": {
+        "frontendDist": "./ui"
+    },
+    "app": {
+        "withGlobalTauri": true,
+        "windows": [
+            {
+                "title": "PixTray spike - Tauri (WebView2)",
+                "width": 960,
+                "height": 640
+            }
+        ],
+        "security": {
+            "csp": null
+        }
+    },
+    "bundle": {
+        "active": false
+    }
+}

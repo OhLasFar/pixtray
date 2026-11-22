@@ -1,36 +1,190 @@
-//! Multi-capture bundles: one directory plus one `manifest.json`.
+//! Multi-capture bundles (B1+B2): one directory plus one `manifest.json`,
+//! exposed to agents as a single path.
 //!
-//! A bundle is exposed to agents and scripts as a single path or a single MCP
-//! resource. The JSON schema is formalized by task B1.
+//! Session flow: [`Bundle::create`] under `<root>/bundles/<id>/`,
+//! [`Bundle::add_item`] writes a PNG item + updates the manifest after
+//! every capture (a partial bundle is always valid), [`Bundle::seal`]
+//! finalizes it. The "active" session is a pointer file next to the
+//! bundles dir so the tray and CLI share one current bundle.
 
-/// Current bundle manifest schema version.
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+/// Current bundle manifest schema version (B1).
 pub const MANIFEST_VERSION: u32 = 1;
 
-/// `manifest.json` at the root of a bundle directory.
-///
-/// Field set is provisional until task B1 freezes the JSON Schema.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+/// One capture inside a bundle.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Item {
+    /// File name relative to the bundle dir (`cap-0001.png`).
+    pub file: String,
+    /// Capture kind tag (`region`, `window`, `display`, `all`).
+    pub kind: String,
+    /// Pixel width.
+    pub w: u32,
+    /// Pixel height.
+    pub h: u32,
+    /// DPI scale of the source display.
+    pub scale: f64,
+    /// Window title when the target was a window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_title: Option<String>,
+    /// Window process name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_process: Option<String>,
+    /// Capture timestamp, ms since epoch.
+    pub captured_ms: i64,
+    /// SHA-256 hex of the file (integrity for agents).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+}
+
+/// `manifest.json` at the root of a bundle directory (B1 schema v1).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Manifest {
     /// Schema version, always [`MANIFEST_VERSION`] when writing.
     pub version: u32,
-    /// Ordered relative paths of the captures in this bundle.
-    pub captures: Vec<String>,
+    /// Bundle id (ULID).
+    pub id: String,
+    /// Optional user-visible name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Creation timestamp, ms since epoch.
+    pub created_ms: i64,
+    /// Creator (`user` or `agent:<client>`).
+    pub source: String,
+    /// True once [`Bundle::seal`] ran.
+    pub sealed: bool,
+    /// Ordered captures.
+    pub items: Vec<Item>,
 }
 
-impl Manifest {
-    /// An empty manifest at the current schema version.
-    pub fn new() -> Self {
-        Self {
+/// An open bundle session rooted at `dir`.
+pub struct Bundle {
+    dir: PathBuf,
+    manifest: Manifest,
+}
+
+impl Bundle {
+    /// Start a session: `bundles/<id>/` under `root`.
+    pub fn create(root: &Path, id: &str, name: Option<&str>) -> Result<Self, String> {
+        let dir = root.join("bundles").join(id);
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let manifest = Manifest {
             version: MANIFEST_VERSION,
-            captures: Vec::new(),
+            id: id.to_string(),
+            name: name.map(str::to_string),
+            created_ms: now_ms(),
+            source: "user".into(),
+            sealed: false,
+            items: Vec::new(),
+        };
+        let b = Self { dir, manifest };
+        b.write_manifest()?;
+        Ok(b)
+    }
+
+    /// Reopen an existing bundle dir (unsealed or sealed).
+    pub fn open(dir: &Path) -> Result<Self, String> {
+        let raw = std::fs::read(dir.join("manifest.json")).map_err(|e| format!("manifest: {e}"))?;
+        let manifest: Manifest =
+            serde_json::from_slice(&raw).map_err(|e| format!("manifest: {e}"))?;
+        if manifest.version != MANIFEST_VERSION {
+            return Err(format!("manifest version {}", manifest.version));
         }
+        Ok(Self {
+            dir: dir.to_path_buf(),
+            manifest,
+        })
+    }
+
+    /// Bundle directory (the single agent-facing path).
+    #[must_use]
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    /// Manifest accessor.
+    #[must_use]
+    pub fn manifest(&self) -> &Manifest {
+        &self.manifest
+    }
+
+    /// Append a capture: writes `cap-NNNN.png` + refreshes the manifest.
+    /// `png` must already be encoded bytes (export pipeline upstream).
+    pub fn add_item(&mut self, png: &[u8], mut item: Item) -> Result<(), String> {
+        item.file = format!("cap-{:04}.png", self.manifest.items.len() + 1);
+        item.sha256 = Some(sha256_hex(png));
+        std::fs::write(self.dir.join(&item.file), png).map_err(|e| e.to_string())?;
+        self.manifest.items.push(item);
+        self.write_manifest()
+    }
+
+    /// Mark sealed and rewrite the manifest.
+    pub fn seal(&mut self) -> Result<PathBuf, String> {
+        self.manifest.sealed = true;
+        self.write_manifest()?;
+        Ok(self.dir.clone())
+    }
+
+    fn write_manifest(&self) -> Result<(), String> {
+        let json = serde_json::to_vec_pretty(&self.manifest).map_err(|e| e.to_string())?;
+        std::fs::write(self.dir.join("manifest.json"), json).map_err(|e| e.to_string())
     }
 }
 
-impl Default for Manifest {
-    fn default() -> Self {
-        Self::new()
+/// The pointer file shared by tray/CLI: `<root>/bundles/active`.
+fn active_file(root: &Path) -> PathBuf {
+    root.join("bundles").join("active")
+}
+
+/// Currently active bundle dir, if the pointer is valid.
+#[must_use]
+pub fn active(root: &Path) -> Option<PathBuf> {
+    let name = std::fs::read_to_string(active_file(root)).ok()?;
+    let dir = root.join("bundles").join(name.trim());
+    dir.join("manifest.json").exists().then_some(dir)
+}
+
+/// Set or clear (`None`) the active session pointer.
+pub fn set_active(root: &Path, dir: Option<&Path>) -> Result<(), String> {
+    let f = active_file(root);
+    match dir {
+        Some(d) => {
+            let name = d
+                .file_name()
+                .ok_or("bundle dir has no name")?
+                .to_string_lossy();
+            std::fs::write(&f, name.as_ref()).map_err(|e| e.to_string())
+        }
+        None => match std::fs::remove_file(&f) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e.to_string()),
+        },
     }
+}
+
+fn now_ms() -> i64 {
+    i64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis(),
+    )
+    .unwrap_or(0)
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::Digest;
+    let mut h = sha2::Sha256::new();
+    h.update(bytes);
+    h.finalize().iter().fold(String::new(), |mut s, b| {
+        use std::fmt::Write as _;
+        let _ = write!(s, "{b:02x}");
+        s
+    })
 }
 
 #[cfg(test)]
@@ -38,7 +192,37 @@ mod tests {
     use super::*;
 
     #[test]
-    fn new_manifest_uses_current_version() {
-        assert_eq!(Manifest::new().version, MANIFEST_VERSION);
+    fn session_lifecycle() {
+        let root = tempfile::tempdir().expect("tmp");
+        let mut b = Bundle::create(root.path(), "B1", Some("demo")).expect("create");
+        assert!(active(root.path()).is_none());
+        set_active(root.path(), Some(b.dir())).expect("set active");
+        assert_eq!(active(root.path()), Some(b.dir().to_path_buf()));
+
+        b.add_item(
+            b"pngbytes",
+            Item {
+                kind: "region".into(),
+                w: 10,
+                h: 5,
+                scale: 1.0,
+                ..Item::default()
+            },
+        )
+        .expect("add");
+        assert!(b.dir().join("cap-0001.png").exists());
+        let re = Bundle::open(b.dir()).expect("reopen");
+        assert_eq!(re.manifest().items.len(), 1);
+        assert!(!re.manifest().sealed);
+
+        b.seal().expect("seal");
+        let m: Manifest =
+            serde_json::from_slice(&std::fs::read(b.dir().join("manifest.json")).expect("mf"))
+                .expect("parse");
+        assert!(m.sealed);
+        assert_eq!(m.items[0].sha256.as_deref().map(str::len), Some(64));
+
+        set_active(root.path(), None).expect("clear");
+        assert!(active(root.path()).is_none());
     }
 }

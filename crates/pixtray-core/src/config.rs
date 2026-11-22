@@ -1,0 +1,452 @@
+//! Versioned `config.toml` with safe defaults and hot reload (F6).
+//!
+//! The file lives at `<data root>/config.toml`. Every default is the safe
+//! one: MCP off, HTTP off, upload off. A corrupt or foreign-version file is
+//! backed up next to itself and replaced by defaults - never silently
+//! half-parsed, never fatal.
+
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::SystemTime;
+
+use serde::{Deserialize, Serialize};
+
+use crate::{Error, Result};
+
+/// Schema version this build understands.
+pub const CONFIG_VERSION: u32 = 1;
+
+fn default_version() -> u32 {
+    CONFIG_VERSION
+}
+
+/// Root configuration. Unknown fields are ignored so newer files degrade
+/// gracefully; all fields have defaults for the same reason.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    /// Schema version; bumped when fields change meaning. A hand-written
+    /// file without it is treated as current rather than foreign.
+    #[serde(default = "default_version")]
+    pub version: u32,
+    /// MCP server settings. OFF by default, always.
+    pub mcp: McpConfig,
+    /// Retention knobs surfaced to `pixtray-store` purge (F5).
+    pub storage: StorageConfig,
+    /// Logging verbosity.
+    pub logging: LoggingConfig,
+    /// Global hotkey bindings (H1/H2).
+    pub shortcuts: ShortcutsConfig,
+    /// Post-capture profile selection (H2).
+    pub profile: ProfileConfig,
+    /// Any kind of upload. OFF by default; there is no telemetry to gate.
+    pub upload: UploadConfig,
+}
+
+/// MCP server configuration. Both transports are disabled by default; the
+/// user opts in through Settings.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct McpConfig {
+    /// Master switch for the MCP server (stdio helper + optional HTTP).
+    pub enabled: bool,
+    /// Optional local HTTP transport settings.
+    pub http: McpHttpConfig,
+}
+
+/// Optional MCP transport: plain HTTP on localhost, token-gated (M12).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct McpHttpConfig {
+    /// HTTP transport switch; also off by default.
+    pub enabled: bool,
+    /// Bind address. Loopback only - binding 0.0.0.0 would leak the
+    /// screenshot API onto the LAN and is rejected at startup.
+    pub bind: String,
+    /// TCP port.
+    pub port: u16,
+    /// Bearer token required on every request when HTTP is on.
+    pub token: Option<String>,
+}
+
+/// History retention (drives `pixtray-store` purge scheduling).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StorageConfig {
+    /// Keep captures this many days; 0 = unlimited.
+    pub retention_days: u32,
+    /// Cap total capture bytes; 0 = unlimited. Default 2 GiB.
+    pub retention_max_bytes: u64,
+}
+
+/// Log verbosity (`error`, `warn`, `info`, `debug`, `trace` or a
+/// `tracing` filter directive).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LoggingConfig {
+    /// Filter string for the rolling file logger.
+    pub level: String,
+}
+
+/// Global hotkey bindings as `global-hotkey` strings (e.g.
+/// `PrintScreen`, `Ctrl+PrintScreen`); parsed by H1/H2.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ShortcutsConfig {
+    /// Capture, then put the image on the clipboard.
+    pub capture_copy_image: String,
+    /// Capture, then put the file/bundle path on the clipboard (agent mode).
+    pub capture_copy_path: String,
+    /// Clipboard reference format for agent handoff (H4):
+    /// `path`, `at`, `uri`, `md`, `wsl`.
+    pub agent_ref: String,
+}
+
+/// Which post-capture pipeline tray captures follow (H2): `amis`
+/// copies the image, `agent` copies the file + text reference,
+/// `annoter` opens the annotation editor.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProfileConfig {
+    /// Active profile name: `amis`, `agent` or `annoter`.
+    pub default: String,
+}
+
+/// Uploads of any kind. There is no telemetry pipeline; this gates any
+/// future user-initiated upload feature and stays off by default.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UploadConfig {
+    /// Master switch; nothing leaves the machine while false.
+    pub enabled: bool,
+}
+
+impl Default for McpHttpConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            bind: "127.0.0.1".to_string(),
+            port: 39120,
+            token: None,
+        }
+    }
+}
+
+impl Default for StorageConfig {
+    fn default() -> Self {
+        Self {
+            retention_days: 30,
+            retention_max_bytes: 2 * 1024 * 1024 * 1024,
+        }
+    }
+}
+
+impl Default for LoggingConfig {
+    fn default() -> Self {
+        Self {
+            level: "info".to_string(),
+        }
+    }
+}
+
+impl Default for ProfileConfig {
+    fn default() -> Self {
+        Self {
+            default: "amis".to_string(),
+        }
+    }
+}
+
+impl Default for ShortcutsConfig {
+    fn default() -> Self {
+        Self {
+            capture_copy_image: "PrintScreen".to_string(),
+            capture_copy_path: "Ctrl+PrintScreen".to_string(),
+            agent_ref: "path".to_string(),
+        }
+    }
+}
+
+impl Config {
+    /// Safe defaults for every field.
+    pub fn safe_defaults() -> Self {
+        Self {
+            version: CONFIG_VERSION,
+            ..Default::default()
+        }
+    }
+
+    /// Serialize to TOML with a header comment.
+    pub fn to_toml(&self) -> Result<String> {
+        let body =
+            toml::to_string_pretty(self).map_err(|e| Error::Config(format!("serialize: {e}")))?;
+        Ok(format!(
+            "# PixTray configuration. Unknown keys are ignored.\n{body}"
+        ))
+    }
+
+    /// Validate cross-field invariants after loading.
+    fn validate(&self) -> Result<()> {
+        if self.mcp.http.bind != "127.0.0.1" && self.mcp.http.bind != "localhost" {
+            return Err(Error::Config(format!(
+                "mcp.http.bind must be a loopback address, got {:?}",
+                self.mcp.http.bind
+            )));
+        }
+        Ok(())
+    }
+}
+
+/// What happened while loading the file, for user notification.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConfigStatus {
+    /// File loaded as-is.
+    Clean,
+    /// File did not exist; defaults were written.
+    Created,
+    /// File was unreadable; it was moved aside to this path and defaults
+    /// were written. The user should be told.
+    CorruptedBackedUp(PathBuf),
+    /// File declared a schema version this build does not understand;
+    /// same backup+defaults treatment.
+    UnknownVersionBackedUp(PathBuf),
+}
+
+/// Load `path`, creating it with defaults if missing and recovering from
+/// corruption by backing the file aside. Returns the effective config and
+/// a status for the caller to surface (log line now, toast in H5).
+pub fn load_or_create(path: &Path) -> Result<(Config, ConfigStatus)> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let cfg = Config::safe_defaults();
+            write_atomic(path, &cfg.to_toml()?)?;
+            return Ok((cfg, ConfigStatus::Created));
+        }
+        Err(e) => return Err(Error::Config(format!("read {}: {e}", path.display()))),
+    };
+
+    let parsed: std::result::Result<Config, toml::de::Error> = toml::from_str(&text);
+    match parsed {
+        Ok(cfg) if cfg.version == CONFIG_VERSION => {
+            cfg.validate()?;
+            Ok((cfg, ConfigStatus::Clean))
+        }
+        Ok(_) => {
+            let backup = backup_aside(path)?;
+            let fresh = Config::safe_defaults();
+            write_atomic(path, &fresh.to_toml()?)?;
+            Ok((fresh, ConfigStatus::UnknownVersionBackedUp(backup)))
+        }
+        Err(_) => {
+            let backup = backup_aside(path)?;
+            let fresh = Config::safe_defaults();
+            write_atomic(path, &fresh.to_toml()?)?;
+            Ok((fresh, ConfigStatus::CorruptedBackedUp(backup)))
+        }
+    }
+}
+
+/// Move the unreadable `path` to `<name>.corrupt-<epoch_ms>.bak`.
+fn backup_aside(path: &Path) -> Result<PathBuf> {
+    let ms = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let backup = path.with_file_name(format!(
+        "{}.corrupt-{ms}.bak",
+        path.file_name().unwrap_or_default().to_string_lossy()
+    ));
+    std::fs::rename(path, &backup)
+        .map_err(|e| Error::Config(format!("backup {}: {e}", path.display())))?;
+    Ok(backup)
+}
+
+/// Write `contents` to `path` via a temp file + rename.
+fn write_atomic(path: &Path, contents: &str) -> Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)
+            .map_err(|e| Error::Config(format!("create {}: {e}", dir.display())))?;
+    }
+    let tmp = path.with_extension("toml.tmp");
+    std::fs::write(&tmp, contents)
+        .map_err(|e| Error::Config(format!("write {}: {e}", tmp.display())))?;
+    std::fs::rename(&tmp, path)
+        .map_err(|e| Error::Config(format!("rename {}: {e}", path.display())))
+}
+
+/// Live config that reloads itself when the file changes on disk
+/// ("rechargé à chaud"). Cheap: one `stat` per `get()`, parsed only on
+/// change. A corrupt reload recovers exactly like [`load_or_create`].
+pub struct ConfigHandle {
+    path: PathBuf,
+    state: Mutex<HandleState>,
+}
+
+struct HandleState {
+    cfg: Config,
+    mtime: Option<SystemTime>,
+    /// Last recovery status, consumed once by [`ConfigHandle::take_notice`].
+    pending_notice: Option<ConfigStatus>,
+}
+
+impl ConfigHandle {
+    /// Open (or create/recover) the config file and wrap it for hot reload.
+    pub fn open(path: PathBuf) -> Result<(Self, ConfigStatus)> {
+        let (cfg, status) = load_or_create(&path)?;
+        let mtime = file_mtime(&path);
+        Ok((
+            Self {
+                path,
+                state: Mutex::new(HandleState {
+                    cfg,
+                    mtime,
+                    pending_notice: None,
+                }),
+            },
+            status,
+        ))
+    }
+
+    /// Current config; transparently reloads if the file was modified.
+    /// If the file vanished, the last good config is kept.
+    pub fn get(&self) -> Config {
+        let new_mtime = file_mtime(&self.path);
+        let mut st = match self.state.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        };
+        if new_mtime.is_some() && new_mtime != st.mtime {
+            match load_or_create(&self.path) {
+                Ok((cfg, status)) => {
+                    if !matches!(status, ConfigStatus::Clean) {
+                        st.pending_notice = Some(status);
+                    }
+                    st.cfg = cfg;
+                    st.mtime = file_mtime(&self.path);
+                }
+                Err(e) => {
+                    tracing::warn!(error = %e, "config reload failed; keeping current values");
+                }
+            }
+        }
+        st.cfg.clone()
+    }
+
+    /// Persist a modified config and adopt it immediately.
+    pub fn save(&self, cfg: &Config) -> Result<()> {
+        cfg.validate()?;
+        write_atomic(&self.path, &cfg.to_toml()?)?;
+        let mut st = match self.state.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        };
+        st.cfg = cfg.clone();
+        st.mtime = file_mtime(&self.path);
+        Ok(())
+    }
+
+    /// Take the pending recovery notice (corruption/foreign version seen
+    /// during a hot reload). One-shot: callers display it once.
+    pub fn take_notice(&self) -> Option<ConfigStatus> {
+        match self.state.lock() {
+            Ok(mut g) => g.pending_notice.take(),
+            Err(_) => None,
+        }
+    }
+
+    /// Path of the managed file.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+fn file_mtime(path: &Path) -> Option<SystemTime> {
+    std::fs::metadata(path).and_then(|m| m.modified()).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn creates_defaults_when_missing() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let path = dir.path().join("config.toml");
+        let (cfg, status) = load_or_create(&path).expect("load");
+        assert_eq!(status, ConfigStatus::Created);
+        assert!(path.is_file());
+        assert!(!cfg.mcp.enabled, "MCP must default OFF");
+        assert!(!cfg.mcp.http.enabled, "MCP HTTP must default OFF");
+        assert!(!cfg.upload.enabled, "upload must default OFF");
+        assert_eq!(cfg.mcp.http.bind, "127.0.0.1");
+    }
+
+    #[test]
+    fn corrupt_file_is_backed_up_and_defaulted() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let path = dir.path().join("config.toml");
+        std::fs::write(&path, "this is [[ not toml ]").expect("seed corrupt");
+        let (cfg, status) = load_or_create(&path).expect("load");
+        let ConfigStatus::CorruptedBackedUp(backup) = status else {
+            panic!("expected CorruptedBackedUp, got {status:?}");
+        };
+        assert!(backup.exists(), "corrupt file kept aside");
+        assert!(!cfg.mcp.enabled);
+        // File now holds valid defaults.
+        let (cfg2, status2) = load_or_create(&path).expect("reload");
+        assert_eq!(status2, ConfigStatus::Clean);
+        assert_eq!(cfg2.storage.retention_days, 30);
+    }
+
+    #[test]
+    fn unknown_version_is_backed_up() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let path = dir.path().join("config.toml");
+        std::fs::write(&path, "version = 99\n[mcp]\nenabled = true\n").expect("seed");
+        let (cfg, status) = load_or_create(&path).expect("load");
+        assert!(matches!(status, ConfigStatus::UnknownVersionBackedUp(_)));
+        assert!(!cfg.mcp.enabled, "foreign config must not survive");
+    }
+
+    #[test]
+    fn non_loopback_http_bind_is_rejected() {
+        let mut cfg = Config::safe_defaults();
+        cfg.mcp.http.bind = "0.0.0.0".to_string();
+        assert!(cfg.validate().is_err());
+    }
+
+    #[test]
+    fn handle_hot_reloads_on_change() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let path = dir.path().join("config.toml");
+        let (handle, _) = ConfigHandle::open(path.clone()).expect("open");
+        assert!(!handle.get().mcp.enabled);
+
+        // Simulate a settings write from another process.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(&path, "version = 1\n[mcp]\nenabled = true\n").expect("write");
+        assert!(handle.get().mcp.enabled, "edit must be picked up");
+
+        // Save through the handle too.
+        let mut cfg = handle.get();
+        cfg.logging.level = "debug".to_string();
+        handle.save(&cfg).expect("save");
+        assert_eq!(handle.get().logging.level, "debug");
+    }
+
+    #[test]
+    fn handle_recovers_from_corrupt_reload() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let path = dir.path().join("config.toml");
+        let (handle, _) = ConfigHandle::open(path.clone()).expect("open");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(&path, "broken {").expect("corrupt");
+        let _ = handle.get();
+        match handle.take_notice() {
+            Some(ConfigStatus::CorruptedBackedUp(_)) => {}
+            other => panic!("expected corruption notice, got {other:?}"),
+        }
+        assert!(handle.take_notice().is_none(), "notice consumed once");
+    }
+}

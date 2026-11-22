@@ -23,4 +23,4 @@ sign off your commits with `git commit -s` (`Signed-off-by:` trailer).
 ## License
 
 Unless you explicitly state otherwise, any contribution is licensed under the
-project's dual MIT OR Apache-2.0 license.
+project's GPL-3.0-or-later license.

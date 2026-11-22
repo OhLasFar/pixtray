@@ -3,6 +3,9 @@
 //! Every other crate in the workspace depends on `pixtray-core`; it must stay
 //! small and dependency-light.
 
+pub mod config;
 mod error;
+pub mod logging;
 
+pub use config::{Config, ConfigHandle, ConfigStatus};
 pub use error::{Error, Result};

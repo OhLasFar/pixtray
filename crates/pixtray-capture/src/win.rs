@@ -1,0 +1,629 @@
+//! Dedicated Windows capture backend (C2).
+//!
+//! Fallback order per spec:
+//! 1. **WGC** (`windows-capture` crate): session started, first valid
+//!    frame taken, session closed.
+//! 2. **DXGI Desktop Duplication** for screens (`DxgiDuplicationApi`).
+//! 3. **GDI** `BitBlt` for screens / `PrintWindow(PW_RENDERFULLCONTENT)`
+//!    for background windows.
+//!
+//! Secure desktops (lock screen, UAC) are detected up front via
+//! `OpenInputDesktop` and reported as `DESKTOP_SECURE`; minimized windows
+//! report `WINDOW_MINIMIZED` (WGC refuses them and restoring requires
+//! user confirmation - M4).
+//!
+//! Known limitation (documented in the Asana task): on Windows 10 WGC
+//! can draw the yellow capture border; `IsBorderRequired=false` is set
+//! but the OS may ignore it below 22H2.
+
+use std::sync::mpsc;
+use std::time::SystemTime;
+
+use crate::backend::CaptureBackend;
+use crate::error::{Error, Result};
+use crate::types::{CaptureOpts, CaptureTarget, Display, Frame, FrameData, Rect, WindowInfo};
+
+/// Windows backend: WGC, then DXGI duplication, then GDI.
+pub struct WindowsBackend;
+
+impl WindowsBackend {
+    /// Constructor; sets `PerMonitorV2` awareness first.
+    #[must_use]
+    pub fn new() -> Self {
+        crate::sys::ensure_dpi_awareness();
+        Self
+    }
+}
+
+impl Default for WindowsBackend {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+// ---------------------------------------------------------------- enums
+
+/// One enumerated monitor: metadata + the `HMONITOR` used to build the
+/// `windows-capture` `Monitor` item.
+struct Mon {
+    info: Display,
+    hmon: windows_sys::Win32::Graphics::Gdi::HMONITOR,
+}
+
+#[allow(unsafe_code)]
+fn enumerate_monitors() -> Result<Vec<Mon>> {
+    use windows_sys::Win32::Foundation::{LPARAM, RECT};
+    use windows_sys::Win32::Graphics::Gdi::{
+        EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFOEXW,
+    };
+    use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+    use windows_sys::core::BOOL;
+
+    unsafe extern "system" fn cb(
+        hmon: HMONITOR,
+        _hdc: HDC,
+        _rect: *mut RECT,
+        data: LPARAM,
+    ) -> BOOL {
+        // SAFETY: `data` is a valid `*mut Vec<Mon>` for the enumeration.
+        unsafe {
+            let out = &mut *(data as *mut Vec<Mon>);
+            let mut mi: MONITORINFOEXW = std::mem::zeroed();
+            mi.monitorInfo.cbSize =
+                u32::try_from(std::mem::size_of::<MONITORINFOEXW>()).unwrap_or(0);
+            if GetMonitorInfoW(hmon, (&raw mut mi).cast()) == 0 {
+                return 1; // keep enumerating
+            }
+            let r = mi.monitorInfo.rcMonitor;
+            let bounds = Rect::new(r.left, r.top, r.right, r.bottom);
+            let name = wide_to_string(&mi.szDevice);
+            let (mut dx, mut dy) = (0u32, 0u32);
+            let _ = GetDpiForMonitor(hmon, MDT_EFFECTIVE_DPI, &raw mut dx, &raw mut dy);
+            let scale = if dx == 0 { 1.0 } else { f64::from(dx) / 96.0 };
+            let (refresh, rotation) = display_mode(&name);
+            out.push(Mon {
+                info: Display {
+                    id: name.clone(),
+                    name: display_friendly_name(&name).unwrap_or_default(),
+                    primary: mi.monitorInfo.dwFlags & 1 != 0, // MONITORINFOF_PRIMARY
+                    bounds_physical: bounds,
+                    bounds_logical: bounds.to_logical(scale),
+                    scale,
+                    refresh_hz: refresh,
+                    hdr: advanced_color_enabled(&name),
+                    rotation,
+                    virtual_display: false, // EDID pass from ZoneLock lands with C4
+                },
+                hmon,
+            });
+        }
+        1
+    }
+
+    let mut out: Vec<Mon> = Vec::new();
+    // SAFETY: callback signature matches MONITORENUMPROC; `out` outlives
+    // the call.
+    unsafe {
+        let _ = EnumDisplayMonitors(
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            Some(cb),
+            &raw mut out as LPARAM,
+        );
+    }
+    if out.is_empty() {
+        return Err(Error::Backend("no display enumerated".into()));
+    }
+    out.sort_by_key(|m| !m.info.primary);
+    Ok(out)
+}
+
+#[allow(unsafe_code)]
+fn wide_to_string(w: &[u16]) -> String {
+    let end = w.iter().position(|&c| c == 0).unwrap_or(w.len());
+    String::from_utf16_lossy(&w[..end])
+}
+
+/// `EnumDisplaySettingsW`: refresh + rotation for `\\.\DISPLAYn`.
+#[allow(unsafe_code)]
+fn display_mode(device: &str) -> (Option<f64>, u16) {
+    use windows_sys::Win32::Graphics::Gdi::{
+        DEVMODEW, ENUM_CURRENT_SETTINGS, EnumDisplaySettingsW,
+    };
+    let mut wide: Vec<u16> = device.encode_utf16().chain(Some(0)).collect();
+    // SAFETY: DEVMODE is POD; EnumDisplaySettingsW only writes to it.
+    unsafe {
+        let mut dm: DEVMODEW = std::mem::zeroed();
+        dm.dmSize = u16::try_from(std::mem::size_of::<DEVMODEW>()).unwrap_or(0);
+        if EnumDisplaySettingsW(wide.as_mut_ptr(), ENUM_CURRENT_SETTINGS, &raw mut dm) == 0 {
+            return (None, 0);
+        }
+        let hz = (dm.dmDisplayFrequency != 0).then(|| f64::from(dm.dmDisplayFrequency));
+        // dmDisplayOrientation: 0,1,2,3 -> 0/90/180/270 deg.
+        let rot = (dm.Anonymous1.Anonymous2.dmDisplayOrientation % 4) * 90;
+        (hz, u16::try_from(rot).unwrap_or(0))
+    }
+}
+
+/// `EnumDisplayDevicesW` friendly name for `\\.\DISPLAYn`.
+#[allow(unsafe_code)]
+fn display_friendly_name(device: &str) -> Option<String> {
+    use windows_sys::Win32::Graphics::Gdi::{DISPLAY_DEVICEW, EnumDisplayDevicesW};
+    let mut wide: Vec<u16> = device.encode_utf16().chain(Some(0)).collect();
+    // SAFETY: DISPLAY_DEVICEW is POD.
+    unsafe {
+        let mut dd: DISPLAY_DEVICEW = std::mem::zeroed();
+        dd.cb = u32::try_from(std::mem::size_of::<DISPLAY_DEVICEW>()).unwrap_or(0);
+        if EnumDisplayDevicesW(wide.as_mut_ptr(), 0, &raw mut dd, 0) == 0 {
+            return None;
+        }
+        Some(wide_to_string(&dd.DeviceString))
+    }
+}
+
+/// HDR/advanced-color state via `QueryDisplayConfig` on the path whose
+/// source GDI name matches our monitor.
+#[allow(unsafe_code)]
+fn advanced_color_enabled(device: &str) -> bool {
+    use windows_sys::Win32::Devices::Display::DISPLAYCONFIG_DEVICE_INFO_HEADER;
+    use windows_sys::Win32::Devices::Display::{
+        DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO,
+        DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO,
+        DISPLAYCONFIG_MODE_INFO, DISPLAYCONFIG_PATH_INFO, DISPLAYCONFIG_SOURCE_DEVICE_NAME,
+        DisplayConfigGetDeviceInfo, QDC_ONLY_ACTIVE_PATHS, QueryDisplayConfig,
+    };
+
+    // SAFETY: QueryDisplayConfig two-pass sizing; POD buffers.
+    unsafe {
+        let (mut np, mut nm) = (0u32, 0u32);
+        if QueryDisplayConfig(
+            QDC_ONLY_ACTIVE_PATHS,
+            &raw mut np,
+            std::ptr::null_mut(),
+            &raw mut nm,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        ) != 0
+        {
+            return false;
+        }
+        let mut paths = vec![DISPLAYCONFIG_PATH_INFO::default(); np as usize];
+        let mut modes = vec![DISPLAYCONFIG_MODE_INFO::default(); nm as usize];
+        if QueryDisplayConfig(
+            QDC_ONLY_ACTIVE_PATHS,
+            &raw mut np,
+            paths.as_mut_ptr(),
+            &raw mut nm,
+            modes.as_mut_ptr(),
+            std::ptr::null_mut(),
+        ) != 0
+        {
+            return false;
+        }
+        for p in &paths {
+            let mut src: DISPLAYCONFIG_SOURCE_DEVICE_NAME = std::mem::zeroed();
+            src.header = DISPLAYCONFIG_DEVICE_INFO_HEADER {
+                r#type: DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,
+                size: u32::try_from(std::mem::size_of::<DISPLAYCONFIG_SOURCE_DEVICE_NAME>())
+                    .unwrap_or(0),
+                adapterId: p.sourceInfo.adapterId,
+                id: p.sourceInfo.id,
+            };
+            if DisplayConfigGetDeviceInfo(&raw mut src.header) != 0 {
+                continue;
+            }
+            if wide_to_string(&src.viewGdiDeviceName) != device {
+                continue;
+            }
+            let mut aci: DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO = std::mem::zeroed();
+            aci.header = DISPLAYCONFIG_DEVICE_INFO_HEADER {
+                r#type: DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO,
+                size: u32::try_from(std::mem::size_of::<DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO>())
+                    .unwrap_or(0),
+                adapterId: p.targetInfo.adapterId,
+                id: p.targetInfo.id,
+            };
+            if DisplayConfigGetDeviceInfo(&raw mut aci.header) == 0 {
+                // bit 0 = advancedColorSupported, bit 1 = enabled
+                return aci.Anonymous.value & 0b11 != 0;
+            }
+            return false;
+        }
+        false
+    }
+}
+
+// ------------------------------------------------- secure desktop check
+
+#[allow(unsafe_code)]
+fn secure_desktop() -> bool {
+    use windows_sys::Win32::System::StationsAndDesktops::{CloseDesktop, OpenInputDesktop};
+    // SAFETY: no pointers outlived; handle closed when non-null.
+    unsafe {
+        let hdesk = OpenInputDesktop(0, 0, 0);
+        if hdesk.is_null() {
+            return true;
+        }
+        let _ = CloseDesktop(hdesk);
+        false
+    }
+}
+
+/// Device name of the monitor nearest to `rect` (`MONITOR_DEFAULTTONEAREST`).
+#[allow(unsafe_code)]
+pub fn monitor_device_for_rect(rect: &Rect) -> Option<String> {
+    use windows_sys::Win32::Foundation::RECT;
+    use windows_sys::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFOEXW, MonitorFromRect,
+    };
+    unsafe {
+        let rc = RECT {
+            left: rect.left,
+            top: rect.top,
+            right: rect.right,
+            bottom: rect.bottom,
+        };
+        let hmon = MonitorFromRect(&raw const rc, MONITOR_DEFAULTTONEAREST);
+        if hmon.is_null() {
+            return None;
+        }
+        let mut mi: MONITORINFOEXW = std::mem::zeroed();
+        mi.monitorInfo.cbSize = u32::try_from(std::mem::size_of::<MONITORINFOEXW>()).unwrap_or(0);
+        if GetMonitorInfoW(hmon, (&raw mut mi).cast()) == 0 {
+            return None;
+        }
+        Some(wide_to_string(&mi.szDevice))
+    }
+}
+
+// ---------------------------------------------------------- WGC oneshot
+
+use windows_capture::capture::{Context, GraphicsCaptureApiHandler};
+use windows_capture::graphics_capture_api::InternalCaptureControl;
+use windows_capture::settings::{
+    ColorFormat, CursorCaptureSettings, DirtyRegionSettings, DrawBorderSettings,
+    GraphicsCaptureItemType, MinimumUpdateIntervalSettings, SecondaryWindowSettings, Settings,
+};
+
+type FrameTx = mpsc::Sender<std::result::Result<(u32, u32, Vec<u8>), String>>;
+
+struct FirstFrame {
+    tx: FrameTx,
+}
+
+impl GraphicsCaptureApiHandler for FirstFrame {
+    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Flags = FrameTx;
+
+    fn new(ctx: Context<Self::Flags>) -> std::result::Result<Self, Self::Error> {
+        Ok(Self { tx: ctx.flags })
+    }
+
+    fn on_frame_arrived(
+        &mut self,
+        frame: &mut windows_capture::frame::Frame,
+        capture_control: InternalCaptureControl,
+    ) -> std::result::Result<(), Self::Error> {
+        let buf = frame.buffer()?;
+        let (w, h) = (buf.width(), buf.height());
+        let mut data = Vec::new();
+        let px = buf.as_nopadding_buffer(&mut data).to_vec();
+        let _ = self.tx.send(Ok((w, h, px)));
+        capture_control.stop();
+        Ok(())
+    }
+}
+
+/// One-shot WGC capture: spawn a thread (the API owns it), wait for the
+/// first frame or the session's error, then close the session.
+fn wgc_frame<I>(item: I, opts: &CaptureOpts) -> Result<(u32, u32, Vec<u8>)>
+where
+    I: TryInto<GraphicsCaptureItemType> + Send + 'static,
+    <I as TryInto<GraphicsCaptureItemType>>::Error: std::fmt::Debug,
+{
+    let (tx, rx) = mpsc::channel::<std::result::Result<(u32, u32, Vec<u8>), String>>();
+    let tx_err = tx.clone();
+    let cursor = if opts.cursor {
+        CursorCaptureSettings::WithCursor
+    } else {
+        CursorCaptureSettings::WithoutCursor
+    };
+    std::thread::spawn(move || {
+        let settings = Settings::new(
+            item,
+            cursor,
+            DrawBorderSettings::WithoutBorder, // IsBorderRequired=false
+            SecondaryWindowSettings::Exclude,
+            MinimumUpdateIntervalSettings::Default,
+            DirtyRegionSettings::Default,
+            ColorFormat::Rgba8,
+            tx,
+        );
+        if let Err(e) = FirstFrame::start(settings) {
+            let _ = tx_err.send(Err(e.to_string()));
+        }
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(10))
+        .map_err(|_| Error::Backend("WGC timed out waiting for a frame".into()))?
+        .map_err(Error::Backend)
+}
+
+// ------------------------------------------------------------- GDI path
+
+/// `BitBlt` a virtual-desktop rectangle into an RGBA8 buffer.
+#[allow(unsafe_code)]
+fn gdi_capture_rect(rect: Rect) -> Result<(u32, u32, Vec<u8>)> {
+    use windows_sys::Win32::Graphics::Gdi::{
+        BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC,
+        ReleaseDC, SRCCOPY, SelectObject,
+    };
+    if rect.is_empty() {
+        return Err(Error::NotFound("empty rect".into()));
+    }
+    let w = u32::try_from(rect.width()).unwrap_or(1);
+    let h = u32::try_from(rect.height()).unwrap_or(1);
+    let (wi, hi) = (i32::try_from(w).unwrap_or(0), i32::try_from(h).unwrap_or(0));
+    // SAFETY: all handles checked non-null and released before return.
+    unsafe {
+        let screen = GetDC(std::ptr::null_mut());
+        if screen.is_null() {
+            return Err(Error::Backend("GetDC failed".into()));
+        }
+        let dc = CreateCompatibleDC(screen);
+        let bmp = CreateCompatibleBitmap(screen, wi, hi);
+        if dc.is_null() || bmp.is_null() {
+            let _ = DeleteObject(bmp);
+            let _ = DeleteDC(dc);
+            ReleaseDC(std::ptr::null_mut(), screen);
+            return Err(Error::Backend("GDI setup failed".into()));
+        }
+        let old = SelectObject(dc, bmp.cast());
+        let ok = BitBlt(dc, 0, 0, wi, hi, screen, rect.left, rect.top, SRCCOPY);
+        SelectObject(dc, old);
+        ReleaseDC(std::ptr::null_mut(), screen);
+        if ok == 0 {
+            let _ = DeleteObject(bmp);
+            let _ = DeleteDC(dc);
+            return Err(Error::Backend("BitBlt failed".into()));
+        }
+        let px = dib_to_rgba(dc, bmp, w, h)?;
+        let _ = DeleteObject(bmp);
+        let _ = DeleteDC(dc);
+        Ok((w, h, px))
+    }
+}
+
+/// `PrintWindow` `PW_RENDERFULLCONTENT` into a DIB, for occluded windows.
+#[allow(unsafe_code)]
+fn print_window(hwnd: *mut core::ffi::c_void, rect: Rect) -> Result<(u32, u32, Vec<u8>)> {
+    use windows_sys::Win32::Graphics::Gdi::{
+        CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, ReleaseDC,
+        SelectObject,
+    };
+    use windows_sys::Win32::Storage::Xps::PrintWindow;
+    use windows_sys::Win32::UI::WindowsAndMessaging::PW_RENDERFULLCONTENT;
+    if rect.is_empty() {
+        return Err(Error::NotFound("empty window rect".into()));
+    }
+    let w = u32::try_from(rect.width()).unwrap_or(1);
+    let h = u32::try_from(rect.height()).unwrap_or(1);
+    let (wi, hi) = (i32::try_from(w).unwrap_or(0), i32::try_from(h).unwrap_or(0));
+    // SAFETY: handles checked and released; hwnd comes from EnumWindows.
+    unsafe {
+        let screen = GetDC(std::ptr::null_mut());
+        let dc = CreateCompatibleDC(screen);
+        let bmp = CreateCompatibleBitmap(screen, wi, hi);
+        SelectObject(dc, bmp.cast());
+        let ok = PrintWindow(hwnd, dc, PW_RENDERFULLCONTENT);
+        ReleaseDC(std::ptr::null_mut(), screen);
+        if ok == 0 {
+            let _ = DeleteObject(bmp);
+            let _ = DeleteDC(dc);
+            return Err(Error::Backend("PrintWindow failed".into()));
+        }
+        let px = dib_to_rgba(dc, bmp, w, h)?;
+        let _ = DeleteObject(bmp);
+        let _ = DeleteDC(dc);
+        Ok((w, h, px))
+    }
+}
+
+/// Read a 32bpp GDI bitmap out as RGBA8.
+#[allow(unsafe_code)]
+fn dib_to_rgba(
+    dc: windows_sys::Win32::Graphics::Gdi::HDC,
+    bmp: windows_sys::Win32::Graphics::Gdi::HBITMAP,
+    w: u32,
+    h: u32,
+) -> Result<Vec<u8>> {
+    use windows_sys::Win32::Graphics::Gdi::{
+        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, GetDIBits,
+    };
+    // SAFETY: bmi is POD; buffer sized w*h*4.
+    unsafe {
+        let mut bmi: BITMAPINFO = std::mem::zeroed();
+        bmi.bmiHeader = BITMAPINFOHEADER {
+            biSize: u32::try_from(std::mem::size_of::<BITMAPINFOHEADER>()).unwrap_or(0),
+            biWidth: i32::try_from(w).unwrap_or(0),
+            biHeight: -i32::try_from(h).unwrap_or(0), // top-down
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB,
+            ..std::mem::zeroed()
+        };
+        let mut buf =
+            vec![0u8; usize::try_from(w.saturating_mul(h).saturating_mul(4)).unwrap_or(0)];
+        let n = GetDIBits(
+            dc,
+            bmp,
+            0,
+            h,
+            buf.as_mut_ptr().cast(),
+            &raw mut bmi,
+            DIB_RGB_COLORS,
+        );
+        if n == 0 {
+            return Err(Error::Backend("GetDIBits failed".into()));
+        }
+        for px in buf.chunks_exact_mut(4) {
+            px.swap(0, 2); // BGRA -> RGBA
+            px[3] = 255;
+        }
+        Ok(buf)
+    }
+}
+
+// ------------------------------------------------------- backend impl
+
+impl CaptureBackend for WindowsBackend {
+    fn name(&self) -> &'static str {
+        "wgc"
+    }
+
+    fn displays(&self) -> Result<Vec<Display>> {
+        Ok(enumerate_monitors()?.into_iter().map(|m| m.info).collect())
+    }
+
+    /// Native `EnumWindows` enumeration (C4): visible, non-tool,
+    /// non-cloaked, DWM frame bounds, z-order.
+    fn windows(&self) -> Result<Vec<WindowInfo>> {
+        Ok(crate::win_window::enumerate_windows())
+    }
+
+    fn capture(&self, target: &CaptureTarget, opts: &CaptureOpts) -> Result<Frame> {
+        if secure_desktop() {
+            return Err(Error::DesktopSecure);
+        }
+        match target {
+            CaptureTarget::Display(id) => Self::capture_display(id, opts),
+            CaptureTarget::Window(hwnd) => Self::capture_window(*hwnd, opts),
+            CaptureTarget::Region(_) | CaptureTarget::VirtualDesktop => {
+                self.capture_composite(target, opts)
+            }
+        }
+    }
+}
+
+impl WindowsBackend {
+    fn capture_display(id: &str, opts: &CaptureOpts) -> Result<Frame> {
+        let mons = enumerate_monitors()?;
+        let mon = mons
+            .into_iter()
+            .find(|m| m.info.id == id)
+            .ok_or_else(|| Error::NotFound(format!("display {id}")))?;
+        let origin = (mon.info.bounds_physical.left, mon.info.bounds_physical.top);
+        let scale = mon.info.scale;
+
+        // 1. WGC
+        let item = windows_capture::monitor::Monitor::from_raw_hmonitor(mon.hmon);
+        let wgc = wgc_frame(item, opts);
+        if let Ok((w, h, px)) = wgc {
+            return Ok(Frame {
+                data: FrameData::Rgba8(px),
+                w,
+                h,
+                scale,
+                origin,
+                timestamp: SystemTime::now(),
+                backend: "wgc",
+            });
+        }
+        if let Err(e) = &wgc {
+            tracing::warn!(err = %e, "WGC display capture failed, trying DXGI");
+        }
+
+        // 2. DXGI Desktop Duplication
+        let dxgi = dxgi_frame(item);
+        if let Ok((w, h, px)) = dxgi {
+            return Ok(Frame {
+                data: FrameData::Rgba8(px),
+                w,
+                h,
+                scale,
+                origin,
+                timestamp: SystemTime::now(),
+                backend: "dxgi",
+            });
+        }
+        if let Err(e) = &dxgi {
+            tracing::warn!(err = %e, "DXGI duplication failed, falling back to GDI");
+        }
+
+        // 3. GDI BitBlt
+        let (w, h, px) = gdi_capture_rect(mon.info.bounds_physical)?;
+        Ok(Frame {
+            data: FrameData::Rgba8(px),
+            w,
+            h,
+            scale,
+            origin,
+            timestamp: SystemTime::now(),
+            backend: "gdi",
+        })
+    }
+
+    fn capture_window(hwnd: u64, opts: &CaptureOpts) -> Result<Frame> {
+        use windows_sys::Win32::Foundation::{HWND, RECT};
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowRect, IsIconic};
+        let h: HWND = hwnd as HWND;
+        #[allow(unsafe_code)]
+        // SAFETY: IsIconic/GetWindowRect are safe for any HWND value.
+        let (minimized, bounds) = unsafe {
+            let mut r: RECT = std::mem::zeroed();
+            (
+                IsIconic(h) != 0,
+                (GetWindowRect(h, &raw mut r) != 0)
+                    .then(|| Rect::new(r.left, r.top, r.right, r.bottom)),
+            )
+        };
+        if minimized {
+            return Err(Error::WindowMinimized);
+        }
+        let bounds = bounds.ok_or_else(|| Error::NotFound(format!("window {hwnd}")))?;
+        let origin = (bounds.left, bounds.top);
+
+        // 1. WGC on the window
+        let item = windows_capture::window::Window::from_raw_hwnd(hwnd as *mut core::ffi::c_void);
+        let wgc = wgc_frame(item, opts);
+        if let Ok((w, h, px)) = wgc {
+            return Ok(Frame {
+                data: FrameData::Rgba8(px),
+                w,
+                h,
+                scale: 1.0,
+                origin,
+                timestamp: SystemTime::now(),
+                backend: "wgc",
+            });
+        }
+        if let Err(e) = &wgc {
+            tracing::warn!(err = %e, "WGC window capture failed, trying PrintWindow");
+        }
+
+        // 2. PrintWindow (background windows)
+        let (w, h, px) = print_window(hwnd as *mut core::ffi::c_void, bounds)?;
+        Ok(Frame {
+            data: FrameData::Rgba8(px),
+            w,
+            h,
+            scale: 1.0,
+            origin,
+            timestamp: SystemTime::now(),
+            backend: "gdi",
+        })
+    }
+}
+
+/// DXGI Desktop Duplication fallback: one frame with a 500 ms wait.
+fn dxgi_frame(item: windows_capture::monitor::Monitor) -> Result<(u32, u32, Vec<u8>)> {
+    use windows_capture::dxgi_duplication_api::DxgiDuplicationApi;
+    let mut api = DxgiDuplicationApi::new(item).map_err(|e| Error::Backend(e.to_string()))?;
+    let mut frame = api
+        .acquire_next_frame(500)
+        .map_err(|e| Error::Backend(e.to_string()))?;
+    let buf = frame.buffer().map_err(|e| Error::Backend(e.to_string()))?;
+    let (w, h) = (buf.width(), buf.height());
+    let mut data = Vec::new();
+    let px = buf.as_nopadding_buffer(&mut data).to_vec();
+    Ok((w, h, px))
+}

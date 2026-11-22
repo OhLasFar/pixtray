@@ -1,0 +1,26 @@
+[package]
+name = "pixtray-store"
+description = "PixTray data model and storage: captures, bundles, history, retention"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+dirs = "6"
+pixtray-core.workspace = true
+rusqlite = { version = "0.41", features = ["bundled"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+thiserror.workspace = true
+tracing.workspace = true
+ulid = "1"
+
+[dev-dependencies]
+tempfile = "3"

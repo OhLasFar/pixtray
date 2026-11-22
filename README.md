@@ -57,6 +57,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE),
-at your option. Copyleft dependencies (GPL/AGPL) are rejected by
-`cargo-deny`; see `deny.toml`.
+[GPL-3.0-or-later](LICENSE). Dependencies keep their own permissive
+licenses; `cargo-deny` rejects *dependency* copyleft (GPL/AGPL) so no
+third-party copyleft code gets linked in - see `deny.toml`.

@@ -1,11 +1,12 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+exclude = ["fuzz"]
 
 [workspace.package]
 edition = "2024"
 version = "0.1.0"
-license = "MIT OR Apache-2.0"
+license = "GPL-3.0-or-later"
 rust-version = "1.85"
 authors = ["LasFar"]
 repository = "https://github.com/OhLasFar/pixtray"
@@ -28,9 +29,12 @@ pixtray-ipc = { path = "crates/pixtray-ipc" }
 pixtray-media = { path = "crates/pixtray-media" }
 pixtray-security = { path = "crates/pixtray-security" }
 pixtray-app = { path = "crates/pixtray-app" }
+pixtray-store = { path = "crates/pixtray-store" }
 
 [workspace.lints.rust]
-unsafe_code = "forbid"
+# deny, not forbid: OS-interop islands (CreateProcessW, pipe DACLs) may opt in
+# with a scoped #[allow(unsafe_code)] plus a SAFETY justification.
+unsafe_code = "deny"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }

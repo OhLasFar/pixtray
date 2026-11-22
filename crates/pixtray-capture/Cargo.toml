@@ -12,9 +12,30 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+oxipng = { version = "9", default-features = false }
+png = "0.18"
+webp = "0.3"
+
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 pixtray-core.workspace = true
 serde.workspace = true
 thiserror.workspace = true
+tracing.workspace = true
+xcap = "0.9"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-capture = "2.0.1"
+windows-sys = { version = "0.61", features = [
+    "Win32_Devices_Display",
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Storage_Xps",
+    "Win32_System_StationsAndDesktops",
+    "Win32_System_Threading",
+    "Win32_UI_HiDpi",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [dev-dependencies]
 serde_json.workspace = true
