@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use pixtray_core::Error;
-use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 mod ids {
@@ -21,6 +21,9 @@ mod ids {
     pub const CAPTURE_WINDOW: &str = "capture.window";
     pub const CAPTURE_DISPLAY: &str = "capture.display";
     pub const BUNDLE: &str = "bundle.start";
+    pub const PROFILE_AMIS: &str = "profile.amis";
+    pub const PROFILE_AGENT: &str = "profile.agent";
+    pub const PROFILE_ANNOTER: &str = "profile.annoter";
     pub const HISTORY: &str = "history";
     pub const SETTINGS: &str = "settings";
     pub const MCP_STATUS: &str = "mcp.status";
@@ -71,6 +74,8 @@ fn make_icon(badge: bool) -> Icon {
 pub struct TrayCtx {
     /// MCP enabled flag (from config).
     pub mcp_enabled: bool,
+    /// Active post-capture profile name (H2, from config).
+    pub initial_profile: String,
     /// Data root for "history" and "settings" actions.
     pub data_root: PathBuf,
 }
@@ -80,6 +85,8 @@ pub struct Tray {
     icon: TrayIcon,
     mcp_item: MenuItem,
     bundle_item: MenuItem,
+    profile_items: [MenuItem; 3],
+    profile: Mutex<crate::hotkeys::Profile>,
     busy: Mutex<bool>,
     idle_icon: Icon,
     busy_icon: Icon,
@@ -93,16 +100,27 @@ impl Tray {
         let window = MenuItem::with_id(ids::CAPTURE_WINDOW, "Capturer une fenêtre", true, None);
         let display = MenuItem::with_id(ids::CAPTURE_DISPLAY, "Capturer l'écran", true, None);
         let bundle = MenuItem::with_id(ids::BUNDLE, "Démarrer une session bundle", true, None);
+        let profile_menu = Submenu::new("Profil", true);
+        let p_amis = MenuItem::with_id(ids::PROFILE_AMIS, "Amis (image)", true, None);
+        let p_agent = MenuItem::with_id(
+            ids::PROFILE_AGENT,
+            "Agent (fichier + référence)",
+            true,
+            None,
+        );
+        let p_annoter = MenuItem::with_id(ids::PROFILE_ANNOTER, "Annoter", true, None);
+        let _ = profile_menu.append_items(&[&p_amis, &p_agent, &p_annoter]);
         let history = MenuItem::with_id(ids::HISTORY, "Historique", true, None);
         let settings = MenuItem::with_id(ids::SETTINGS, "Settings", true, None);
         let mcp = MenuItem::with_id(ids::MCP_STATUS, mcp_label(ctx.mcp_enabled, 0), false, None);
         let quit = MenuItem::with_id(ids::QUIT, "Quitter", true, None);
-        let items: [&dyn tray_icon::menu::IsMenuItem; 11] = [
+        let items: [&dyn tray_icon::menu::IsMenuItem; 12] = [
             &region,
             &window,
             &display,
             &PredefinedMenuItem::separator(),
             &bundle,
+            &profile_menu,
             &PredefinedMenuItem::separator(),
             &history,
             &settings,
@@ -128,6 +146,8 @@ impl Tray {
             icon,
             mcp_item: mcp,
             bundle_item: bundle,
+            profile_items: [p_amis, p_agent, p_annoter],
+            profile: Mutex::new(crate::hotkeys::Profile::parse(&ctx.initial_profile)),
             busy: Mutex::new(false),
             idle_icon,
             busy_icon,
@@ -161,6 +181,13 @@ impl Tray {
                 ids::CAPTURE_WINDOW => self.spawn_capture("window"),
                 ids::CAPTURE_DISPLAY => self.spawn_capture("display"),
                 ids::BUNDLE => Self::toggle_bundle(),
+                ids::PROFILE_AMIS | ids::PROFILE_AGENT | ids::PROFILE_ANNOTER => {
+                    self.set_profile(match ev.id().0.as_str() {
+                        ids::PROFILE_AGENT => crate::hotkeys::Profile::Agent,
+                        ids::PROFILE_ANNOTER => crate::hotkeys::Profile::Annoter,
+                        _ => crate::hotkeys::Profile::Amis,
+                    });
+                }
                 ids::HISTORY => {
                     let dir = pixtray_store::default_root().map(|r| r.join("captures"));
                     if let Ok(d) = dir {
@@ -179,10 +206,37 @@ impl Tray {
         }
         // Reflect the bundle session state in the menu label.
         self.refresh_bundle_label();
+        self.refresh_profile_labels();
 
         // Drain icon events (click/enter/move); unused for MVP beyond
         // keeping the channel empty.
         while TrayIconEvent::receiver().try_recv().is_ok() {}
+    }
+
+    /// Switch the active post-capture profile (H2).
+    fn set_profile(&self, p: crate::hotkeys::Profile) {
+        *self.profile.lock().expect("profile lock") = p;
+        notify("PixTray", &format!("Profil actif : {}", p.name()));
+    }
+
+    fn refresh_profile_labels(&self) {
+        let active = *self.profile.lock().expect("profile lock");
+        for (item, p) in self.profile_items.iter().zip([
+            crate::hotkeys::Profile::Amis,
+            crate::hotkeys::Profile::Agent,
+            crate::hotkeys::Profile::Annoter,
+        ]) {
+            let base = match p {
+                crate::hotkeys::Profile::Amis => "Amis (image)",
+                crate::hotkeys::Profile::Agent => "Agent (fichier + référence)",
+                crate::hotkeys::Profile::Annoter => "Annoter",
+            };
+            item.set_text(if p == active {
+                format!("● {base}")
+            } else {
+                base.to_string()
+            });
+        }
     }
 
     /// Toggle the multi-capture bundle session via the CLI path so tray
@@ -231,9 +285,10 @@ impl Tray {
         let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("pixtray"));
         // Route into the active bundle session when one is running.
         let bundle = pixtray_bundle::active(&Self::root()).is_some();
+        let profile = self.profile.lock().expect("profile lock").name();
         // Reuse the CLI path: it does delay/overlay/capture/store/PNG.
         std::thread::spawn(move || {
-            let mut args = vec!["capture", "--kind", kind];
+            let mut args = vec!["capture", "--kind", kind, "--profile", profile];
             if bundle {
                 args.push("--bundle");
             }

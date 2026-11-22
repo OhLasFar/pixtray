@@ -2611,6 +2611,7 @@ dependencies = [
  "pixtray-app",
  "pixtray-bundle",
  "pixtray-capture",
+ "pixtray-core",
  "pixtray-mcp",
  "pixtray-store",
  "serde_json",

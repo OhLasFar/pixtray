@@ -5,6 +5,7 @@
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
+use std::path::Path;
 
 #[derive(Parser)]
 #[command(
@@ -54,6 +55,10 @@ enum Command {
         /// Append to the active bundle session instead of a normal export.
         #[arg(long)]
         bundle: bool,
+        /// Post-capture profile (H2): `amis` copies the image, `agent`
+        /// copies file + reference, `annoter` opens the editor.
+        #[arg(long)]
+        profile: Option<String>,
     },
     /// Manage multi-capture bundles (B2 session).
     Bundle {
@@ -105,6 +110,7 @@ fn main() -> Result<()> {
             no_metadata,
             optimize,
             bundle,
+            profile,
         }) => run_capture(CaptureArgs {
             kind: &kind,
             delay_secs: delay,
@@ -116,6 +122,7 @@ fn main() -> Result<()> {
             metadata: !no_metadata,
             optimize,
             bundle,
+            profile: profile.as_deref(),
         }),
         Some(Command::Bundle { action, name }) => run_bundle(&action, name.as_deref()),
         Some(Command::Watch { .. }) => bail!("watch mode not implemented yet (task M13)"),
@@ -137,6 +144,7 @@ struct CaptureArgs<'a> {
     metadata: bool,
     optimize: bool,
     bundle: bool,
+    profile: Option<&'a str>,
 }
 
 fn run_capture(args: CaptureArgs<'_>) -> Result<()> {
@@ -225,10 +233,27 @@ fn run_capture(args: CaptureArgs<'_>) -> Result<()> {
     };
 
     // Best-effort history row (F5): store errors never lose the file.
+    catalog_capture(&frame, win.as_ref(), &path);
+
+    println!("{}", path.display());
+
+    // H2: named post-capture pipeline (tray passes its active profile).
+    if let Some(name) = args.profile {
+        run_profile_pipeline(&frame, &path, name);
+    }
+    Ok(())
+}
+
+/// Insert the exported capture into the catalog (F5); best-effort.
+fn catalog_capture(
+    frame: &pixtray_capture::Frame,
+    win: Option<&pixtray_capture::WindowInfo>,
+    path: &Path,
+) {
     if let Ok(store) = pixtray_store::Store::open_default() {
         let rel = path
             .strip_prefix(store.root())
-            .unwrap_or(&path)
+            .unwrap_or(path)
             .to_path_buf();
         let _ = store.insert_capture(&pixtray_store::NewCapture {
             kind: pixtray_store::CaptureKind::Image,
@@ -236,17 +261,29 @@ fn run_capture(args: CaptureArgs<'_>) -> Result<()> {
             w: Some(frame.w),
             h: Some(frame.h),
             scale: Some(frame.scale),
-            window_title: win.as_ref().map(|w| w.title.clone()),
-            window_process: win.as_ref().map(|w| w.process.clone()),
-            window_pid: win.as_ref().map(|w| w.pid),
-            window_hwnd: win.as_ref().map(|w| w.hwnd),
-            sha256: pixtray_store::Store::sha256_file(&path).ok(),
+            window_title: win.map(|w| w.title.clone()),
+            window_process: win.map(|w| w.process.clone()),
+            window_pid: win.map(|w| w.pid),
+            window_hwnd: win.map(|w| w.hwnd),
+            sha256: pixtray_store::Store::sha256_file(path).ok(),
             ..Default::default()
         });
     }
+}
 
-    println!("{}", path.display());
-    Ok(())
+/// H2: dispatch the exported capture to the named profile pipeline.
+fn run_profile_pipeline(frame: &pixtray_capture::Frame, path: &Path, name: &str) {
+    let ref_fmt = pixtray_store::default_root()
+        .ok()
+        .and_then(|r| pixtray_core::ConfigHandle::open(r.join("config.toml")).ok())
+        .map(|(c, _)| pixtray_app::hotkeys::RefFormat::parse(&c.get().shortcuts.agent_ref))
+        .unwrap_or_default();
+    pixtray_app::hotkeys::run_profile(
+        pixtray_app::hotkeys::Profile::parse(name),
+        frame,
+        path,
+        ref_fmt,
+    );
 }
 
 /// `pixtray capture --bundle`: append the frame to the active bundle

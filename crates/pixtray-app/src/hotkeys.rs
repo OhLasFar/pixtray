@@ -204,6 +204,75 @@ pub fn copy_path(path: &std::path::Path, fmt: RefFormat) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// Named post-capture profiles (H2). `Annoter` routes to the
+/// annotation editor (A* section; opens the file meanwhile).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Profile {
+    /// Copy the image: share-friendly default.
+    #[default]
+    Amis,
+    /// Copy the file + agent text reference.
+    Agent,
+    /// Send the capture to the annotation editor.
+    Annoter,
+}
+
+impl Profile {
+    /// Parse a config/menu value; unknown values fall back to `Amis`.
+    #[must_use]
+    pub fn parse(s: &str) -> Self {
+        match s.to_lowercase().as_str() {
+            "agent" => Self::Agent,
+            "annoter" | "annotate" => Self::Annoter,
+            _ => Self::Amis,
+        }
+    }
+
+    /// Stable CLI/config name.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Amis => "amis",
+            Self::Agent => "agent",
+            Self::Annoter => "annoter",
+        }
+    }
+}
+
+/// Route an exported capture through a profile pipeline (H2). Called
+/// by the CLI `capture --profile` and the tray submenu.
+pub fn run_profile(profile: Profile, frame: &Frame, path: &std::path::Path, ref_fmt: RefFormat) {
+    match profile {
+        Profile::Amis => match copy_image(frame) {
+            Ok(()) => crate::tray::notify("PixTray", "Image copiée dans le presse-papiers"),
+            Err(e) => crate::tray::notify("PixTray", &format!("Clipboard : {e}")),
+        },
+        Profile::Agent => {
+            #[cfg(target_os = "windows")]
+            let r = crate::clipboard_files::copy_file_and_text(&[path], &format_ref(path, ref_fmt));
+            #[cfg(not(target_os = "windows"))]
+            let r = copy_path(path, ref_fmt);
+            match r {
+                Ok(()) => crate::tray::notify(
+                    "PixTray",
+                    &format!("Référence copiée : {}", path.display()),
+                ),
+                Err(e) => crate::tray::notify("PixTray", &format!("Clipboard : {e}")),
+            }
+        }
+        Profile::Annoter => {
+            // A* editor pending: open the PNG in the default viewer so
+            // the profile is usable today.
+            #[cfg(target_os = "windows")]
+            let _ = std::process::Command::new("explorer").arg(path).spawn();
+            crate::tray::notify(
+                "PixTray",
+                "Annoter : éditeur en cours (section A), fichier ouvert",
+            );
+        }
+    }
+}
+
 /// What a shortcut press does end to end (overlay -> capture -> clip).
 fn run_shortcut(mode: ClipMode, ref_fmt: RefFormat) {
     let backend = crate::capture::default_backend();
