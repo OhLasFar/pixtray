@@ -35,13 +35,21 @@ capture indicator. Helpers never decide anything alone.
 
 ## IPC protocol (v1)
 
-Transport: `interprocess` local sockets. On Windows the endpoint is
-`\\.\pipe\pixtray-<username>` today; F4 moves to `\\.\pipe\pixtray-<SID>` with
-a user-only DACL plus peer PID/executable audit. On Unix it is a socket under
-`$XDG_RUNTIME_DIR` with mode 0600 (F4).
+Transport: native local pipes/sockets (`pixtray-ipc`, no external transport
+crate). On Windows the endpoint is `\\.\pipe\pixtray-<SID>`: every instance
+is created with a DACL `D:P(A;;GA;;;<SID>)` granting the owning user's SID
+only, `PIPE_REJECT_REMOTE_CLIENTS` blocks remote sessions, and
+`FILE_FLAG_FIRST_PIPE_INSTANCE` covers both single-instance and squat
+protection. Each `accept` reads the client PID
+(`GetNamedPipeClientProcessId`) and resolves the exe path
+(`QueryFullProcessImageNameW`) for the audit log. On Unix the endpoint is
+`$XDG_RUNTIME_DIR/pixtray.sock` mode 0600 with `SO_PEERCRED` (Linux) and
+`/proc/<pid>/exe` for the same audit data.
 
 Framing: 4-byte little-endian length prefix + JSON payload, capped at 8 MiB.
-Bulk image data travels as file paths, never inline.
+Bulk image data travels as file paths, never inline. Long-running calls may
+stream `progress` frames before the terminal `result`/`error` (recording,
+F4).
 
 Envelope:
 
@@ -130,10 +138,9 @@ sequenceDiagram
     Note over H: next launch auto-starts a fresh app (flow 2)
 ```
 
-## F4 hardening backlog (not in F2)
+## Later hardening (post-F4)
 
-- Endpoint `pixtray-<SID>` with a DACL restricted to the current user SID.
-- `GetNamedPipeClientProcessId` + executable path resolution for the audit log.
-- Unix: `SO_PEERCRED` on `$XDG_RUNTIME_DIR/pixtray.sock` mode 0600.
-- Squatted-pipe protection beyond first-instance creation, streaming replies
-  for progress, malformed-frame fuzzing.
+- MCP client identity rules ("always allow this client") keyed on the
+  `initialize` name/version, landed with the rmcp server (M1+).
+- macOS peer credentials (`LOCAL_PEERCRED` / audit token) when the port
+  ships (v2).

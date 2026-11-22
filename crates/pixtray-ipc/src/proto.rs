@@ -17,7 +17,8 @@ pub struct Request {
     pub params: serde_json::Value,
 }
 
-/// Response envelope: `{id, result | error}`.
+/// Response envelope: `{id, result | error}`, optionally preceded by
+/// `progress` frames sharing the same `id` (F4 streaming).
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Response {
     /// Id of the [`Request`] this answers.
@@ -28,6 +29,10 @@ pub struct Response {
     /// Structured error on failure.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<RpcError>,
+    /// Progress payload for streaming calls; a frame carrying only this
+    /// field is not terminal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<serde_json::Value>,
 }
 
 /// Structured error inside a [`Response`].
@@ -59,6 +64,7 @@ impl Response {
             id,
             result: Some(result),
             error: None,
+            progress: None,
         }
     }
 
@@ -71,6 +77,17 @@ impl Response {
                 code: code.into(),
                 message: message.into(),
             }),
+            progress: None,
+        }
+    }
+
+    /// Non-terminal progress frame for request `id` (F4 streaming).
+    pub fn progress(id: u64, progress: serde_json::Value) -> Self {
+        Self {
+            id,
+            result: None,
+            error: None,
+            progress: Some(progress),
         }
     }
 }

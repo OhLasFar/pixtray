@@ -1,0 +1,21 @@
+[package]
+name = "pixtray-ipc-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+pixtray-ipc = { path = "../crates/pixtray-ipc" }
+
+# Fuzzing requires a nightly toolchain and cargo-fuzz:
+#   cargo install cargo-fuzz
+#   cargo +nightly fuzz run frame_parser
+[[bin]]
+name = "frame_parser"
+path = "fuzz_targets/frame_parser.rs"
+test = false
+doc = false
