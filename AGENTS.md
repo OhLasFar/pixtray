@@ -41,12 +41,22 @@ https://app.asana.com/1/1217507734109571/project/1220772180102784
 
 ## Si Asana est déconnecté
 
-`invalid_client` / échec MCP : suivre le skill `asana-mcp` du projet
-Dispattern (refresh token manuel dans le store OAuth Devin). Ne pas
-réécrire `%APPDATA%\devin\mcp_config.json`. Ne jamais afficher un token.
+`invalid_client` / échec MCP : suivre le skill `asana-mcp` (refresh token
+manuel dans le store OAuth Devin). Ne pas réécrire
+`%APPDATA%\devin\mcp_config.json`. Ne jamais afficher un token.
 Si la connexion reste morte : continuer à coder (git est la vérité
 technique), rattraper les updates Asana à la reconnexion, le signaler
 dans le rapport.
+
+Skills Asana à lire par tout agent (Devin, Claude Code, Cursor, Grok) :
+
+- `C:\Users\LasFar\Documents\_Dev\_DispatternProjects\skills\asana\SKILL.md`
+  - workflow (colonnes, commentaires, completion).
+- `C:\Users\LasFar\Documents\_Dev\_DispatternProjects\_DispatternProjects\DispatternV2\.devin\skills\asana-mcp\SKILL.md`
+  - réparation de la connexion MCP (`invalid_client`, refresh manuel).
+- Claude Code : configurer le serveur `asana` en portée utilisateur avec
+  le même client OAuth que Devin (commande documentée dans le skill
+  `asana`), puis `/mcp` → asana → Authenticate.
 
 ## Règles techniques non négociables
 
