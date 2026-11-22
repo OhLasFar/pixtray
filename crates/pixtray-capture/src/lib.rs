@@ -11,12 +11,16 @@ mod backend;
 mod error;
 mod sys;
 mod types;
+#[cfg(target_os = "windows")]
+mod win;
 mod xcap_impl;
 
 pub use backend::CaptureBackend;
 pub use error::{Error, Result};
 pub use sys::ensure_dpi_awareness;
 pub use types::{CaptureOpts, CaptureTarget, Display, Frame, FrameData, Rect, WindowInfo};
+#[cfg(target_os = "windows")]
+pub use win::WindowsBackend;
 pub use xcap_impl::XcapBackend;
 
 /// What part of the screen a capture targets (user-facing kind; maps to
