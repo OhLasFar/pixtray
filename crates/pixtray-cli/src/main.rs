@@ -26,6 +26,9 @@ enum Command {
         /// What to capture: region, window, display or all.
         #[arg(long, default_value = "region")]
         kind: String,
+        /// Delay in seconds before capturing (C5 timer).
+        #[arg(long, default_value_t = 0)]
+        delay: u64,
         /// Output file. Defaults to the configured captures directory.
         #[arg(long)]
         out: Option<std::path::PathBuf>,
@@ -66,8 +69,65 @@ fn main() -> Result<()> {
             Ok(code) => std::process::exit(code),
             Err(e) => Err(e).context("mcp helper failed"),
         },
-        Some(Command::Capture { .. }) => bail!("capture not implemented yet (phase 1)"),
+        Some(Command::Capture { kind, delay, out }) => run_capture(&kind, delay, out),
         Some(Command::Bundle { .. }) => bail!("bundles not implemented yet (phase 4)"),
         Some(Command::Watch { .. }) => bail!("watch mode not implemented yet (task M13)"),
     }
+}
+
+/// `pixtray capture`: region/window go through the selection overlay
+/// (C3), display/all are scripted grabs; `--delay` is the C5 timer.
+fn run_capture(kind: &str, delay_secs: u64, out: Option<std::path::PathBuf>) -> Result<()> {
+    use std::time::Duration;
+
+    use pixtray_capture::CaptureKind;
+
+    let kind = match kind {
+        "region" => CaptureKind::Region,
+        "window" => CaptureKind::Window,
+        "display" | "screen" => CaptureKind::Display,
+        "all" => CaptureKind::AllDisplays,
+        other => bail!("unknown capture kind {other:?}: region|window|display|all"),
+    };
+    let delay = Duration::from_secs(delay_secs);
+    let backend = pixtray_app::capture::default_backend();
+
+    let frame = match kind {
+        CaptureKind::Display | CaptureKind::AllDisplays => {
+            pixtray_app::capture::capture(backend.as_ref(), kind, delay)?
+        }
+        CaptureKind::Region | CaptureKind::Window => {
+            if let Some((_target, frame)) =
+                pixtray_app::capture::interactive(backend.as_ref(), delay)?
+            {
+                frame
+            } else {
+                eprintln!("capture cancelled");
+                return Ok(());
+            }
+        }
+        other => bail!("kind {other:?} is not supported yet"),
+    };
+
+    let path = match out {
+        Some(p) => p,
+        None => default_capture_path(&frame)?,
+    };
+    let png = pixtray_capture::frame_to_png(&frame)?;
+    std::fs::write(&path, &png).with_context(|| format!("write {}", path.display()))?;
+    println!("{}", path.display());
+    Ok(())
+}
+
+/// Default output: `<data root>/captures/capture-<utc>.png` (interim
+/// naming until C9 lands the full export pipeline).
+fn default_capture_path(frame: &pixtray_capture::Frame) -> Result<std::path::PathBuf> {
+    let root = pixtray_store::default_root()?;
+    let dir = root.join("captures");
+    std::fs::create_dir_all(&dir).with_context(|| format!("mkdir {}", dir.display()))?;
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    Ok(dir.join(format!("capture-{secs}-{}x{}.png", frame.w, frame.h)))
 }

@@ -157,9 +157,9 @@ impl CaptureBackend for XcapBackend {
                 let img = xc(w.capture_image())?;
                 Ok(to_frame(img, (b.left, b.top), 1.0))
             }
-            CaptureTarget::Region(_) | CaptureTarget::VirtualDesktop => Err(Error::Unsupported(
-                format!("{target:?} via xcap is C5 work"),
-            )),
+            CaptureTarget::Region(_) | CaptureTarget::VirtualDesktop => {
+                self.capture_composite(target, opts)
+            }
         }
     }
 }

@@ -5,6 +5,9 @@
 //! doubles as the single-instance guard), serves requests from the CLI and
 //! MCP helpers, and will host the tray icon and egui windows (ADR-001).
 
+pub mod capture;
+pub mod overlay;
+
 use pixtray_core::{Error, Result};
 use pixtray_ipc::{Request, Response};
 use serde_json::json;

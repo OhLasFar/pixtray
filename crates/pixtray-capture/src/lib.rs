@@ -8,7 +8,9 @@
 //! lands in C2, region/virtual-desktop compositing in C5, streaming in v1.
 
 mod backend;
+mod compose;
 mod error;
+mod png;
 mod sys;
 mod types;
 #[cfg(target_os = "windows")]
@@ -18,7 +20,9 @@ mod win_window;
 mod xcap_impl;
 
 pub use backend::CaptureBackend;
+pub use compose::{composite, crop};
 pub use error::{Error, Result};
+pub use png::frame_to_png;
 pub use sys::ensure_dpi_awareness;
 pub use types::{CaptureOpts, CaptureTarget, Display, Frame, FrameData, Rect, WindowInfo};
 #[cfg(target_os = "windows")]

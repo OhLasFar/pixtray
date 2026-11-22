@@ -497,9 +497,9 @@ impl CaptureBackend for WindowsBackend {
         match target {
             CaptureTarget::Display(id) => Self::capture_display(id, opts),
             CaptureTarget::Window(hwnd) => Self::capture_window(*hwnd, opts),
-            CaptureTarget::Region(_) | CaptureTarget::VirtualDesktop => Err(Error::Unsupported(
-                format!("{target:?} compositing is C5 work"),
-            )),
+            CaptureTarget::Region(_) | CaptureTarget::VirtualDesktop => {
+                self.capture_composite(target, opts)
+            }
         }
     }
 }

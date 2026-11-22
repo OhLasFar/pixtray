@@ -19,7 +19,9 @@ workspace = true
 anyhow.workspace = true
 clap.workspace = true
 pixtray-app.workspace = true
+pixtray-capture.workspace = true
 pixtray-mcp.workspace = true
+pixtray-store.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 
