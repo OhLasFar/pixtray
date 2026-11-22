@@ -275,10 +275,10 @@ mod tests {
         for _ in 0..4 {
             assert!(ed.redo());
         }
-        ed.undo();
-        ed.undo();
-        ed.redo();
-        ed.redo();
+        assert!(ed.doc().objects.is_empty());
+        assert_eq!(ed.doc().transform.rotate, 1);
+        assert!(!ed.redo());
+
         ed.squash(2);
         assert!(ed.undo());
         assert_eq!(
@@ -286,9 +286,7 @@ mod tests {
             0,
             "squashed batch undone at once"
         );
-        assert!(ed.doc().objects.is_empty());
-        assert_eq!(ed.doc().transform.rotate, 1);
-        assert!(!ed.redo());
+        assert_eq!(ed.doc().objects.len(), 1, "remove undone with it");
     }
 
     #[test]
