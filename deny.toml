@@ -20,6 +20,8 @@ allow = [
     "MPL-2.0",
     "Unicode-3.0",
     "Unicode-DFS-2016",
+    "GPL-3.0-or-later",
+    "NCSA",
     "Zlib",
 ]
 exceptions = []

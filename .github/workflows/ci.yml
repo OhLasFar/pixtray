@@ -50,4 +50,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
+      # xcap (pixtray-capture) needs X11/Wayland/DBus/PipeWire headers on Linux
+      - if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxcb1-dev libxrandr-dev libdbus-1-dev \
+            libpipewire-0.3-dev libwayland-dev libegl-dev libglib2.0-dev \
+            clang libclang-dev pkg-config
       - run: cargo build --workspace --locked
