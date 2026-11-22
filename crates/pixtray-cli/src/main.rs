@@ -27,9 +27,9 @@ enum Command {
         /// What to capture: region, window, display or all.
         #[arg(long, default_value = "region")]
         kind: String,
-        /// Delay in seconds before capturing (C5 timer).
-        #[arg(long, default_value_t = 0)]
-        delay: u64,
+        /// Delay in seconds before capturing (C5 timer). Default: Settings.
+        #[arg(long)]
+        delay: Option<u64>,
         /// Output path (file) or directory (with `--dir`). Defaults to
         /// the captures directory with the C9 naming template.
         #[arg(long)]
@@ -37,12 +37,12 @@ enum Command {
         /// Treat `--out` as a directory.
         #[arg(long)]
         dir: bool,
-        /// Export format: png, jpeg, webp (C9).
-        #[arg(long, default_value = "png")]
-        format: String,
-        /// JPEG/WebP quality 0-100.
-        #[arg(long, default_value_t = 90)]
-        quality: u8,
+        /// Export format: png, jpeg, webp (C9). Default: Settings.
+        #[arg(long)]
+        format: Option<String>,
+        /// JPEG/WebP quality 0-100. Default: Settings.
+        #[arg(long)]
+        quality: Option<u8>,
         /// Filename template (C9), e.g. `{date}_{time}_{app}_{title}`.
         #[arg(long)]
         name_pattern: Option<String>,
@@ -68,6 +68,25 @@ enum Command {
         /// Optional bundle name for `new`.
         #[arg(long)]
         name: Option<String>,
+    },
+    /// Open the Settings window (U1).
+    Settings {
+        /// Tab to open: general, capture, shortcuts, clipboard, bundles,
+        /// agents, security, storage, about.
+        #[arg(long)]
+        tab: Option<String>,
+    },
+    /// Set up an MCP client to use `PixTray` (M11).
+    Connect {
+        /// Client id: claude-code, claude-desktop, codex, cursor, gemini,
+        /// vscode, grok. Lists them all when omitted.
+        client: Option<String>,
+        /// Write the client's config file (backup + diff shown first).
+        #[arg(long)]
+        write: bool,
+        /// Launch `pixtray mcp` and run a real tools/list.
+        #[arg(long)]
+        test: bool,
     },
     /// Open the annotation editor on a PNG capture.
     Edit {
@@ -121,20 +140,39 @@ fn main() -> Result<()> {
             optimize,
             bundle,
             profile,
-        }) => run_capture(CaptureArgs {
-            kind: &kind,
-            delay_secs: delay,
-            out,
-            out_is_dir: dir,
-            format: &format,
-            quality,
-            name_pattern: name_pattern.as_deref(),
-            metadata: !no_metadata,
-            optimize,
-            bundle,
-            profile: profile.as_deref(),
-        }),
+        }) => {
+            let c = load_config().capture;
+            let format = format.unwrap_or_else(|| c.format.clone());
+            let name_pattern = name_pattern
+                .or_else(|| (!c.name_pattern.is_empty()).then(|| c.name_pattern.clone()));
+            let (out, dir) = match out {
+                Some(o) => (Some(o), dir),
+                None if !c.folder.is_empty() => (Some(std::path::PathBuf::from(&c.folder)), true),
+                None => (None, dir),
+            };
+            run_capture(CaptureArgs {
+                kind: &kind,
+                delay_secs: delay.unwrap_or(c.delay_s),
+                out,
+                out_is_dir: dir,
+                format: &format,
+                quality: quality.unwrap_or(c.quality),
+                name_pattern: name_pattern.as_deref(),
+                metadata: !no_metadata,
+                optimize,
+                bundle,
+                profile: profile.as_deref(),
+            })
+        }
         Some(Command::Bundle { action, name }) => run_bundle(&action, name.as_deref()),
+        Some(Command::Settings { tab }) => {
+            pixtray_app::settings::run(tab.as_deref()).map_err(anyhow::Error::msg)
+        }
+        Some(Command::Connect {
+            client,
+            write,
+            test,
+        }) => run_connect(client.as_deref(), write, test),
         Some(Command::Edit { image, origin }) => {
             let mut it = origin
                 .split(',')
@@ -163,6 +201,66 @@ struct CaptureArgs<'a> {
     optimize: bool,
     bundle: bool,
     profile: Option<&'a str>,
+}
+
+/// Current config (defaults when unreadable).
+fn load_config() -> pixtray_core::Config {
+    pixtray_store::default_root()
+        .ok()
+        .and_then(|r| pixtray_core::ConfigHandle::open(r.join("config.toml")).ok())
+        .map(|(c, _)| c.get())
+        .unwrap_or_default()
+}
+
+/// `pixtray connect` (M11): print the setup for every client, or write /
+/// test one.
+fn run_connect(client: Option<&str>, write: bool, test: bool) -> Result<()> {
+    let exe = std::env::current_exe()?;
+    let all = pixtray_app::connect::clients(&exe);
+    let Some(id) = client else {
+        for c in &all {
+            let how = match &c.kind {
+                pixtray_app::connect::Kind::Command => c.command.clone(),
+                pixtray_app::connect::Kind::JsonMcpServers(p)
+                | pixtray_app::connect::Kind::CodexToml(p) => {
+                    if c.command.is_empty() {
+                        format!("--write : {}", p.display())
+                    } else {
+                        format!("{}  (ou --write : {})", c.command, p.display())
+                    }
+                }
+            };
+            println!("{:<15} {how}", c.id);
+        }
+        if test {
+            let n = pixtray_app::connect::test_server(&exe).map_err(anyhow::Error::msg)?;
+            println!("test : pixtray mcp répond, {n} outils");
+        }
+        return Ok(());
+    };
+    let c = all
+        .iter()
+        .find(|c| c.id == id)
+        .with_context(|| format!("client inconnu {id:?}"))?;
+    println!("{} : {}", c.name, c.doc);
+    if !c.command.is_empty() {
+        println!("commande : {}", c.command);
+    }
+    if write {
+        let plan = pixtray_app::connect::plan(c, &exe).map_err(anyhow::Error::msg)?;
+        println!("fichier : {}", plan.path.display());
+        print!("{}", pixtray_app::connect::diff(&plan.before, &plan.after));
+        pixtray_app::connect::apply(&plan).map_err(anyhow::Error::msg)?;
+        if let Some(b) = &plan.backup {
+            println!("sauvegarde : {}", b.display());
+        }
+        println!("écrit.");
+    }
+    if test {
+        let n = pixtray_app::connect::test_server(&exe).map_err(anyhow::Error::msg)?;
+        println!("test : pixtray mcp répond, {n} outils");
+    }
+    Ok(())
 }
 
 fn run_capture(args: CaptureArgs<'_>) -> Result<()> {

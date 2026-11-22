@@ -43,6 +43,63 @@ pub struct Config {
     pub upload: UploadConfig,
     /// What agents may see and how (S2-S5).
     pub security: SecurityConfig,
+    /// Startup, language, theme (U1).
+    pub general: GeneralConfig,
+    /// Capture defaults (U1, C5, C9).
+    pub capture: CaptureConfig,
+}
+
+/// General settings (U1).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GeneralConfig {
+    /// Start `PixTray` with Windows (HKCU Run key).
+    pub start_with_windows: bool,
+    /// UI language: `fr` or `en` (U4 translations land in v1).
+    pub language: String,
+    /// `system`, `light` or `dark`.
+    pub theme: String,
+}
+
+impl Default for GeneralConfig {
+    fn default() -> Self {
+        Self {
+            start_with_windows: false,
+            language: "fr".into(),
+            theme: "system".into(),
+        }
+    }
+}
+
+/// Capture defaults used by the tray, hotkeys and CLI (U1).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CaptureConfig {
+    /// `png`, `jpeg` or `webp`.
+    pub format: String,
+    /// JPEG/WebP quality 1-100.
+    pub quality: u8,
+    /// Draw the mouse cursor.
+    pub cursor: bool,
+    /// Default timer in seconds (C5).
+    pub delay_s: u64,
+    /// File name template (C9); empty = built-in default.
+    pub name_pattern: String,
+    /// Output folder (absolute); empty = `<data>/captures`.
+    pub folder: String,
+}
+
+impl Default for CaptureConfig {
+    fn default() -> Self {
+        Self {
+            format: "png".into(),
+            quality: 90,
+            cursor: false,
+            delay_s: 0,
+            name_pattern: String::new(),
+            folder: String::new(),
+        }
+    }
 }
 
 /// Agent visibility policy (S2), redaction (S3), confirmations and audit
@@ -312,6 +369,15 @@ impl Config {
 
     /// Validate cross-field invariants after loading.
     fn validate(&self) -> Result<()> {
+        if !matches!(
+            self.capture.format.as_str(),
+            "png" | "jpeg" | "jpg" | "webp"
+        ) {
+            return Err(Error::Config(format!(
+                "capture.format must be png, jpeg or webp, got {:?}",
+                self.capture.format
+            )));
+        }
         if self.security.mode != "denylist" && self.security.mode != "allowlist" {
             return Err(Error::Config(format!(
                 "security.mode must be \"denylist\" or \"allowlist\", got {:?}",

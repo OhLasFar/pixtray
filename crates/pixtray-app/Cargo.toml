@@ -22,6 +22,7 @@ pixtray-store.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 base64 = "0.23"
+toml = "0.9"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 tracing.workspace = true
 
@@ -33,6 +34,7 @@ tray-icon = "0.26"
 winit = "0.30"
 tiny-skia = "0.12"
 softbuffer = "0.4"
+eframe = { version = "0.35", default-features = false, features = ["glow"] }
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",

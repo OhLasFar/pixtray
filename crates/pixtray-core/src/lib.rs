@@ -8,6 +8,7 @@ mod error;
 pub mod logging;
 
 pub use config::{
-    Config, ConfigHandle, ConfigStatus, ConfirmConfig, RedactConfig, SecurityConfig, ZoneRule,
+    CaptureConfig, Config, ConfigHandle, ConfigStatus, ConfirmConfig, GeneralConfig, RedactConfig,
+    SecurityConfig, ZoneRule,
 };
 pub use error::{Error, Result};

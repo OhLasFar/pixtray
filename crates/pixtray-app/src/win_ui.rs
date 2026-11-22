@@ -132,3 +132,39 @@ pub fn system_light_theme() -> bool {
     };
     r != 0 || data != 0
 }
+
+/// Start with Windows (U1): add or remove `PixTray` under the per-user
+/// `Run` key, pointing at `exe` (quoted).
+pub fn set_autostart(enabled: bool, exe: &std::path::Path) -> Result<(), String> {
+    use windows_sys::Win32::System::Registry::{
+        HKEY_CURRENT_USER, REG_SZ, RegDeleteKeyValueW, RegSetKeyValueW,
+    };
+    let key = wide(r"Software\Microsoft\Windows\CurrentVersion\Run");
+    let name = wide("PixTray");
+    let r = if enabled {
+        let val = wide(&format!("\"{}\"", exe.display()));
+        let bytes = u32::try_from(val.len() * 2).map_err(|e| e.to_string())?;
+        // SAFETY: NUL-terminated key/name; `val` is a NUL-terminated UTF-16
+        // buffer whose byte length (terminator included) is `bytes`.
+        unsafe {
+            RegSetKeyValueW(
+                HKEY_CURRENT_USER,
+                key.as_ptr(),
+                name.as_ptr(),
+                REG_SZ,
+                val.as_ptr().cast(),
+                bytes,
+            )
+        }
+    } else {
+        // SAFETY: NUL-terminated key/name.
+        let r = unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr()) };
+        // ERROR_FILE_NOT_FOUND: already absent.
+        if r == 2 { 0 } else { r }
+    };
+    if r == 0 {
+        Ok(())
+    } else {
+        Err(format!("registre : erreur {r}"))
+    }
+}

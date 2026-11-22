@@ -26,6 +26,7 @@ mod ids {
     pub const PROFILE_ANNOTER: &str = "profile.annoter";
     pub const HISTORY: &str = "history";
     pub const SETTINGS: &str = "settings";
+    pub const CONNECT: &str = "connect";
     pub const MCP_STATUS: &str = "mcp.status";
     pub const MCP_TOGGLE: &str = "mcp.toggle";
     pub const QUIT: &str = "quit";
@@ -115,11 +116,12 @@ impl Tray {
         let _ = profile_menu.append_items(&[&p_amis, &p_agent, &p_annoter]);
         let history = MenuItem::with_id(ids::HISTORY, "Historique", true, None);
         let settings = MenuItem::with_id(ids::SETTINGS, "Settings", true, None);
+        let connect = MenuItem::with_id(ids::CONNECT, "Connecter un agent…", true, None);
         let mcp = MenuItem::with_id(ids::MCP_STATUS, mcp_label(ctx.mcp_enabled, 0), false, None);
         let mcp_toggle =
             MenuItem::with_id(ids::MCP_TOGGLE, toggle_label(ctx.mcp_enabled), true, None);
         let quit = MenuItem::with_id(ids::QUIT, "Quitter", true, None);
-        let items: [&dyn tray_icon::menu::IsMenuItem; 13] = [
+        let items: [&dyn tray_icon::menu::IsMenuItem; 14] = [
             &region,
             &window,
             &display,
@@ -132,6 +134,7 @@ impl Tray {
             &PredefinedMenuItem::separator(),
             &mcp,
             &mcp_toggle,
+            &connect,
             &quit,
         ];
         for item in items {
@@ -202,12 +205,8 @@ impl Tray {
                         let _ = std::process::Command::new("explorer").arg(&d).spawn();
                     }
                 }
-                ids::SETTINGS => {
-                    let cfg = pixtray_store::default_root().map(|r| r.join("config.toml"));
-                    if let Ok(c) = cfg {
-                        let _ = std::process::Command::new("notepad").arg(&c).spawn();
-                    }
-                }
+                ids::SETTINGS => open_settings(None),
+                ids::CONNECT => open_settings(Some("agents")),
                 ids::MCP_TOGGLE => Self::toggle_agents(),
                 ids::QUIT => *quit_flag = true,
                 _ => {}
@@ -374,6 +373,19 @@ impl Tray {
             *shown = busy;
             self.set_busy(busy);
         }
+    }
+}
+
+/// U1: the Settings window runs in its own process.
+fn open_settings(tab: Option<&str>) {
+    let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("pixtray"));
+    let mut cmd = std::process::Command::new(exe);
+    cmd.arg("settings");
+    if let Some(t) = tab {
+        cmd.args(["--tab", t]);
+    }
+    if let Err(e) = cmd.spawn() {
+        notify("PixTray", &format!("Settings : {e}"));
     }
 }
 
