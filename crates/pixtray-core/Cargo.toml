@@ -1,0 +1,16 @@
+[package]
+name = "pixtray-core"
+description = "PixTray shared types, errors and config model"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true

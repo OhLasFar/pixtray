@@ -1,0 +1,23 @@
+[package]
+name = "pixtray-cli"
+description = "PixTray single binary: mcp, capture, bundle, watch"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "pixtray"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+pixtray-app.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
