@@ -27,6 +27,7 @@ mod ids {
     pub const HISTORY: &str = "history";
     pub const SETTINGS: &str = "settings";
     pub const MCP_STATUS: &str = "mcp.status";
+    pub const MCP_TOGGLE: &str = "mcp.toggle";
     pub const QUIT: &str = "quit";
 }
 
@@ -84,6 +85,8 @@ pub struct TrayCtx {
 pub struct Tray {
     icon: TrayIcon,
     mcp_item: MenuItem,
+    mcp_toggle: MenuItem,
+    shown_busy: Mutex<bool>,
     bundle_item: MenuItem,
     profile_items: [MenuItem; 3],
     profile: Mutex<crate::hotkeys::Profile>,
@@ -113,8 +116,10 @@ impl Tray {
         let history = MenuItem::with_id(ids::HISTORY, "Historique", true, None);
         let settings = MenuItem::with_id(ids::SETTINGS, "Settings", true, None);
         let mcp = MenuItem::with_id(ids::MCP_STATUS, mcp_label(ctx.mcp_enabled, 0), false, None);
+        let mcp_toggle =
+            MenuItem::with_id(ids::MCP_TOGGLE, toggle_label(ctx.mcp_enabled), true, None);
         let quit = MenuItem::with_id(ids::QUIT, "Quitter", true, None);
-        let items: [&dyn tray_icon::menu::IsMenuItem; 12] = [
+        let items: [&dyn tray_icon::menu::IsMenuItem; 13] = [
             &region,
             &window,
             &display,
@@ -126,6 +131,7 @@ impl Tray {
             &settings,
             &PredefinedMenuItem::separator(),
             &mcp,
+            &mcp_toggle,
             &quit,
         ];
         for item in items {
@@ -145,6 +151,8 @@ impl Tray {
         Ok(Self {
             icon,
             mcp_item: mcp,
+            mcp_toggle,
+            shown_busy: Mutex::new(false),
             bundle_item: bundle,
             profile_items: [p_amis, p_agent, p_annoter],
             profile: Mutex::new(crate::hotkeys::Profile::parse(&ctx.initial_profile)),
@@ -200,6 +208,7 @@ impl Tray {
                         let _ = std::process::Command::new("notepad").arg(&c).spawn();
                     }
                 }
+                ids::MCP_TOGGLE => Self::toggle_agents(),
                 ids::QUIT => *quit_flag = true,
                 _ => {}
             }
@@ -207,6 +216,7 @@ impl Tray {
         // Reflect the bundle session state in the menu label.
         self.refresh_bundle_label();
         self.refresh_profile_labels();
+        self.refresh_agents();
 
         // Drain icon events (click/enter/move); unused for MVP beyond
         // keeping the channel empty.
@@ -311,6 +321,67 @@ impl Tray {
                 Err(e) => notify("PixTray", &format!("Capture : {e}")),
             }
         });
+    }
+}
+
+impl Tray {
+    /// S4: enable agents (after a confirmation) or cut their access.
+    fn toggle_agents() {
+        let Some(h) = crate::agent::hub() else {
+            return;
+        };
+        let on = !h.enabled();
+        if on
+            && !crate::win_ui::confirm(
+                "PixTray",
+                "Autoriser les agents IA (MCP) à voir votre écran ?\n\n\
+                 Ils pourront capturer et lister les fenêtres, jamais cliquer ni taper. \
+                 Les fenêtres de la denylist restent cachées.",
+            )
+        {
+            return;
+        }
+        match h.set_enabled(on) {
+            Ok(()) => notify(
+                "PixTray",
+                if on {
+                    "Agents autorisés (MCP activé)"
+                } else {
+                    "Accès des agents coupé"
+                },
+            ),
+            Err(e) => notify("PixTray", &format!("Config : {e}")),
+        }
+    }
+
+    /// S4 indicator: badge while an agent captures (and 1.5 s after),
+    /// live MCP status and client count.
+    fn refresh_agents(&self) {
+        let Some(h) = crate::agent::hub() else {
+            return;
+        };
+        let enabled = h.enabled();
+        self.set_mcp_status(enabled, h.client_count());
+        self.mcp_toggle.set_text(toggle_label(enabled));
+        let last = crate::agent::LAST_AGENT_CAPTURE.load(std::sync::atomic::Ordering::SeqCst);
+        let busy = pixtray_store::Store::now_ms() - last < 1500
+            || crate::agent::AGENT_BUSY.load(std::sync::atomic::Ordering::SeqCst) > 0;
+        let mut shown = self
+            .shown_busy
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if *shown != busy {
+            *shown = busy;
+            self.set_busy(busy);
+        }
+    }
+}
+
+fn toggle_label(enabled: bool) -> &'static str {
+    if enabled {
+        "Couper l'accès aux agents (Ctrl+Alt+Shift+K)"
+    } else {
+        "Autoriser les agents (MCP)…"
     }
 }
 

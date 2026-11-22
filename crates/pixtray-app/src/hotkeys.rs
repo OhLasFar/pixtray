@@ -358,6 +358,7 @@ fn run_shortcut(mode: ClipMode, ref_fmt: RefFormat) {
 pub fn register(
     image: &str,
     path: &str,
+    kill: &str,
     ref_fmt: RefFormat,
 ) -> Result<GlobalHotKeyManager, String> {
     let mgr = GlobalHotKeyManager::new().map_err(|e| e.to_string())?;
@@ -365,9 +366,24 @@ pub fn register(
     let path_key = parse(path).ok_or(format!("bad hotkey {path:?}"))?;
     mgr.register(img_key).map_err(|e| e.to_string())?;
     mgr.register(path_key).map_err(|e| e.to_string())?;
+    // S4 kill switch: optional; a conflict must not disable captures.
+    let kill_key = parse(kill).filter(|k| mgr.register(*k).is_ok());
+    if kill_key.is_none() && !kill.is_empty() {
+        tracing::warn!(kill, "agent kill switch hotkey not registered");
+    }
     std::thread::spawn(move || {
         while let Ok(ev) = GlobalHotKeyEvent::receiver().recv() {
             if ev.state != HotKeyState::Pressed {
+                continue;
+            }
+            if kill_key.is_some_and(|k| k.id() == ev.id) {
+                if let Some(h) = crate::agent::hub() {
+                    let msg = match h.set_enabled(false) {
+                        Ok(()) => "Accès des agents coupé",
+                        Err(_) => "Impossible de couper l'accès des agents",
+                    };
+                    toast("PixTray", msg);
+                }
                 continue;
             }
             let mode = if ev.id == img_key.id() {

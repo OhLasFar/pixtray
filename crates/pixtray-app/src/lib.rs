@@ -5,12 +5,15 @@
 //! doubles as the single-instance guard), serves requests from the CLI and
 //! MCP helpers, and will host the tray icon and egui windows (ADR-001).
 
+pub mod agent;
 pub mod capture;
 pub mod clipboard_files;
 pub mod editor;
 pub mod hotkeys;
 pub mod overlay;
 pub mod tray;
+#[cfg(target_os = "windows")]
+pub mod win_focus;
 #[cfg(target_os = "windows")]
 pub mod win_ui;
 
@@ -57,6 +60,8 @@ pub fn run() -> Result<()> {
     })?;
     tracing::info!(endpoint = %name, "pixtray app listening on ipc");
     let cfg = std::sync::Arc::new(cfg);
+    // M1-M7 + S2-S5: every agent tool call is executed by this hub.
+    agent::install(std::sync::Arc::new(agent::Agents::new(cfg.clone(), &root)));
     std::thread::spawn({
         let listener = listener;
         let cfg = cfg.clone();
@@ -79,6 +84,7 @@ pub fn run() -> Result<()> {
         match hotkeys::register(
             &c.shortcuts.capture_copy_image,
             &c.shortcuts.capture_copy_path,
+            &c.shortcuts.agent_kill_switch,
             fmt,
         ) {
             Ok(m) => {
@@ -177,6 +183,14 @@ fn handle_request(req: &Request, cfg: &pixtray_core::ConfigHandle) -> Response {
         // F6: live value from config.toml, hot-reloaded on each call.
         // MCP stays OFF until the user enables it in Settings.
         "mcp.status" => Response::ok(req.id, json!({ "enabled": cfg.get().mcp.enabled })),
+        // M1: tool calls relayed by `pixtray mcp`; policy lives in `agent`.
+        "mcp.call" => match agent::hub() {
+            Some(h) => match h.call(&req.params) {
+                Ok(v) => Response::ok(req.id, v),
+                Err(e) => Response::err(req.id, e.code, e.message),
+            },
+            None => Response::err(req.id, "MCP_DISABLED", "agent hub not started"),
+        },
         _ => Response::err(
             req.id,
             "UNKNOWN_METHOD",

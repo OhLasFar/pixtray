@@ -5,10 +5,13 @@
 //! Disabled by default; enabled explicitly in Settings (task U1).
 //!
 //! `pixtray mcp` runs [`run_stdio_helper`]: a thin process the MCP client
-//! launches, which relays to the running app over IPC (F2). The rmcp server
-//! itself lands with task M1.
+//! launches. It serves MCP on stdio with the official rmcp SDK and relays
+//! every tool call to the running app over IPC (`mcp.call`); the app owns
+//! policy, masking, quotas, confirmations and the audit log.
 
 mod helper;
+pub mod server;
+pub mod tools;
 
 pub use helper::run_stdio_helper;
 

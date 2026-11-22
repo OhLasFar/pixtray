@@ -24,8 +24,21 @@ static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 ///
 /// Windows: `pixtray-<SID>` (pipe secured by a DACL limited to that SID).
 /// Unix: `pixtray.sock` under `$XDG_RUNTIME_DIR` (mode 0600).
+///
+/// `PIXTRAY_INSTANCE` (alphanumeric, tests and portable installs only)
+/// suffixes the name so an isolated instance never collides with the
+/// user's running app. The DACL still restricts the pipe to the user.
 pub fn endpoint_name() -> String {
-    sys::endpoint_name()
+    let base = sys::endpoint_name();
+    match std::env::var("PIXTRAY_INSTANCE") {
+        Ok(i) if !i.is_empty() && i.len() <= 32 && i.chars().all(|c| c.is_ascii_alphanumeric()) => {
+            match base.strip_suffix(".sock") {
+                Some(stem) => format!("{stem}-{i}.sock"),
+                None => format!("{base}-{i}"),
+            }
+        }
+        _ => base,
+    }
 }
 
 /// Connect to a running app's IPC endpoint.

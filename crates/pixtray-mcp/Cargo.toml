@@ -14,9 +14,12 @@ workspace = true
 [dependencies]
 pixtray-core.workspace = true
 pixtray-ipc.workspace = true
+rmcp = { version = "3.11", features = ["server", "transport-io", "macros", "schemars"] }
+schemars = "1"
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+tokio = { version = "1", features = ["rt", "macros", "io-std", "sync", "time"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [

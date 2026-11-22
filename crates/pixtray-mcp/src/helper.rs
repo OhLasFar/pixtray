@@ -6,6 +6,7 @@
 //! wait up to [`APP_START_TIMEOUT`].
 //!
 //! stdout is reserved for the MCP protocol; every diagnostic goes to stderr.
+//! The rmcp server itself is in [`crate::server`].
 
 use std::io::ErrorKind;
 #[cfg(not(windows))]
@@ -21,15 +22,13 @@ const APP_START_TIMEOUT: Duration = Duration::from_secs(8);
 /// Poll interval while waiting for the app to come up.
 const RETRY_INTERVAL: Duration = Duration::from_millis(200);
 
-/// Process exit code when the user has not enabled MCP. Actionable for the
-/// agent: the helper exits and the message surfaces in the client's MCP logs.
-pub const EXIT_MCP_DISABLED: i32 = 3;
-
 /// Run the stdio helper. Returns the process exit code.
 ///
-/// F2 scope: connect to the app (starting it if needed), handshake with
-/// `ping`, then report the MCP status. Since MCP is off by default, the
-/// typical result today is `MCP_DISABLED`; the rmcp stdio loop lands in M1.
+/// Connects to the app (starting it if needed), checks it answers, then
+/// serves MCP on stdio until the client closes the pipe. MCP being OFF in
+/// Settings does not stop the server: `tools/list` still works and every
+/// tool call returns `MCP_DISABLED` until the user turns it on (no client
+/// restart needed).
 pub fn run_stdio_helper() -> Result<i32> {
     let mut stream = match connect_or_start_app() {
         Ok(s) => s,
@@ -44,27 +43,32 @@ pub fn run_stdio_helper() -> Result<i32> {
         eprintln!("pixtray mcp: unexpected handshake response");
         return Ok(1);
     }
-
-    let status = pixtray_ipc::call(&mut stream, "mcp.status", serde_json::json!({}))?;
-    let enabled = status
-        .result
-        .as_ref()
-        .and_then(|v| v.get("enabled"))
-        .and_then(serde_json::Value::as_bool)
-        .unwrap_or(false);
-
-    if !enabled {
+    if let Ok(status) = pixtray_ipc::call(&mut stream, "mcp.status", serde_json::json!({}))
+        && status.result.as_ref().and_then(|v| v.get("enabled")) != Some(&serde_json::json!(true))
+    {
         eprintln!(
-            "MCP_DISABLED: the PixTray MCP server is off. \
-             Enable it in PixTray Settings (MCP section), then restart your agent."
+            "pixtray mcp: MCP_DISABLED - agents are off. Enable them in PixTray              (tray menu or Settings > Agents); tool calls will work right away."
         );
-        return Ok(EXIT_MCP_DISABLED);
     }
 
-    // Reached only once Settings can flip the flag (F6) and rmcp lands (M1).
-    Err(Error::Mcp(
-        "mcp server loop not implemented yet (task M1)".to_string(),
-    ))
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| Error::Mcp(format!("tokio runtime: {e}")))?;
+    rt.block_on(async move {
+        use rmcp::ServiceExt as _;
+        let server = crate::server::PixServer::new(stream);
+        let running = server
+            .serve(rmcp::transport::stdio())
+            .await
+            .map_err(|e| Error::Mcp(format!("mcp serve: {e}")))?;
+        running
+            .waiting()
+            .await
+            .map_err(|e| Error::Mcp(format!("mcp loop: {e}")))?;
+        Ok::<(), Error>(())
+    })?;
+    Ok(0)
 }
 
 /// Connect to the app's IPC endpoint; if absent, spawn the app once and
