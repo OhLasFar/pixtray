@@ -6,6 +6,7 @@
 //! MCP helpers, and will host the tray icon and egui windows (ADR-001).
 
 pub mod capture;
+pub mod hotkeys;
 pub mod overlay;
 pub mod tray;
 

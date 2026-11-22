@@ -1,0 +1,238 @@
+//! Global hotkeys and clipboard handoff (H1-H4).
+//!
+//! Two distinct shortcuts (spec): `capture_copy_image` runs the region
+//! overlay and puts the PNG **image** on the clipboard;
+//! `capture_copy_path` runs the same flow, exports the file and puts
+//! the **path** on the clipboard for agents. Bindings come from
+//! `config.toml` (`PrintScreen` / `Ctrl+PrintScreen` by default).
+
+#![cfg(target_os = "windows")]
+
+use global_hotkey::hotkey::{Code, HotKey, Modifiers};
+use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
+use pixtray_capture::Frame;
+
+/// Parse `Ctrl+Shift+F10`-style strings from the config.
+#[must_use]
+pub fn parse(s: &str) -> Option<HotKey> {
+    let mut mods = Modifiers::empty();
+    let mut code = None;
+    for part in s.split('+').map(str::trim) {
+        code = match part.to_ascii_lowercase().as_str() {
+            "ctrl" | "control" => {
+                mods |= Modifiers::CONTROL;
+                continue;
+            }
+            "shift" => {
+                mods |= Modifiers::SHIFT;
+                continue;
+            }
+            "alt" => {
+                mods |= Modifiers::ALT;
+                continue;
+            }
+            "win" | "super" | "meta" => {
+                mods |= Modifiers::SUPER;
+                continue;
+            }
+            name => Some(key_code(name)?),
+        };
+    }
+    code.map(|c| HotKey::new(Some(mods).filter(|m| !m.is_empty()), c))
+}
+
+#[allow(clippy::too_many_lines)]
+fn key_code(name: &str) -> Option<Code> {
+    Some(match name {
+        "printscreen" => Code::PrintScreen,
+        "insert" => Code::Insert,
+        "delete" => Code::Delete,
+        "home" => Code::Home,
+        "end" => Code::End,
+        "pageup" => Code::PageUp,
+        "pagedown" => Code::PageDown,
+        "space" => Code::Space,
+        "enter" | "return" => Code::Enter,
+        "tab" => Code::Tab,
+        "backspace" => Code::Backspace,
+        "escape" | "esc" => Code::Escape,
+        "up" => Code::ArrowUp,
+        "down" => Code::ArrowDown,
+        "left" => Code::ArrowLeft,
+        "right" => Code::ArrowRight,
+        "0" => Code::Digit0,
+        "1" => Code::Digit1,
+        "2" => Code::Digit2,
+        "3" => Code::Digit3,
+        "4" => Code::Digit4,
+        "5" => Code::Digit5,
+        "6" => Code::Digit6,
+        "7" => Code::Digit7,
+        "8" => Code::Digit8,
+        "9" => Code::Digit9,
+        n if n.len() == 1 => {
+            let c = n.chars().next()?.to_ascii_uppercase();
+            match c {
+                'A' => Code::KeyA,
+                'B' => Code::KeyB,
+                'C' => Code::KeyC,
+                'D' => Code::KeyD,
+                'E' => Code::KeyE,
+                'F' => Code::KeyF,
+                'G' => Code::KeyG,
+                'H' => Code::KeyH,
+                'I' => Code::KeyI,
+                'J' => Code::KeyJ,
+                'K' => Code::KeyK,
+                'L' => Code::KeyL,
+                'M' => Code::KeyM,
+                'N' => Code::KeyN,
+                'O' => Code::KeyO,
+                'P' => Code::KeyP,
+                'Q' => Code::KeyQ,
+                'R' => Code::KeyR,
+                'S' => Code::KeyS,
+                'T' => Code::KeyT,
+                'U' => Code::KeyU,
+                'V' => Code::KeyV,
+                'W' => Code::KeyW,
+                'X' => Code::KeyX,
+                'Y' => Code::KeyY,
+                'Z' => Code::KeyZ,
+                _ => return None,
+            }
+        }
+        n if n.starts_with('f') && n.len() <= 3 => {
+            let num: u32 = n[1..].parse().ok()?;
+            match num {
+                1 => Code::F1,
+                2 => Code::F2,
+                3 => Code::F3,
+                4 => Code::F4,
+                5 => Code::F5,
+                6 => Code::F6,
+                7 => Code::F7,
+                8 => Code::F8,
+                9 => Code::F9,
+                10 => Code::F10,
+                11 => Code::F11,
+                12 => Code::F12,
+                _ => return None,
+            }
+        }
+        _ => return None,
+    })
+}
+
+/// Clipboard modes driven by the two shortcuts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClipMode {
+    /// PNG image pixels on the clipboard (humans paste into chats).
+    Image,
+    /// Exported file path on the clipboard (agent handoff).
+    Path,
+}
+
+/// Copy a captured frame to the clipboard as image pixels.
+pub fn copy_image(frame: &Frame) -> Result<(), String> {
+    let pixtray_capture::FrameData::Rgba8(px) = &frame.data else {
+        return Err("clipboard image needs rgba8".into());
+    };
+    let mut cb = arboard::Clipboard::new().map_err(|e| e.to_string())?;
+    cb.set_image(arboard::ImageData {
+        width: frame.w as usize,
+        height: frame.h as usize,
+        bytes: std::borrow::Cow::Borrowed(px.as_slice()),
+    })
+    .map_err(|e| e.to_string())
+}
+
+/// Copy an exported path to the clipboard as text.
+pub fn copy_path(path: &std::path::Path) -> Result<(), String> {
+    let mut cb = arboard::Clipboard::new().map_err(|e| e.to_string())?;
+    cb.set_text(path.display().to_string())
+        .map_err(|e| e.to_string())
+}
+
+/// What a shortcut press does end to end (overlay -> capture -> clip).
+fn run_shortcut(mode: ClipMode) {
+    let backend = crate::capture::default_backend();
+    let res = crate::capture::interactive(backend.as_ref(), std::time::Duration::ZERO);
+    let Ok(Some((_t, frame))) = res else {
+        tracing::warn!("hotkey capture cancelled/failed");
+        return;
+    };
+    match mode {
+        ClipMode::Image => match copy_image(&frame) {
+            Ok(()) => crate::tray::notify("PixTray", "Capture copiée dans le presse-papiers"),
+            Err(e) => crate::tray::notify("PixTray", &format!("Clipboard : {e}")),
+        },
+        ClipMode::Path => {
+            let dir = pixtray_store::default_root()
+                .map_or_else(|_| std::env::temp_dir(), |r| r.join("captures"));
+            let meta = pixtray_capture::ExportMeta {
+                id: pixtray_store::Store::new_id(),
+                kind: "region".into(),
+                created_ms: pixtray_store::Store::now_ms(),
+                ..Default::default()
+            };
+            let exported = pixtray_capture::export(
+                &frame,
+                &dir,
+                None,
+                &pixtray_capture::ExportOpts::default(),
+                &meta,
+            )
+            .and_then(|p| {
+                copy_path(&p)
+                    .map(|()| p)
+                    .map_err(pixtray_capture::Error::Backend)
+            });
+            match exported {
+                Ok(p) => crate::tray::notify("PixTray", &format!("Chemin copié : {}", p.display())),
+                Err(e) => crate::tray::notify("PixTray", &format!("Export/clipboard : {e}")),
+            }
+        }
+    }
+}
+
+/// Register both shortcuts; on fire, the flow runs on a worker thread.
+/// The returned manager must stay alive for registrations to hold.
+pub fn register(image: &str, path: &str) -> Result<GlobalHotKeyManager, String> {
+    let mgr = GlobalHotKeyManager::new().map_err(|e| e.to_string())?;
+    let img_key = parse(image).ok_or(format!("bad hotkey {image:?}"))?;
+    let path_key = parse(path).ok_or(format!("bad hotkey {path:?}"))?;
+    mgr.register(img_key).map_err(|e| e.to_string())?;
+    mgr.register(path_key).map_err(|e| e.to_string())?;
+    std::thread::spawn(move || {
+        while let Ok(ev) = GlobalHotKeyEvent::receiver().recv() {
+            if ev.state != HotKeyState::Pressed {
+                continue;
+            }
+            let mode = if ev.id == img_key.id() {
+                ClipMode::Image
+            } else if ev.id == path_key.id() {
+                ClipMode::Path
+            } else {
+                continue;
+            };
+            std::thread::spawn(move || run_shortcut(mode));
+        }
+    });
+    Ok(mgr)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_defaults() {
+        assert!(parse("PrintScreen").is_some());
+        assert!(parse("Ctrl+PrintScreen").is_some());
+        assert!(parse("ctrl+shift+f10").is_some());
+        assert!(parse("win+alt+k").is_some());
+        assert!(parse("").is_none());
+        assert!(parse("notakey").is_none());
+    }
+}
