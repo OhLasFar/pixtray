@@ -7,9 +7,12 @@
 
 pub mod capture;
 pub mod clipboard_files;
+pub mod editor;
 pub mod hotkeys;
 pub mod overlay;
 pub mod tray;
+#[cfg(target_os = "windows")]
+pub mod win_ui;
 
 use pixtray_core::{Error, Result};
 use pixtray_ipc::{Request, Response};

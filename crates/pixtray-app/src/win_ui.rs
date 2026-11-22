@@ -1,0 +1,134 @@
+//! Small Win32 UI helpers: yes/no confirmation, Save As dialog, system
+//! theme. One audited `unsafe` island; every call is a plain Win32 API
+//! with stack-owned, NUL-terminated buffers.
+
+#![allow(unsafe_code)]
+
+use std::path::PathBuf;
+
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    IDYES, MB_DEFBUTTON2, MB_ICONQUESTION, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO, MB_YESNOCANCEL,
+    MessageBoxW,
+};
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+/// Modal Yes/No question. Returns `true` on Yes. Default button is No so
+/// a stray Enter never confirms.
+pub fn confirm(title: &str, text: &str) -> bool {
+    let (t, m) = (wide(title), wide(text));
+    // SAFETY: both pointers are valid NUL-terminated UTF-16 buffers that
+    // outlive the call; a null owner HWND is allowed.
+    let r = unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            m.as_ptr(),
+            t.as_ptr(),
+            MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 | MB_TOPMOST | MB_SETFOREGROUND,
+        )
+    };
+    r == IDYES
+}
+
+/// Three-way answer for permission prompts (S4/M4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Answer {
+    /// Allow once.
+    Once,
+    /// Allow and remember for this client.
+    Always,
+    /// Deny.
+    Deny,
+}
+
+/// Permission prompt: Yes = allow once, No = always for this client,
+/// Cancel = deny. The text spells the mapping out because `MessageBoxW`
+/// buttons cannot be relabelled. Default is Cancel (deny).
+pub fn ask_permission(title: &str, text: &str) -> Answer {
+    let body = format!(
+        "{text}\n\nOui : autoriser une fois\nNon : toujours autoriser pour ce client\nAnnuler : refuser"
+    );
+    let (t, m) = (wide(title), wide(&body));
+    // SAFETY: as in `confirm`.
+    let r = unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            m.as_ptr(),
+            t.as_ptr(),
+            MB_YESNOCANCEL
+                | MB_ICONQUESTION
+                | windows_sys::Win32::UI::WindowsAndMessaging::MB_DEFBUTTON3
+                | MB_TOPMOST
+                | MB_SETFOREGROUND,
+        )
+    };
+    match r {
+        IDYES => Answer::Once,
+        windows_sys::Win32::UI::WindowsAndMessaging::IDNO => Answer::Always,
+        _ => Answer::Deny,
+    }
+}
+
+/// "Save As" dialog. `default_name` pre-fills the file name; returns the
+/// chosen path or `None` on cancel.
+pub fn save_as(default_name: &str, initial_dir: Option<&std::path::Path>) -> Option<PathBuf> {
+    use windows_sys::Win32::UI::Controls::Dialogs::{
+        GetSaveFileNameW, OFN_EXPLORER, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST,
+        OPENFILENAMEW,
+    };
+    let mut file = [0u16; 1024];
+    for (i, c) in default_name.encode_utf16().take(1000).enumerate() {
+        file[i] = c;
+    }
+    let filter: Vec<u16> = "PNG\0*.png\0JPEG\0*.jpg;*.jpeg\0WebP\0*.webp\0\0"
+        .encode_utf16()
+        .collect();
+    let def_ext = wide("png");
+    let dir = initial_dir.map(|d| wide(&d.display().to_string()));
+    // SAFETY: OPENFILENAMEW is a plain C struct; all-zero is a valid
+    // initial state. Every pointer stored in it references a local buffer
+    // that lives until after GetSaveFileNameW returns.
+    let ok = unsafe {
+        let mut ofn: OPENFILENAMEW = std::mem::zeroed();
+        ofn.lStructSize = u32::try_from(std::mem::size_of::<OPENFILENAMEW>()).unwrap_or(0);
+        ofn.lpstrFilter = filter.as_ptr();
+        ofn.lpstrFile = file.as_mut_ptr();
+        ofn.nMaxFile = u32::try_from(file.len()).unwrap_or(0);
+        ofn.lpstrDefExt = def_ext.as_ptr();
+        if let Some(d) = &dir {
+            ofn.lpstrInitialDir = d.as_ptr();
+        }
+        ofn.Flags = OFN_EXPLORER | OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+        GetSaveFileNameW(&raw mut ofn)
+    };
+    if ok == 0 {
+        return None;
+    }
+    let len = file.iter().position(|&c| c == 0).unwrap_or(file.len());
+    Some(PathBuf::from(String::from_utf16_lossy(&file[..len])))
+}
+
+/// `true` when Windows apps use the light theme (A9: editor follows it).
+pub fn system_light_theme() -> bool {
+    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+    let key = wide(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+    let val = wide("AppsUseLightTheme");
+    let mut data: u32 = 1;
+    let mut size = u32::try_from(std::mem::size_of::<u32>()).unwrap_or(4);
+    // SAFETY: key/value names are NUL-terminated; `data` is a valid u32
+    // out-buffer and `size` holds its byte length.
+    let r = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            val.as_ptr(),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            (&raw mut data).cast(),
+            &raw mut size,
+        )
+    };
+    r != 0 || data != 0
+}
