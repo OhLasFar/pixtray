@@ -38,6 +38,59 @@ pub struct Item {
     /// SHA-256 hex of the file (integrity for agents).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sha256: Option<String>,
+    /// Top-left of the capture in virtual-desktop physical pixels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<(i32, i32)>,
+    /// Numbered step markers the human placed in the editor (A6).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub annotations: Vec<Annotation>,
+}
+
+/// Integer point.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PointI {
+    /// X.
+    pub x: i32,
+    /// Y.
+    pub y: i32,
+}
+
+/// Integer box.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BoxI {
+    /// Left.
+    pub x: i32,
+    /// Top.
+    pub y: i32,
+    /// Width.
+    pub w: i32,
+    /// Height.
+    pub h: i32,
+}
+
+/// One numbered marker (A6): where the human pointed and what they said,
+/// in exported-image pixels **and** virtual-desktop screen pixels.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Annotation {
+    /// Step number (1-based).
+    pub n: u32,
+    /// Always `step` in schema v1.
+    pub kind: String,
+    /// Badge centre in exported-image pixels.
+    pub point: PointI,
+    /// Optional highlighted box in exported-image pixels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bbox: Option<BoxI>,
+    /// Badge centre on screen (virtual desktop, physical pixels).
+    pub screen_point: PointI,
+    /// Box on screen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub screen_bbox: Option<BoxI>,
+    /// Human comment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comment: Option<String>,
+    /// Marker colour `#RRGGBB`.
+    pub color: String,
 }
 
 /// `manifest.json` at the root of a bundle directory (B1 schema v1).
@@ -121,6 +174,23 @@ impl Bundle {
         self.write_manifest()
     }
 
+    /// Append an already-encoded image with its own extension (`png`,
+    /// `jpg`, `webp`); returns the item file name.
+    pub fn add_encoded(
+        &mut self,
+        bytes: &[u8],
+        ext: &str,
+        mut item: Item,
+    ) -> Result<String, String> {
+        item.file = format!("cap-{:04}.{ext}", self.manifest.items.len() + 1);
+        item.sha256 = Some(sha256_hex(bytes));
+        std::fs::write(self.dir.join(&item.file), bytes).map_err(|e| e.to_string())?;
+        let name = item.file.clone();
+        self.manifest.items.push(item);
+        self.write_manifest()?;
+        Ok(name)
+    }
+
     /// Mark sealed and rewrite the manifest.
     pub fn seal(&mut self) -> Result<PathBuf, String> {
         self.manifest.sealed = true;
@@ -128,9 +198,13 @@ impl Bundle {
         Ok(self.dir.clone())
     }
 
+    /// Write the manifest atomically (temp file + rename) so a reader
+    /// (MCP `bundle_get`) never sees a half-written file.
     fn write_manifest(&self) -> Result<(), String> {
         let json = serde_json::to_vec_pretty(&self.manifest).map_err(|e| e.to_string())?;
-        std::fs::write(self.dir.join("manifest.json"), json).map_err(|e| e.to_string())
+        let tmp = self.dir.join("manifest.json.tmp");
+        std::fs::write(&tmp, json).map_err(|e| e.to_string())?;
+        std::fs::rename(&tmp, self.dir.join("manifest.json")).map_err(|e| e.to_string())
     }
 }
 
@@ -176,7 +250,8 @@ fn now_ms() -> i64 {
     .unwrap_or(0)
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
+/// SHA-256 of `bytes` as lowercase hex.
+pub fn sha256_hex(bytes: &[u8]) -> String {
     use sha2::Digest;
     let mut h = sha2::Sha256::new();
     h.update(bytes);
