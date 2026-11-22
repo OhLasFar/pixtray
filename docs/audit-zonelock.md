@@ -5,16 +5,14 @@ Date : 2026-11-22. Source auditée : `C:\Users\LasFar\Documents\_Dev\ZoneLock`
 
 ## Licence
 
-ZoneLock est **GPL-3.0-or-later**, `authors = ["OhLasFar"]`, un seul
-contributeur dans `git log` (aucune contribution externe). LasFar détient
-donc l'intégralité du copyright : il peut relicencier n'importe quel
-fichier sous MIT/Apache-2.0 pour PixTray sans casser la GPL de ZoneLock
-(la GPL s'applique aux receveurs, pas à l'auteur).
+ZoneLock et PixTray sont tous deux **GPL-3.0-or-later**, `OhLasFar`
+unique contributeur (vérifié dans `git log`). Porter du code de ZoneLock
+vers PixTray ne demande donc aucune gymnastique de licence : la GPL
+couvre naturellement les deux repos.
 
 Contrainte si un contributeur externe rejoint ZoneLock un jour : son code
-devient GPL-locked. La règle à tenir : **ne porter que du code écrit par
-OhLasFar**, et marquer la provenance au portage. Pas de copie des en-têtes
-GPL dans le repo PixTray.
+reste GPL - compatible avec PixTray tant que PixTray reste GPL, mais le
+marquage de provenance reste obligatoire pour l'attribution.
 
 ## Inventaire des briques
 
@@ -39,9 +37,10 @@ GPL dans le repo PixTray.
 
 ## Décision
 
-**Copier/adapter fichier par fichier dans les crates PixTray concernés,
-avec relicensing MIT/Apache par le détenteur (LasFar). Pas de crate
-commun `lasfar-win` pour l'instant.**
+**Copier/adapter fichier par fichier dans les crates PixTray concernés.
+Les deux projets étant GPL-3.0, le code porté garde sa licence telle
+quelle - pas de relicensing nécessaire. Pas de crate commun `lasfar-win`
+pour l'instant.**
 
 Pourquoi pas de crate partagé maintenant :
 - ~6 modules utiles, dépendances windows-rs 0.62 vs windows-sys 0.61 à
@@ -49,12 +48,10 @@ Pourquoi pas de crate partagé maintenant :
   style PixTray (unsafe deny + SAFETY, `thiserror`, `#[allow]` scopés).
 - Un crate commun crée un 3e artefact à versionner/publier entre deux
   repos privés pour peu de code. À réévaluer si un 3e projet en a besoin.
-- Risque licence : tant que tout ce qui est porté vient d'OhLasFar, c'est
-  légal ; si un jour ZoneLock prend des contributions externes, les
-  fichiers portés devront être audités ligne par ligne.
+- Si `lasfar-win` voit le jour, il sera GPL-3.0 comme les deux consommateurs.
 
 Marquage au portage : commentaire `// ported from ZoneLock <file>`
-(sans en-tête GPL) + entrée dans ce fichier si la liste évolue.
++ entrée dans ce fichier si la liste évolue.
 
 ## Recettes non-code à garder en tête (de l'AGENTS.md ZoneLock)
 
