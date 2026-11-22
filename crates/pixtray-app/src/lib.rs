@@ -112,6 +112,7 @@ fn run_tray(cfg: &pixtray_core::ConfigHandle) -> Result<()> {
     struct Pump {
         tray: Option<tray::Tray>,
         mcp_enabled: bool,
+        profile: String,
         data_root: std::path::PathBuf,
     }
 
@@ -120,6 +121,7 @@ fn run_tray(cfg: &pixtray_core::ConfigHandle) -> Result<()> {
             if self.tray.is_none() {
                 let ctx = tray::TrayCtx {
                     mcp_enabled: self.mcp_enabled,
+                    initial_profile: self.profile.clone(),
                     data_root: self.data_root.clone(),
                 };
                 match tray::Tray::new(&ctx) {
@@ -156,6 +158,7 @@ fn run_tray(cfg: &pixtray_core::ConfigHandle) -> Result<()> {
     let mut pump = Pump {
         tray: None,
         mcp_enabled: cfg.get().mcp.enabled,
+        profile: cfg.get().profile.default.clone(),
         data_root: pixtray_store::default_root().unwrap_or_default(),
     };
     el.run_app(&mut pump)

@@ -6,14 +6,15 @@
 //! the **path** on the clipboard for agents. Bindings come from
 //! `config.toml` (`PrintScreen` / `Ctrl+PrintScreen` by default).
 
-#![cfg(target_os = "windows")]
-
+#[cfg(target_os = "windows")]
 use global_hotkey::hotkey::{Code, HotKey, Modifiers};
+#[cfg(target_os = "windows")]
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use pixtray_capture::Frame;
 
 /// Parse `Ctrl+Shift+F10`-style strings from the config.
 #[must_use]
+#[cfg(target_os = "windows")]
 pub fn parse(s: &str) -> Option<HotKey> {
     let mut mods = Modifiers::empty();
     let mut code = None;
@@ -42,6 +43,7 @@ pub fn parse(s: &str) -> Option<HotKey> {
 }
 
 #[allow(clippy::too_many_lines)]
+#[cfg(target_os = "windows")]
 fn key_code(name: &str) -> Option<Code> {
     Some(match name {
         "printscreen" => Code::PrintScreen,
@@ -126,6 +128,7 @@ fn key_code(name: &str) -> Option<Code> {
 
 /// Clipboard modes driven by the two shortcuts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg(target_os = "windows")]
 pub enum ClipMode {
     /// PNG image pixels on the clipboard (humans paste into chats).
     Image,
@@ -134,6 +137,7 @@ pub enum ClipMode {
 }
 
 /// Copy a captured frame to the clipboard as image pixels.
+#[cfg(target_os = "windows")]
 pub fn copy_image(frame: &Frame) -> Result<(), String> {
     let pixtray_capture::FrameData::Rgba8(px) = &frame.data else {
         return Err("clipboard image needs rgba8".into());
@@ -197,14 +201,103 @@ pub fn format_ref(path: &std::path::Path, fmt: RefFormat) -> String {
     }
 }
 
+/// Windows toast when the tray module exists, log line elsewhere.
+fn toast(title: &str, text: &str) {
+    #[cfg(target_os = "windows")]
+    crate::tray::notify(title, text);
+    #[cfg(not(target_os = "windows"))]
+    tracing::info!(title, "{text}");
+}
+
 /// Copy an exported path to the clipboard as text.
+#[cfg(target_os = "windows")]
 pub fn copy_path(path: &std::path::Path, fmt: RefFormat) -> Result<(), String> {
     let mut cb = arboard::Clipboard::new().map_err(|e| e.to_string())?;
     cb.set_text(format_ref(path, fmt))
         .map_err(|e| e.to_string())
 }
 
+/// Named post-capture profiles (H2). `Annoter` routes to the
+/// annotation editor (A* section; opens the file meanwhile).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Profile {
+    /// Copy the image: share-friendly default.
+    #[default]
+    Amis,
+    /// Copy the file + agent text reference.
+    Agent,
+    /// Send the capture to the annotation editor.
+    Annoter,
+}
+
+impl Profile {
+    /// Parse a config/menu value; unknown values fall back to `Amis`.
+    #[must_use]
+    pub fn parse(s: &str) -> Self {
+        match s.to_lowercase().as_str() {
+            "agent" => Self::Agent,
+            "annoter" | "annotate" => Self::Annoter,
+            _ => Self::Amis,
+        }
+    }
+
+    /// Stable CLI/config name.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Amis => "amis",
+            Self::Agent => "agent",
+            Self::Annoter => "annoter",
+        }
+    }
+}
+
+/// Route an exported capture through a profile pipeline (H2). Called
+/// by the CLI `capture --profile` and the tray submenu.
+pub fn run_profile(profile: Profile, frame: &Frame, path: &std::path::Path, ref_fmt: RefFormat) {
+    match profile {
+        #[cfg(not(target_os = "windows"))]
+        Profile::Amis => {
+            let _ = frame;
+            toast("PixTray", "Clipboard image non supporté hors Windows (MVP)");
+        }
+        #[cfg(target_os = "windows")]
+        Profile::Amis => match copy_image(frame) {
+            Ok(()) => toast("PixTray", "Image copiée dans le presse-papiers"),
+            Err(e) => toast("PixTray", &format!("Clipboard : {e}")),
+        },
+        Profile::Agent => {
+            #[cfg(target_os = "windows")]
+            let r = crate::clipboard_files::copy_file_and_text(&[path], &format_ref(path, ref_fmt));
+            #[cfg(not(target_os = "windows"))]
+            let r: Result<(), String> = {
+                let _ = ref_fmt;
+                Err("clipboard fichiers hors Windows non supporté (MVP)".into())
+            };
+            match r {
+                Ok(()) => toast("PixTray", &format!("Référence copiée : {}", path.display())),
+                Err(e) => toast("PixTray", &format!("Clipboard : {e}")),
+            }
+        }
+        Profile::Annoter => {
+            // A* editor pending: open the PNG in the default viewer so
+            // the profile is usable today.
+            #[cfg(target_os = "windows")]
+            let _ = std::process::Command::new("explorer").arg(path).spawn();
+            #[cfg(target_os = "macos")]
+            let _ = std::process::Command::new("open").arg(path).spawn();
+            #[cfg(target_os = "linux")]
+            let _ = std::process::Command::new("xdg-open").arg(path).spawn();
+            toast(
+                "PixTray",
+                "Annoter : éditeur en cours (section A), fichier ouvert",
+            );
+        }
+    }
+}
+
 /// What a shortcut press does end to end (overlay -> capture -> clip).
+#[cfg(target_os = "windows")]
 fn run_shortcut(mode: ClipMode, ref_fmt: RefFormat) {
     let backend = crate::capture::default_backend();
     let res = crate::capture::interactive(backend.as_ref(), std::time::Duration::ZERO);
@@ -214,8 +307,8 @@ fn run_shortcut(mode: ClipMode, ref_fmt: RefFormat) {
     };
     match mode {
         ClipMode::Image => match copy_image(&frame) {
-            Ok(()) => crate::tray::notify("PixTray", "Capture copiée dans le presse-papiers"),
-            Err(e) => crate::tray::notify("PixTray", &format!("Clipboard : {e}")),
+            Ok(()) => toast("PixTray", "Capture copiée dans le presse-papiers"),
+            Err(e) => toast("PixTray", &format!("Clipboard : {e}")),
         },
         ClipMode::Path => {
             let dir = pixtray_store::default_root()
@@ -246,8 +339,8 @@ fn run_shortcut(mode: ClipMode, ref_fmt: RefFormat) {
                 r.map(|()| p).map_err(pixtray_capture::Error::Backend)
             });
             match exported {
-                Ok(p) => crate::tray::notify("PixTray", &format!("Chemin copié : {}", p.display())),
-                Err(e) => crate::tray::notify("PixTray", &format!("Export/clipboard : {e}")),
+                Ok(p) => toast("PixTray", &format!("Chemin copié : {}", p.display())),
+                Err(e) => toast("PixTray", &format!("Export/clipboard : {e}")),
             }
         }
     }
@@ -255,6 +348,7 @@ fn run_shortcut(mode: ClipMode, ref_fmt: RefFormat) {
 
 /// Register both shortcuts; on fire, the flow runs on a worker thread.
 /// The returned manager must stay alive for registrations to hold.
+#[cfg(target_os = "windows")]
 pub fn register(
     image: &str,
     path: &str,
@@ -298,6 +392,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "windows")]
     fn parses_defaults() {
         assert!(parse("PrintScreen").is_some());
         assert!(parse("Ctrl+PrintScreen").is_some());

@@ -37,6 +37,8 @@ pub struct Config {
     pub logging: LoggingConfig,
     /// Global hotkey bindings (H1/H2).
     pub shortcuts: ShortcutsConfig,
+    /// Post-capture profile selection (H2).
+    pub profile: ProfileConfig,
     /// Any kind of upload. OFF by default; there is no telemetry to gate.
     pub upload: UploadConfig,
 }
@@ -100,6 +102,16 @@ pub struct ShortcutsConfig {
     pub agent_ref: String,
 }
 
+/// Which post-capture pipeline tray captures follow (H2): `amis`
+/// copies the image, `agent` copies the file + text reference,
+/// `annoter` opens the annotation editor.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProfileConfig {
+    /// Active profile name: `amis`, `agent` or `annoter`.
+    pub default: String,
+}
+
 /// Uploads of any kind. There is no telemetry pipeline; this gates any
 /// future user-initiated upload feature and stays off by default.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -133,6 +145,14 @@ impl Default for LoggingConfig {
     fn default() -> Self {
         Self {
             level: "info".to_string(),
+        }
+    }
+}
+
+impl Default for ProfileConfig {
+    fn default() -> Self {
+        Self {
+            default: "amis".to_string(),
         }
     }
 }
