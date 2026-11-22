@@ -10,6 +10,7 @@
 mod backend;
 mod compose;
 mod error;
+mod export;
 mod png;
 mod sys;
 mod types;
@@ -22,6 +23,9 @@ mod xcap_impl;
 pub use backend::CaptureBackend;
 pub use compose::{composite, crop};
 pub use error::{Error, Result};
+pub use export::{
+    DEFAULT_NAME_PATTERN, ExportFormat, ExportMeta, ExportOpts, encode, export, render_name,
+};
 pub use png::frame_to_png;
 pub use sys::ensure_dpi_awareness;
 pub use types::{CaptureOpts, CaptureTarget, Display, Frame, FrameData, Rect, WindowInfo};
