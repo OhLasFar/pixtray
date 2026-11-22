@@ -24,19 +24,14 @@ use crate::error::{Error, Result};
 use crate::types::{CaptureOpts, CaptureTarget, Display, Frame, FrameData, Rect, WindowInfo};
 
 /// Windows backend: WGC, then DXGI duplication, then GDI.
-pub struct WindowsBackend {
-    /// Window enumeration stays on xcap until C4's Win32 port.
-    xcap: crate::XcapBackend,
-}
+pub struct WindowsBackend;
 
 impl WindowsBackend {
     /// Constructor; sets `PerMonitorV2` awareness first.
     #[must_use]
     pub fn new() -> Self {
         crate::sys::ensure_dpi_awareness();
-        Self {
-            xcap: crate::XcapBackend::new(),
-        }
+        Self
     }
 }
 
@@ -254,6 +249,33 @@ fn secure_desktop() -> bool {
     }
 }
 
+/// Device name of the monitor nearest to `rect` (`MONITOR_DEFAULTTONEAREST`).
+#[allow(unsafe_code)]
+pub fn monitor_device_for_rect(rect: &Rect) -> Option<String> {
+    use windows_sys::Win32::Foundation::RECT;
+    use windows_sys::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFOEXW, MonitorFromRect,
+    };
+    unsafe {
+        let rc = RECT {
+            left: rect.left,
+            top: rect.top,
+            right: rect.right,
+            bottom: rect.bottom,
+        };
+        let hmon = MonitorFromRect(&raw const rc, MONITOR_DEFAULTTONEAREST);
+        if hmon.is_null() {
+            return None;
+        }
+        let mut mi: MONITORINFOEXW = std::mem::zeroed();
+        mi.monitorInfo.cbSize = u32::try_from(std::mem::size_of::<MONITORINFOEXW>()).unwrap_or(0);
+        if GetMonitorInfoW(hmon, (&raw mut mi).cast()) == 0 {
+            return None;
+        }
+        Some(wide_to_string(&mi.szDevice))
+    }
+}
+
 // ---------------------------------------------------------- WGC oneshot
 
 use windows_capture::capture::{Context, GraphicsCaptureApiHandler};
@@ -462,10 +484,10 @@ impl CaptureBackend for WindowsBackend {
         Ok(enumerate_monitors()?.into_iter().map(|m| m.info).collect())
     }
 
-    /// Window enumeration delegates to xcap until the C4 Win32 port
-    /// (`EnumWindows` + cloaked/tool filtering).
+    /// Native `EnumWindows` enumeration (C4): visible, non-tool,
+    /// non-cloaked, DWM frame bounds, z-order.
     fn windows(&self) -> Result<Vec<WindowInfo>> {
-        self.xcap.windows()
+        Ok(crate::win_window::enumerate_windows())
     }
 
     fn capture(&self, target: &CaptureTarget, opts: &CaptureOpts) -> Result<Frame> {

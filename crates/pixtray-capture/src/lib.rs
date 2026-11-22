@@ -13,6 +13,8 @@ mod sys;
 mod types;
 #[cfg(target_os = "windows")]
 mod win;
+#[cfg(target_os = "windows")]
+mod win_window;
 mod xcap_impl;
 
 pub use backend::CaptureBackend;

@@ -158,6 +158,11 @@ pub struct WindowInfo {
     pub bounds: Rect,
     /// Minimized state (WGC cannot capture those).
     pub minimized: bool,
+    /// Maximized state.
+    pub maximized: bool,
+    /// Z-order index among top-level windows (0 = topmost), `EnumWindows`
+    /// order on Windows.
+    pub z_order: u32,
     /// Display the window mostly sits on, when resolved.
     pub display_id: Option<String>,
 }
@@ -180,6 +185,10 @@ pub enum CaptureTarget {
 pub struct CaptureOpts {
     /// Draw the cursor into the frame (WGC `IsCursorCaptureEnabled`).
     pub cursor: bool,
+    /// Window captures: crop to the client area only (no title bar,
+    /// no border, no rounded-corner margin). Default keeps the DWM
+    /// extended frame bounds.
+    pub client_area: bool,
 }
 
 /// Pixel payload of a captured frame.

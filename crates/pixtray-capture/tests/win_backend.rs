@@ -42,6 +42,23 @@ fn display_capture_walks_the_fallback_chain() {
 }
 
 #[test]
+fn window_enumeration_has_c4_metadata() {
+    let backend = WindowsBackend::new();
+    let windows = backend.windows().expect("windows");
+    if windows.is_empty() {
+        return; // headless runner
+    }
+    // z_order is the EnumWindows order: strictly increasing, 0 = topmost.
+    let mut sorted = windows.clone();
+    sorted.sort_by_key(|w| w.z_order);
+    assert_eq!(windows.iter().map(|w| w.z_order).collect::<Vec<_>>(),
+               sorted.iter().map(|w| w.z_order).collect::<Vec<_>>());
+    assert!(windows.iter().all(|w| !w.bounds.is_empty()));
+    assert!(windows.iter().all(|w| w.display_id.is_some()));
+    assert!(windows.iter().any(|w| !w.process.is_empty() && !w.title.is_empty()));
+}
+
+#[test]
 fn window_capture_reports_minimized_or_frames() {
     let backend = WindowsBackend::new();
     let windows = backend.windows().expect("windows");

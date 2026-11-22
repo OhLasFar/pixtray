@@ -84,6 +84,11 @@ fn to_window(w: &xcap::Window) -> Result<WindowInfo> {
             y + i32::try_from(xc(w.height())?).unwrap_or(i32::MAX),
         ),
         minimized: xc(w.is_minimized())?,
+        maximized: xc(w.is_maximized())?,
+        z_order: xc(w.z())
+            .ok()
+            .and_then(|z| u32::try_from(z).ok())
+            .unwrap_or(0),
         display_id: w
             .current_monitor()
             .ok()
