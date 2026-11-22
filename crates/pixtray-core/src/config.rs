@@ -95,6 +95,9 @@ pub struct ShortcutsConfig {
     pub capture_copy_image: String,
     /// Capture, then put the file/bundle path on the clipboard (agent mode).
     pub capture_copy_path: String,
+    /// Clipboard reference format for agent handoff (H4):
+    /// `path`, `at`, `uri`, `md`, `wsl`.
+    pub agent_ref: String,
 }
 
 /// Uploads of any kind. There is no telemetry pipeline; this gates any
@@ -139,6 +142,7 @@ impl Default for ShortcutsConfig {
         Self {
             capture_copy_image: "PrintScreen".to_string(),
             capture_copy_path: "Ctrl+PrintScreen".to_string(),
+            agent_ref: "path".to_string(),
         }
     }
 }

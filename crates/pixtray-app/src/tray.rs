@@ -79,6 +79,7 @@ pub struct TrayCtx {
 pub struct Tray {
     icon: TrayIcon,
     mcp_item: MenuItem,
+    bundle_item: MenuItem,
     busy: Mutex<bool>,
     idle_icon: Icon,
     busy_icon: Icon,
@@ -126,6 +127,7 @@ impl Tray {
         Ok(Self {
             icon,
             mcp_item: mcp,
+            bundle_item: bundle,
             busy: Mutex::new(false),
             idle_icon,
             busy_icon,
@@ -158,9 +160,7 @@ impl Tray {
                 ids::CAPTURE_REGION => self.spawn_capture("region"),
                 ids::CAPTURE_WINDOW => self.spawn_capture("window"),
                 ids::CAPTURE_DISPLAY => self.spawn_capture("display"),
-                ids::BUNDLE => {
-                    notify("PixTray", "Bundle session : bientôt (B1)");
-                }
+                ids::BUNDLE => Self::toggle_bundle(),
                 ids::HISTORY => {
                     let dir = pixtray_store::default_root().map(|r| r.join("captures"));
                     if let Ok(d) = dir {
@@ -177,19 +177,67 @@ impl Tray {
                 _ => {}
             }
         }
+        // Reflect the bundle session state in the menu label.
+        self.refresh_bundle_label();
+
         // Drain icon events (click/enter/move); unused for MVP beyond
         // keeping the channel empty.
         while TrayIconEvent::receiver().try_recv().is_ok() {}
     }
 
+    /// Toggle the multi-capture bundle session via the CLI path so tray
+    /// and CLI share the same `bundles/active` pointer.
+    fn toggle_bundle() {
+        let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("pixtray"));
+        let action = if pixtray_bundle::active(&Self::root()).is_some() {
+            "seal"
+        } else {
+            "new"
+        };
+        std::thread::spawn(move || {
+            let out = std::process::Command::new(&exe)
+                .args(["bundle", "--action", action])
+                .output();
+            match out {
+                Ok(o) if o.status.success() => {
+                    let msg = if action == "new" {
+                        "Session bundle démarrée"
+                    } else {
+                        "Session bundle scellée"
+                    };
+                    notify("PixTray", msg);
+                }
+                Ok(o) => notify("PixTray", &String::from_utf8_lossy(&o.stderr)),
+                Err(e) => notify("PixTray", &e.to_string()),
+            }
+        });
+    }
+
+    fn root() -> PathBuf {
+        pixtray_store::default_root().unwrap_or_default()
+    }
+
+    fn refresh_bundle_label(&self) {
+        let active = pixtray_bundle::active(&Self::root()).is_some();
+        self.bundle_item.set_text(if active {
+            "Sceller la session bundle"
+        } else {
+            "Démarrer une session bundle"
+        });
+    }
+
     fn spawn_capture(&self, kind: &'static str) {
         self.set_busy(true);
         let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("pixtray"));
+        // Route into the active bundle session when one is running.
+        let bundle = pixtray_bundle::active(&Self::root()).is_some();
         // Reuse the CLI path: it does delay/overlay/capture/store/PNG.
         std::thread::spawn(move || {
-            let out = std::process::Command::new(exe)
-                .args(["capture", "--kind", kind])
-                .output();
+            let mut args = vec!["capture", "--kind", kind];
+            if bundle {
+                args.push("--bundle");
+            }
+            let out = std::process::Command::new(exe).args(&args).output();
             match out {
                 Ok(o) if o.status.success() => {
                     let path = String::from_utf8_lossy(&o.stdout).trim().to_string();

@@ -147,15 +147,65 @@ pub fn copy_image(frame: &Frame) -> Result<(), String> {
     .map_err(|e| e.to_string())
 }
 
+/// Agent reference formats (H4): how a capture path lands on the
+/// clipboard for agents and scripts.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum RefFormat {
+    /// Plain absolute path (default).
+    #[default]
+    Path,
+    /// `@path` prefix used by some agents.
+    AtPath,
+    /// `file:///C:/...` URI.
+    FileUri,
+    /// `![](path)` Markdown image.
+    Markdown,
+    /// `/mnt/c/...` for WSL agents.
+    Wsl,
+}
+
+impl RefFormat {
+    /// Parse a config/CLI value; unknown values fall back to `Path`.
+    #[must_use]
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "at" | "atpath" => Self::AtPath,
+            "uri" | "fileuri" => Self::FileUri,
+            "md" | "markdown" => Self::Markdown,
+            "wsl" => Self::Wsl,
+            _ => Self::Path,
+        }
+    }
+}
+
+/// Render `path` as an agent reference.
+#[must_use]
+pub fn format_ref(path: &std::path::Path, fmt: RefFormat) -> String {
+    let s = path.display().to_string();
+    match fmt {
+        RefFormat::Path => s,
+        RefFormat::AtPath => format!("@{s}"),
+        RefFormat::FileUri => format!("file:///{}", s.replace('\\', "/")),
+        RefFormat::Markdown => format!("![]({s})"),
+        RefFormat::Wsl => {
+            // C:\foo\bar -> /mnt/c/foo/bar
+            let fwd = s.replace('\\', "/");
+            let drive = fwd.chars().next().unwrap_or('c').to_ascii_lowercase();
+            let rest = fwd.get(2..).unwrap_or("");
+            format!("/mnt/{drive}{rest}")
+        }
+    }
+}
+
 /// Copy an exported path to the clipboard as text.
-pub fn copy_path(path: &std::path::Path) -> Result<(), String> {
+pub fn copy_path(path: &std::path::Path, fmt: RefFormat) -> Result<(), String> {
     let mut cb = arboard::Clipboard::new().map_err(|e| e.to_string())?;
-    cb.set_text(path.display().to_string())
+    cb.set_text(format_ref(path, fmt))
         .map_err(|e| e.to_string())
 }
 
 /// What a shortcut press does end to end (overlay -> capture -> clip).
-fn run_shortcut(mode: ClipMode) {
+fn run_shortcut(mode: ClipMode, ref_fmt: RefFormat) {
     let backend = crate::capture::default_backend();
     let res = crate::capture::interactive(backend.as_ref(), std::time::Duration::ZERO);
     let Ok(Some((_t, frame))) = res else {
@@ -184,9 +234,16 @@ fn run_shortcut(mode: ClipMode) {
                 &meta,
             )
             .and_then(|p| {
-                copy_path(&p)
-                    .map(|()| p)
-                    .map_err(pixtray_capture::Error::Backend)
+                // H3+H4: CF_HDROP file *and* formatted text reference
+                // on the same clipboard (text only off Windows).
+                #[cfg(target_os = "windows")]
+                let r = crate::clipboard_files::copy_file_and_text(
+                    &[p.as_path()],
+                    &format_ref(&p, ref_fmt),
+                );
+                #[cfg(not(target_os = "windows"))]
+                let r = copy_path(&p, ref_fmt);
+                r.map(|()| p).map_err(pixtray_capture::Error::Backend)
             });
             match exported {
                 Ok(p) => crate::tray::notify("PixTray", &format!("Chemin copié : {}", p.display())),
@@ -198,7 +255,11 @@ fn run_shortcut(mode: ClipMode) {
 
 /// Register both shortcuts; on fire, the flow runs on a worker thread.
 /// The returned manager must stay alive for registrations to hold.
-pub fn register(image: &str, path: &str) -> Result<GlobalHotKeyManager, String> {
+pub fn register(
+    image: &str,
+    path: &str,
+    ref_fmt: RefFormat,
+) -> Result<GlobalHotKeyManager, String> {
     let mgr = GlobalHotKeyManager::new().map_err(|e| e.to_string())?;
     let img_key = parse(image).ok_or(format!("bad hotkey {image:?}"))?;
     let path_key = parse(path).ok_or(format!("bad hotkey {path:?}"))?;
@@ -216,7 +277,7 @@ pub fn register(image: &str, path: &str) -> Result<GlobalHotKeyManager, String> 
             } else {
                 continue;
             };
-            std::thread::spawn(move || run_shortcut(mode));
+            std::thread::spawn(move || run_shortcut(mode, ref_fmt));
         }
     });
     Ok(mgr)
@@ -225,6 +286,16 @@ pub fn register(image: &str, path: &str) -> Result<GlobalHotKeyManager, String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn agent_ref_formats() {
+        let p = std::path::Path::new("C:\\cap\\one.png");
+        assert_eq!(format_ref(p, RefFormat::Path), "C:\\cap\\one.png");
+        assert_eq!(format_ref(p, RefFormat::AtPath), "@C:\\cap\\one.png");
+        assert_eq!(format_ref(p, RefFormat::FileUri), "file:///C:/cap/one.png");
+        assert_eq!(format_ref(p, RefFormat::Markdown), "![](C:\\cap\\one.png)");
+        assert_eq!(format_ref(p, RefFormat::Wsl), "/mnt/c/cap/one.png");
+    }
 
     #[test]
     fn parses_defaults() {

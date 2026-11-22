@@ -6,6 +6,7 @@
 //! MCP helpers, and will host the tray icon and egui windows (ADR-001).
 
 pub mod capture;
+pub mod clipboard_files;
 pub mod hotkeys;
 pub mod overlay;
 pub mod tray;
@@ -64,6 +65,29 @@ pub fn run() -> Result<()> {
             }
         }
     });
+
+    // H1-H4: register the two global shortcuts with the configured
+    // agent reference format. A config change needs an app restart for
+    // the registration itself (documented; hot-reload is v1 scope).
+    #[cfg(target_os = "windows")]
+    let _hotkeys = {
+        let c = cfg.get();
+        let fmt = hotkeys::RefFormat::parse(&c.shortcuts.agent_ref);
+        match hotkeys::register(
+            &c.shortcuts.capture_copy_image,
+            &c.shortcuts.capture_copy_path,
+            fmt,
+        ) {
+            Ok(m) => {
+                tracing::info!("global hotkeys registered");
+                Some(m)
+            }
+            Err(e) => {
+                tracing::error!("hotkey registration failed: {e}");
+                None
+            }
+        }
+    };
 
     // H5: tray icon + menu on the main thread's message pump.
     #[cfg(target_os = "windows")]

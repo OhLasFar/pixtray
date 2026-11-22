@@ -51,12 +51,18 @@ enum Command {
         /// Recompress PNG via oxipng level 2.
         #[arg(long)]
         optimize: bool,
-    },
-    /// Manage multi-capture bundles.
-    Bundle {
-        /// Sub-action such as `new`, `list` or `show`.
+        /// Append to the active bundle session instead of a normal export.
         #[arg(long)]
-        action: Option<String>,
+        bundle: bool,
+    },
+    /// Manage multi-capture bundles (B2 session).
+    Bundle {
+        /// `new` starts a session, `seal` closes it, `status` shows it.
+        #[arg(long, default_value = "status")]
+        action: String,
+        /// Optional bundle name for `new`.
+        #[arg(long)]
+        name: Option<String>,
     },
     /// Watch a directory and capture the app on every rebuild.
     Watch {
@@ -98,6 +104,7 @@ fn main() -> Result<()> {
             name_pattern,
             no_metadata,
             optimize,
+            bundle,
         }) => run_capture(CaptureArgs {
             kind: &kind,
             delay_secs: delay,
@@ -108,8 +115,9 @@ fn main() -> Result<()> {
             name_pattern: name_pattern.as_deref(),
             metadata: !no_metadata,
             optimize,
+            bundle,
         }),
-        Some(Command::Bundle { .. }) => bail!("bundles not implemented yet (phase 4)"),
+        Some(Command::Bundle { action, name }) => run_bundle(&action, name.as_deref()),
         Some(Command::Watch { .. }) => bail!("watch mode not implemented yet (task M13)"),
     }
 }
@@ -117,6 +125,7 @@ fn main() -> Result<()> {
 /// `pixtray capture`: region/window go through the selection overlay
 /// (C3), display/all are scripted grabs; `--delay` is the C5 timer and
 /// the export flags implement C9.
+#[allow(clippy::struct_excessive_bools)]
 struct CaptureArgs<'a> {
     kind: &'a str,
     delay_secs: u64,
@@ -127,6 +136,7 @@ struct CaptureArgs<'a> {
     name_pattern: Option<&'a str>,
     metadata: bool,
     optimize: bool,
+    bundle: bool,
 }
 
 fn run_capture(args: CaptureArgs<'_>) -> Result<()> {
@@ -191,6 +201,10 @@ fn run_capture(args: CaptureArgs<'_>) -> Result<()> {
         optimize_png: args.optimize,
     };
 
+    if args.bundle {
+        return append_to_active_bundle(&frame, args.kind, win.as_ref(), &meta);
+    }
+
     let path = match (args.out, args.out_is_dir) {
         (Some(p), true) => pixtray_capture::export(&frame, &p, args.name_pattern, &opts, &meta)?,
         (Some(p), false) => {
@@ -232,5 +246,76 @@ fn run_capture(args: CaptureArgs<'_>) -> Result<()> {
     }
 
     println!("{}", path.display());
+    Ok(())
+}
+
+/// `pixtray capture --bundle`: append the frame to the active bundle
+/// session (B2); errors when no session is running.
+fn append_to_active_bundle(
+    frame: &pixtray_capture::Frame,
+    kind: &str,
+    win: Option<&pixtray_capture::WindowInfo>,
+    meta: &pixtray_capture::ExportMeta,
+) -> Result<()> {
+    let root = pixtray_store::default_root()?;
+    let dir = pixtray_bundle::active(&root)
+        .context("no active bundle session: run `pixtray bundle --action new` first")?;
+    let mut bundle = pixtray_bundle::Bundle::open(&dir).map_err(anyhow::Error::msg)?;
+    let png = pixtray_capture::frame_to_png(frame)?;
+    bundle
+        .add_item(
+            &png,
+            pixtray_bundle::Item {
+                kind: kind.to_string(),
+                w: frame.w,
+                h: frame.h,
+                scale: frame.scale,
+                window_title: win.map(|w| w.title.clone()),
+                window_process: win.map(|w| w.process.clone()),
+                captured_ms: meta.created_ms,
+                ..Default::default()
+            },
+        )
+        .map_err(anyhow::Error::msg)?;
+    let n = bundle.manifest().items.len();
+    println!("{} ({} items)", dir.display(), n);
+    Ok(())
+}
+
+/// `pixtray bundle --action new|seal|status` (B2 session lifecycle).
+fn run_bundle(action: &str, name: Option<&str>) -> Result<()> {
+    let root = pixtray_store::default_root()?;
+    match action {
+        "new" => {
+            if let Some(d) = pixtray_bundle::active(&root) {
+                bail!("a bundle session is already active: {}", d.display());
+            }
+            let id = pixtray_store::Store::new_id();
+            let b = pixtray_bundle::Bundle::create(&root, &id, name).map_err(anyhow::Error::msg)?;
+            pixtray_bundle::set_active(&root, Some(b.dir())).map_err(anyhow::Error::msg)?;
+            println!("{}", b.dir().display());
+        }
+        "seal" => {
+            let dir = pixtray_bundle::active(&root).context("no active bundle session")?;
+            let mut b = pixtray_bundle::Bundle::open(&dir).map_err(anyhow::Error::msg)?;
+            b.seal().map_err(anyhow::Error::msg)?;
+            pixtray_bundle::set_active(&root, None).map_err(anyhow::Error::msg)?;
+            // Best-effort catalog row (F5).
+            if let Ok(store) = pixtray_store::Store::open(&root) {
+                let _ = store.insert_bundle(
+                    b.manifest().name.as_deref(),
+                    &dir,
+                    serde_json::to_value(b.manifest()).ok().as_ref(),
+                    true,
+                );
+            }
+            println!("{}", dir.display());
+        }
+        "status" => match pixtray_bundle::active(&root) {
+            Some(d) => println!("active: {}", d.display()),
+            None => println!("no active bundle session"),
+        },
+        other => bail!("unknown bundle action {other:?}: new|seal|status"),
+    }
     Ok(())
 }
