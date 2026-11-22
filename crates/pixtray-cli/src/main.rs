@@ -56,7 +56,10 @@ fn main() -> Result<()> {
     match cli.command {
         // No arguments: launch the tray app (single instance, task F2).
         None => pixtray_app::run().context("app failed"),
-        Some(Command::Mcp) => bail!("mcp helper not implemented yet (task M1)"),
+        Some(Command::Mcp) => match pixtray_mcp::run_stdio_helper() {
+            Ok(code) => std::process::exit(code),
+            Err(e) => Err(e).context("mcp helper failed"),
+        },
         Some(Command::Capture { .. }) => bail!("capture not implemented yet (phase 1)"),
         Some(Command::Bundle { .. }) => bail!("bundles not implemented yet (phase 4)"),
         Some(Command::Watch { .. }) => bail!("watch mode not implemented yet (task M13)"),

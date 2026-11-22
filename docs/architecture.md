@@ -1,0 +1,139 @@
+# PixTray process architecture
+
+Status: implemented for F2 (prototype ping). Security hardening lands in F4.
+
+## Processes
+
+```text
++------------------------+        local IPC         +------------------------+
+| MCP client (agent)     |   \\.\pipe\pixtray-<u>   | pixtray.exe (no args)  |
+|  launches:             | -----------------------> |  tray app              |
+|  pixtray mcp (stdio)   |  length-prefixed JSON    |  owns state, settings, |
+|  thin helper, no logic |                          |  permissions, capture  |
++------------------------+                          |  serialization, UI     |
+                                                     +------------------------+
+                                                               ^
+        +------------------------+                             |
+        | pixtray capture/bundle | ----- same IPC --------------
+        | scriptable CLI path    |
+        +------------------------+
+```
+
+- `pixtray.exe` without arguments is the tray application. It binds the IPC
+  endpoint and keeps it for its whole lifetime. `FILE_FLAG_FIRST_PIPE_INSTANCE`
+  (via `interprocess`) makes the bind fail when an instance already runs, which
+  is the single-instance guard.
+- `pixtray mcp` is a thin stdio helper launched by the MCP client. It connects
+  to the app, handshakes, then relays MCP traffic (rmcp loop lands in M1).
+  stdout is reserved for the MCP protocol; diagnostics go to stderr.
+- `pixtray capture ...`, `pixtray bundle ...`, `pixtray watch` stay scriptable
+  CLI paths; they talk to the app over the same IPC when they need live state.
+
+The app, not the helper, owns policy: allowlists, the MCP on/off flag,
+capture serialization across concurrent helpers, and (later) the visible
+capture indicator. Helpers never decide anything alone.
+
+## IPC protocol (v1)
+
+Transport: `interprocess` local sockets. On Windows the endpoint is
+`\\.\pipe\pixtray-<username>` today; F4 moves to `\\.\pipe\pixtray-<SID>` with
+a user-only DACL plus peer PID/executable audit. On Unix it is a socket under
+`$XDG_RUNTIME_DIR` with mode 0600 (F4).
+
+Framing: 4-byte little-endian length prefix + JSON payload, capped at 8 MiB.
+Bulk image data travels as file paths, never inline.
+
+Envelope:
+
+```jsonc
+// request
+{ "v": 1, "id": 7, "method": "ping", "params": {} }
+// success
+{ "id": 7, "result": "pong" }
+// failure
+{ "id": 7, "error": { "code": "UNKNOWN_METHOD", "message": "..." } }
+```
+
+A `v` different from 1 yields a `VERSION_MISMATCH` error before dispatch,
+so old helpers and new apps fail loudly instead of drifting.
+
+## Sequence diagrams
+
+### 1. `pixtray mcp`, app already running
+
+```mermaid
+sequenceDiagram
+    participant C as MCP client
+    participant H as pixtray mcp (helper)
+    participant A as pixtray app
+    C->>H: spawn (stdio)
+    H->>A: IPC connect
+    H->>A: ping
+    A-->>H: pong
+    H->>A: mcp.status
+    A-->>H: { enabled: bool }
+    alt enabled
+        H-->>C: MCP stdio session (rmcp, M1)
+    else disabled (default)
+        H-->>C: stderr MCP_DISABLED + exit 3
+    end
+```
+
+### 2. `pixtray mcp`, app absent (auto-start, <= 8 s)
+
+```mermaid
+sequenceDiagram
+    participant C as MCP client
+    participant H as pixtray mcp (helper)
+    participant A as pixtray app
+    C->>H: spawn (stdio)
+    H->>A: IPC connect (fails: endpoint absent)
+    H->>A: CreateProcessW pixtray.exe
+    Note right of H: bInheritHandles=FALSE,<br/>DETACHED_PROCESS: the app<br/>cannot hold the client's<br/>stdio pipe open
+    loop every 200 ms, up to 8 s
+        H->>A: IPC connect retry
+    end
+    A-->>H: connected
+    H->>A: ping -> pong, then mcp.status
+    opt 8 s elapsed without answer
+        H-->>C: clean timeout error, exit 1
+    end
+```
+
+### 3. Concurrent helpers
+
+```mermaid
+sequenceDiagram
+    participant H1 as helper A
+    participant H2 as helper B
+    participant A as pixtray app
+    par
+        H1->>A: request (own connection, own thread)
+    and
+        H2->>A: request (own connection, own thread)
+    end
+    Note over A: each connection is served on its own<br/>thread; capture methods are serialized<br/>inside the app (C1+)
+    A-->>H1: response
+    A-->>H2: response
+```
+
+### 4. App dies during a call
+
+```mermaid
+sequenceDiagram
+    participant H as pixtray mcp (helper)
+    participant A as pixtray app
+    H->>A: request
+    A--xH: process killed (pipe EOF/error)
+    H-->>H: recv_response -> UnexpectedEof
+    H-->>H: clean error to stderr, non-zero exit
+    Note over H: next launch auto-starts a fresh app (flow 2)
+```
+
+## F4 hardening backlog (not in F2)
+
+- Endpoint `pixtray-<SID>` with a DACL restricted to the current user SID.
+- `GetNamedPipeClientProcessId` + executable path resolution for the audit log.
+- Unix: `SO_PEERCRED` on `$XDG_RUNTIME_DIR/pixtray.sock` mode 0600.
+- Squatted-pipe protection beyond first-instance creation, streaming replies
+  for progress, malformed-frame fuzzing.

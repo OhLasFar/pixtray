@@ -12,6 +12,7 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+interprocess = "2"
 pixtray-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -1,40 +1,27 @@
 //! Local IPC between the tray app, the `pixtray` CLI and the MCP helper.
 //!
-//! Windows: `\\.\pipe\pixtray-<SID>` restricted to the current user.
-//! Unix: `$XDG_RUNTIME_DIR/pixtray.sock` mode 0600. Task F4 implements the
-//! transport; only the versioned message envelope lives here for now.
+//! Windows: `\\.\pipe\pixtray-<name>` restricted to the current user.
+//! Unix: a socket in the runtime directory. The transport is `interprocess`
+//! local sockets so this crate stays free of `unsafe`.
+//!
+//! F2 ships the versioned envelope plus length-prefixed JSON framing and a
+//! working `ping`. F4 upgrades the endpoint to `pixtray-<SID>` with a DACL
+//! limited to the user's SID, reads the peer PID for the audit log, and adds
+//! streaming for long-running operations.
 
-/// Wire protocol version, sent as `v` in every message and checked during
-/// the handshake. Bump on any breaking change (task F4).
-pub const PROTOCOL_VERSION: u16 = 1;
+mod error;
+mod proto;
+mod transport;
 
-/// Request envelope: `{v, id, method, params}`.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct Request {
-    /// Protocol version, always [`PROTOCOL_VERSION`] when writing.
-    pub v: u16,
-    /// Correlates a [`Response`] to this request.
-    pub id: u64,
-    /// Method name, e.g. `ping` or `capture`.
-    pub method: String,
-    /// Method parameters.
-    pub params: serde_json::Value,
-}
+pub use error::Error;
+pub use proto::{PROTOCOL_VERSION, Request, Response, RpcError};
+pub use transport::{
+    Listener, accept_loop, call, connect, endpoint_name, handle_connection, recv_response,
+    send_request,
+};
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// One IPC connection (client or accepted server side).
+pub type Connection = interprocess::local_socket::Stream;
 
-    #[test]
-    fn request_roundtrips_through_json() {
-        let req = Request {
-            v: PROTOCOL_VERSION,
-            id: 7,
-            method: "ping".to_string(),
-            params: serde_json::json!({}),
-        };
-        let json = serde_json::to_string(&req).expect("serialization is infallible");
-        let back: Request = serde_json::from_str(&json).expect("valid request json");
-        assert_eq!(back, req);
-    }
-}
+/// Result alias for IPC operations.
+pub type Result<T> = std::result::Result<T, Error>;

@@ -30,7 +30,9 @@ pixtray-security = { path = "crates/pixtray-security" }
 pixtray-app = { path = "crates/pixtray-app" }
 
 [workspace.lints.rust]
-unsafe_code = "forbid"
+# deny, not forbid: OS-interop islands (CreateProcessW, pipe DACLs) may opt in
+# with a scoped #[allow(unsafe_code)] plus a SAFETY justification.
+unsafe_code = "deny"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
