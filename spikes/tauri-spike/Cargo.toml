@@ -1,0 +1,15 @@
+[package]
+name = "tauri-spike"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+overlay-common = { path = "../overlay-common" }
+tauri = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

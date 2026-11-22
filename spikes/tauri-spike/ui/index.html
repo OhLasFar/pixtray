@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>PixTray spike - Tauri</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; display: flex; height: 100vh; background: #1b1b1f; color: #eee; }
+  nav { width: 180px; background: #141418; padding: 16px 0; }
+  nav div { padding: 10px 20px; cursor: pointer; }
+  nav div.active, nav div:hover { background: #26262e; }
+  main { flex: 1; padding: 24px; }
+  label { display: block; margin: 12px 0; }
+  button { background: #0078d7; color: #fff; border: 0; padding: 8px 16px; border-radius: 4px; cursor: pointer; margin-right: 8px; }
+  #fpsOut { margin-top: 16px; font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<nav>
+  <div>Capture</div><div>Annoter</div><div>Raccourcis</div>
+  <div class="active">MCP</div><div>Sécurité</div>
+</nav>
+<main>
+  <h1>MCP</h1>
+  <label><input type="checkbox"> Activer le serveur MCP (OFF par défaut)</label>
+  <label><input type="checkbox"> HTTP local 127.0.0.1 (OFF par défaut)</label>
+  <label>Rétention (jours) <input type="range" min="1" max="365" value="30"></label>
+  <button id="overlay">Simuler la capture de région</button>
+  <button id="fps">Sonde FPS (3 s, rAF)</button>
+  <div id="fpsOut"></div>
+</main>
+<script>
+const invoke = window.__TAURI__.core.invoke;
+// Auto-run the FPS probe shortly after load so the bench can read TAURI_FPS.
+window.addEventListener('load', () => {
+  setTimeout(() => document.getElementById('fps').click(), 800);
+});
+document.getElementById('overlay').addEventListener('click', () => invoke('spawn_overlay'));
+document.getElementById('fps').addEventListener('click', () => {
+  let frames = 0;
+  const t0 = performance.now();
+  const tick = () => {
+    frames++;
+    const elapsed = performance.now() - t0;
+    if (elapsed < 3000) {
+      requestAnimationFrame(tick);
+    } else {
+      const fps = frames / (elapsed / 1000);
+      document.getElementById('fpsOut').textContent = 'FPS mesuré : ' + fps.toFixed(0);
+      invoke('report_fps', { fps });
+    }
+  };
+  requestAnimationFrame(tick);
+});
+</script>
+</body>
+</html>

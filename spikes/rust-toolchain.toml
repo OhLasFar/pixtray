@@ -1,0 +1,5 @@
+# The spike uses the latest stable toolchain: egui/eframe 0.37 require
+# rustc >= 1.95 while the main workspace pins 1.93.1 (see ADR-001).
+[toolchain]
+channel = "1.100.0"
+profile = "minimal"

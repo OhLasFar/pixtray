@@ -1,0 +1,13 @@
+# Throwaway GUI spike workspace (task F3). Not part of the main workspace;
+# nothing here ships. See spikes/README.md for results and methodology.
+[workspace]
+resolver = "3"
+members = ["overlay-common", "native-spike", "tauri-spike"]
+
+[workspace.package]
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[profile.release]
+debug = false
+lto = "thin"
