@@ -1,0 +1,62 @@
+name: Release
+
+# Pushing a tag `v*` builds the Windows release on GitHub (not on the
+# developer's laptop) and publishes it. Tags with a `-` (v0.1.0-beta.1)
+# are published as pre-releases.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  windows:
+    name: build + publish (windows x64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version matches the tag
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}".TrimStart("v")
+          $ver = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          if ($tag -ne $ver) { throw "tag v$tag does not match Cargo.toml version $ver" }
+
+      - name: Test
+        run: cargo test --workspace --release
+
+      - name: Build
+        run: cargo build --release -p pixtray-cli --locked
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $name = "pixtray-${{ github.ref_name }}-windows-x64"
+          New-Item -ItemType Directory -Force -Path "dist/$name" | Out-Null
+          Copy-Item target/release/pixtray.exe "dist/$name/"
+          Copy-Item LICENSE, README.md, SECURITY.md "dist/$name/"
+          Copy-Item "docs/release-notes/${{ github.ref_name }}.md" "dist/$name/NOTES.md"
+          Compress-Archive -Path "dist/$name/*" -DestinationPath "dist/$name.zip"
+          Copy-Item target/release/pixtray.exe "dist/pixtray.exe"
+          Push-Location dist
+          Get-FileHash "$name.zip", "pixtray.exe" -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
+            Set-Content SHA256SUMS.txt -Encoding ascii
+          Pop-Location
+
+      - name: Publish
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $a = @($tag, "dist/pixtray-$tag-windows-x64.zip", "dist/pixtray.exe", "dist/SHA256SUMS.txt",
+                 "--title", "PixTray $tag", "--notes-file", "docs/release-notes/$tag.md")
+          if ($tag.Contains("-")) { $a += "--prerelease" }
+          gh release create @a
