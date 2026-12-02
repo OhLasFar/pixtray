@@ -1,16 +1,18 @@
 //! Tray icon, menu and Windows notifications (H5).
 //!
-//! The app lives in the notification area: capture entries, bundle
-//! session, history, settings, MCP status, quit. The icon gains a red
-//! badge while a capture runs (agent or user). Balloon tips notify of
-//! saved captures; clicking one opens the file (full multi-action
-//! `WinRT` toasts need an `AUMID`/`COM` registration and land in v1).
+//! The app lives in the notification area. Left click opens the
+//! `PixTray` window on the capture gallery (U2); right click shows the
+//! menu: capture entries, bundle session, profile, gallery, settings,
+//! MCP status, quit. The icon gains a red badge only while a capture
+//! runs (agent or user). Capture toasts open the gallery on that capture
+//! when clicked.
 
 #![cfg(target_os = "windows")]
 #![allow(unsafe_code)]
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use pixtray_core::Error;
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
@@ -21,6 +23,7 @@ mod ids {
     pub const CAPTURE_WINDOW: &str = "capture.window";
     pub const CAPTURE_DISPLAY: &str = "capture.display";
     pub const BUNDLE: &str = "bundle.start";
+    pub const PROFILE_AUTO: &str = "profile.auto";
     pub const PROFILE_AMIS: &str = "profile.amis";
     pub const PROFILE_AGENT: &str = "profile.agent";
     pub const PROFILE_ANNOTER: &str = "profile.annoter";
@@ -32,7 +35,23 @@ mod ids {
     pub const QUIT: &str = "quit";
 }
 
-/// 32x32 RGBA icon: camera-lens glyph, `badge` adds a red dot
+/// Tray-started captures still running (they own the red badge too).
+static USER_BUSY: AtomicUsize = AtomicUsize::new(0);
+
+const PROFILES: [(crate::hotkeys::Profile, &str); 4] = [
+    (
+        crate::hotkeys::Profile::Auto,
+        "Auto (selon l'app d'où tu viens)",
+    ),
+    (crate::hotkeys::Profile::Amis, "Amis (image)"),
+    (
+        crate::hotkeys::Profile::Agent,
+        "Agent (fichier + référence)",
+    ),
+    (crate::hotkeys::Profile::Annoter, "Annoter"),
+];
+
+/// 32x32 RGBA icon: pink camera-lens glyph (docs/UI.md accent), `badge` adds a red dot
 /// (recording/agent capture in progress, S4 indicator).
 #[allow(
     clippy::cast_possible_truncation,
@@ -56,7 +75,7 @@ fn make_icon(badge: bool) -> Icon {
                 && !(x < 8 && y > 19)
                 && !(x > 23 && y > 19);
             if in_body {
-                put(&mut rgba, x, y, [30, 130, 220, 255]);
+                put(&mut rgba, x, y, [255, 45, 149, 255]);
             }
             // Lens ring.
             let (dx, dy) = (x as i32 - 16, y as i32 - 16);
@@ -80,6 +99,8 @@ pub struct TrayCtx {
     pub initial_profile: String,
     /// Data root for "history" and "settings" actions.
     pub data_root: PathBuf,
+    /// Auto profile: executables that want a file reference.
+    pub agent_apps: Vec<String>,
 }
 
 /// State shared with menu dispatch: the dynamic icon + busy flag.
@@ -89,8 +110,11 @@ pub struct Tray {
     mcp_toggle: MenuItem,
     shown_busy: Mutex<bool>,
     bundle_item: MenuItem,
-    profile_items: [MenuItem; 3],
+    profile_items: [MenuItem; 4],
     profile: Mutex<crate::hotkeys::Profile>,
+    /// Executable of the last real app window in front (Auto profile).
+    last_app: Mutex<Option<String>>,
+    agent_apps: Vec<String>,
     busy: Mutex<bool>,
     idle_icon: Icon,
     busy_icon: Icon,
@@ -105,16 +129,13 @@ impl Tray {
         let display = MenuItem::with_id(ids::CAPTURE_DISPLAY, "Capturer l'écran", true, None);
         let bundle = MenuItem::with_id(ids::BUNDLE, "Démarrer une session bundle", true, None);
         let profile_menu = Submenu::new("Profil", true);
-        let p_amis = MenuItem::with_id(ids::PROFILE_AMIS, "Amis (image)", true, None);
-        let p_agent = MenuItem::with_id(
-            ids::PROFILE_AGENT,
-            "Agent (fichier + référence)",
-            true,
-            None,
-        );
-        let p_annoter = MenuItem::with_id(ids::PROFILE_ANNOTER, "Annoter", true, None);
-        let _ = profile_menu.append_items(&[&p_amis, &p_agent, &p_annoter]);
-        let history = MenuItem::with_id(ids::HISTORY, "Historique", true, None);
+        let item = |i: usize, id: &str| MenuItem::with_id(id, PROFILES[i].1, true, None);
+        let p_auto = item(0, ids::PROFILE_AUTO);
+        let p_amis = item(1, ids::PROFILE_AMIS);
+        let p_agent = item(2, ids::PROFILE_AGENT);
+        let p_annoter = item(3, ids::PROFILE_ANNOTER);
+        let _ = profile_menu.append_items(&[&p_auto, &p_amis, &p_agent, &p_annoter]);
+        let history = MenuItem::with_id(ids::HISTORY, "Mes captures", true, None);
         let settings = MenuItem::with_id(ids::SETTINGS, "Settings", true, None);
         let connect = MenuItem::with_id(ids::CONNECT, "Connecter un agent…", true, None);
         let mcp = MenuItem::with_id(ids::MCP_STATUS, mcp_label(ctx.mcp_enabled, 0), false, None);
@@ -146,7 +167,8 @@ impl Tray {
         let busy_icon = make_icon(true);
         let icon = TrayIconBuilder::new()
             .with_menu(Box::new(menu))
-            .with_tooltip("PixTray")
+            .with_menu_on_left_click(false)
+            .with_tooltip("PixTray : clic = mes captures, clic droit = menu")
             .with_icon(idle_icon.clone())
             .build()
             .map_err(|e| Error::Config(format!("tray icon: {e}")))?;
@@ -157,8 +179,10 @@ impl Tray {
             mcp_toggle,
             shown_busy: Mutex::new(false),
             bundle_item: bundle,
-            profile_items: [p_amis, p_agent, p_annoter],
+            profile_items: [p_auto, p_amis, p_agent, p_annoter],
             profile: Mutex::new(crate::hotkeys::Profile::parse(&ctx.initial_profile)),
+            last_app: Mutex::new(None),
+            agent_apps: ctx.agent_apps.clone(),
             busy: Mutex::new(false),
             idle_icon,
             busy_icon,
@@ -192,21 +216,20 @@ impl Tray {
                 ids::CAPTURE_WINDOW => self.spawn_capture("window"),
                 ids::CAPTURE_DISPLAY => self.spawn_capture("display"),
                 ids::BUNDLE => Self::toggle_bundle(),
-                ids::PROFILE_AMIS | ids::PROFILE_AGENT | ids::PROFILE_ANNOTER => {
+                ids::PROFILE_AUTO
+                | ids::PROFILE_AMIS
+                | ids::PROFILE_AGENT
+                | ids::PROFILE_ANNOTER => {
                     self.set_profile(match ev.id().0.as_str() {
+                        ids::PROFILE_AUTO => crate::hotkeys::Profile::Auto,
                         ids::PROFILE_AGENT => crate::hotkeys::Profile::Agent,
                         ids::PROFILE_ANNOTER => crate::hotkeys::Profile::Annoter,
                         _ => crate::hotkeys::Profile::Amis,
                     });
                 }
-                ids::HISTORY => {
-                    let dir = pixtray_store::default_root().map(|r| r.join("captures"));
-                    if let Ok(d) = dir {
-                        let _ = std::process::Command::new("explorer").arg(&d).spawn();
-                    }
-                }
-                ids::SETTINGS => open_settings(None),
-                ids::CONNECT => open_settings(Some("agents")),
+                ids::HISTORY => open_ui("captures", None),
+                ids::SETTINGS => open_ui("general", None),
+                ids::CONNECT => open_ui("agents", None),
                 ids::MCP_TOGGLE => Self::toggle_agents(),
                 ids::QUIT => *quit_flag = true,
                 _ => {}
@@ -217,29 +240,44 @@ impl Tray {
         self.refresh_profile_labels();
         self.refresh_agents();
 
-        // Drain icon events (click/enter/move); unused for MVP beyond
-        // keeping the channel empty.
-        while TrayIconEvent::receiver().try_recv().is_ok() {}
+        // Left click (released) opens the gallery; the menu is on the
+        // right button only.
+        while let Ok(ev) = TrayIconEvent::receiver().try_recv() {
+            if let TrayIconEvent::Click {
+                button: tray_icon::MouseButton::Left,
+                button_state: tray_icon::MouseButtonState::Up,
+                ..
+            } = ev
+            {
+                open_ui("captures", None);
+            }
+        }
+
+        // Auto profile: remember the last real app in front (the taskbar
+        // takes the foreground while the menu is open).
+        if let Some((_, exe)) = crate::win_focus::user_app() {
+            *self
+                .last_app
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(exe);
+        }
     }
 
     /// Switch the active post-capture profile (H2).
     fn set_profile(&self, p: crate::hotkeys::Profile) {
-        *self.profile.lock().expect("profile lock") = p;
+        *self
+            .profile
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = p;
         notify("PixTray", &format!("Profil actif : {}", p.name()));
     }
 
     fn refresh_profile_labels(&self) {
-        let active = *self.profile.lock().expect("profile lock");
-        for (item, p) in self.profile_items.iter().zip([
-            crate::hotkeys::Profile::Amis,
-            crate::hotkeys::Profile::Agent,
-            crate::hotkeys::Profile::Annoter,
-        ]) {
-            let base = match p {
-                crate::hotkeys::Profile::Amis => "Amis (image)",
-                crate::hotkeys::Profile::Agent => "Agent (fichier + référence)",
-                crate::hotkeys::Profile::Annoter => "Annoter",
-            };
+        let active = *self
+            .profile
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for (item, (p, base)) in self.profile_items.iter().zip(PROFILES) {
             item.set_text(if p == active {
                 format!("● {base}")
             } else {
@@ -290,33 +328,47 @@ impl Tray {
     }
 
     fn spawn_capture(&self, kind: &'static str) {
-        self.set_busy(true);
+        USER_BUSY.fetch_add(1, Ordering::SeqCst);
         let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("pixtray"));
         // Route into the active bundle session when one is running.
         let bundle = pixtray_bundle::active(&Self::root()).is_some();
-        let profile = self.profile.lock().expect("profile lock").name();
+        let came_from = self
+            .last_app
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let profile = self
+            .profile
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .resolve(came_from.as_deref(), &self.agent_apps);
         // Reuse the CLI path: it does delay/overlay/capture/store/PNG.
         std::thread::spawn(move || {
-            let mut args = vec!["capture", "--kind", kind, "--profile", profile];
+            let mut args = vec!["capture", "--kind", kind, "--profile", profile.name()];
             if bundle {
                 args.push("--bundle");
             }
-            let out = std::process::Command::new(exe).args(&args).output();
+            let out = std::process::Command::new(exe)
+                .args(&args)
+                .env("PIXTRAY_NO_TOAST", "1")
+                .output();
+            USER_BUSY.fetch_sub(1, Ordering::SeqCst);
             match out {
                 Ok(o) if o.status.success() => {
-                    let path = String::from_utf8_lossy(&o.stdout).trim().to_string();
-                    notify("PixTray", &format!("Capture : {path}"));
+                    let path = PathBuf::from(String::from_utf8_lossy(&o.stdout).trim());
+                    let what = match profile {
+                        crate::hotkeys::Profile::Agent => "Référence copiée",
+                        crate::hotkeys::Profile::Annoter => "Capture ouverte dans l'éditeur",
+                        _ => "Image copiée",
+                    };
+                    notify_capture(&format!("{what} (profil {})", profile.name()), Some(&path));
                 }
-                Ok(o) => notify(
-                    "PixTray",
-                    &format!(
-                        "Capture échouée : {}",
-                        String::from_utf8_lossy(&o.stderr)
-                            .lines()
-                            .next()
-                            .unwrap_or("erreur")
-                    ),
-                ),
+                Ok(o) => {
+                    let err = String::from_utf8_lossy(&o.stderr);
+                    if let Some(line) = err.lines().find(|l| !l.trim().is_empty()) {
+                        notify("PixTray", &format!("Capture : {line}"));
+                    }
+                }
                 Err(e) => notify("PixTray", &format!("Capture : {e}")),
             }
         });
@@ -364,7 +416,8 @@ impl Tray {
         self.mcp_toggle.set_text(toggle_label(enabled));
         let last = crate::agent::LAST_AGENT_CAPTURE.load(std::sync::atomic::Ordering::SeqCst);
         let busy = pixtray_store::Store::now_ms() - last < 1500
-            || crate::agent::AGENT_BUSY.load(std::sync::atomic::Ordering::SeqCst) > 0;
+            || crate::agent::AGENT_BUSY.load(Ordering::SeqCst) > 0
+            || USER_BUSY.load(Ordering::SeqCst) > 0;
         let mut shown = self
             .shown_busy
             .lock()
@@ -376,16 +429,36 @@ impl Tray {
     }
 }
 
-/// U1: the Settings window runs in its own process.
-fn open_settings(tab: Option<&str>) {
+/// U1/U2: the `PixTray` window (gallery + settings) runs in its own
+/// process; a second launch only brings the open one to `page`.
+pub fn open_ui(page: &str, select: Option<&Path>) {
     let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("pixtray"));
     let mut cmd = std::process::Command::new(exe);
-    cmd.arg("settings");
-    if let Some(t) = tab {
-        cmd.args(["--tab", t]);
+    cmd.args(["ui", "--page", page]);
+    if let Some(p) = select {
+        cmd.arg("--select").arg(p);
     }
     if let Err(e) = cmd.spawn() {
-        notify("PixTray", &format!("Settings : {e}"));
+        notify("PixTray", &format!("Fenêtre PixTray : {e}"));
+    }
+}
+
+/// Toast for a finished capture; clicking it opens the gallery on it.
+pub fn notify_capture(text: &str, path: Option<&Path>) {
+    let target = path.map(Path::to_path_buf);
+    let res = tauri_winrt_notification::Toast::new("PixTray")
+        .title("PixTray")
+        .text1(text)
+        .text2("Clique pour la retrouver dans tes captures")
+        .on_activated(move |_| {
+            open_ui("captures", target.as_deref());
+            Ok(())
+        })
+        .show();
+    if let Err(e) = res {
+        tracing::warn!(%text, "toast failed ({e}); logged instead");
+    } else {
+        tracing::info!(%text, "capture notification");
     }
 }
 

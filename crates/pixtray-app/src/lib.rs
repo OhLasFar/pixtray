@@ -10,10 +10,12 @@ pub mod capture;
 pub mod clipboard_files;
 pub mod connect;
 pub mod editor;
+pub mod gallery;
 pub mod hotkeys;
 pub mod overlay;
 pub mod settings;
 pub mod tray;
+pub mod webui;
 #[cfg(target_os = "windows")]
 pub mod win_focus;
 #[cfg(target_os = "windows")]
@@ -125,6 +127,7 @@ fn run_tray(cfg: &pixtray_core::ConfigHandle) -> Result<()> {
         mcp_enabled: bool,
         profile: String,
         data_root: std::path::PathBuf,
+        agent_apps: Vec<String>,
     }
 
     impl ApplicationHandler for Pump {
@@ -134,6 +137,7 @@ fn run_tray(cfg: &pixtray_core::ConfigHandle) -> Result<()> {
                     mcp_enabled: self.mcp_enabled,
                     initial_profile: self.profile.clone(),
                     data_root: self.data_root.clone(),
+                    agent_apps: self.agent_apps.clone(),
                 };
                 match tray::Tray::new(&ctx) {
                     Ok(t) => self.tray = Some(t),
@@ -171,6 +175,7 @@ fn run_tray(cfg: &pixtray_core::ConfigHandle) -> Result<()> {
         mcp_enabled: cfg.get().mcp.enabled,
         profile: cfg.get().profile.default.clone(),
         data_root: pixtray_store::default_root().unwrap_or_default(),
+        agent_apps: cfg.get().profile.auto_agent_apps.clone(),
     };
     el.run_app(&mut pump)
         .map_err(|e| Error::Config(format!("event loop: {e}")))?;

@@ -667,6 +667,25 @@ mod imp {
                 self.zoom * 100.0,
                 self.style.width,
             );
+            // Image-pixel coordinates (same space as the MCP
+            // `annotate_capture` tool): where the pointer is, and the box
+            // being drawn.
+            let cur = self.to_img(self.cursor);
+            if (0.0..=self.src.w as f32).contains(&cur.x)
+                && (0.0..=self.src.h as f32).contains(&cur.y)
+            {
+                let mut at = format!("x {:.0}, y {:.0}", cur.x, cur.y);
+                if let Some(Drag::Draw { start, .. }) = &self.drag {
+                    at = format!(
+                        "de {:.0},{:.0} · {:.0}×{:.0}",
+                        start.x.min(cur.x),
+                        start.y.min(cur.y),
+                        (cur.x - start.x).abs(),
+                        (cur.y - start.y).abs()
+                    );
+                }
+                msg = format!("{at} · {msg}");
+            }
             if self.text.is_some() {
                 msg.push_str(" · saisie : Entrée = nouvelle ligne, Échap / clic = valider");
             } else if !self.hover_hint.is_empty() {
@@ -1133,6 +1152,9 @@ mod imp {
                 }
             } else if !self.hover_hint.is_empty() {
                 self.hover_hint.clear();
+                self.request_redraw();
+            } else if self.drag.is_none() {
+                // Live x, y readout in the status bar.
                 self.request_redraw();
             }
             match &mut self.drag {

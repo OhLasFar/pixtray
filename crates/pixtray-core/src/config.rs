@@ -289,9 +289,40 @@ pub struct ShortcutsConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ProfileConfig {
-    /// Active profile name: `amis`, `agent` or `annoter`.
+    /// Active profile name: `auto`, `amis`, `agent` or `annoter`.
     pub default: String,
+    /// `auto` picks `agent` when the app you came from is one of these
+    /// executables (terminals, IDEs, agent apps), `amis` otherwise.
+    /// Matched case-insensitively on the file name.
+    pub auto_agent_apps: Vec<String>,
 }
+
+/// Terminals, editors and agent apps that want a file reference.
+pub const DEFAULT_AGENT_APPS: &[&str] = &[
+    "WindowsTerminal.exe",
+    "wt.exe",
+    "cmd.exe",
+    "powershell.exe",
+    "pwsh.exe",
+    "conhost.exe",
+    "alacritty.exe",
+    "wezterm-gui.exe",
+    "mintty.exe",
+    "Code.exe",
+    "Code - Insiders.exe",
+    "Cursor.exe",
+    "Windsurf.exe",
+    "Antigravity.exe",
+    "Kiro.exe",
+    "Zed.exe",
+    "devenv.exe",
+    "idea64.exe",
+    "pycharm64.exe",
+    "rider64.exe",
+    "webstorm64.exe",
+    "claude.exe",
+    "Codex.exe",
+];
 
 /// Uploads of any kind. There is no telemetry pipeline; this gates any
 /// future user-initiated upload feature and stays off by default.
@@ -333,7 +364,11 @@ impl Default for LoggingConfig {
 impl Default for ProfileConfig {
     fn default() -> Self {
         Self {
-            default: "amis".to_string(),
+            default: "auto".to_string(),
+            auto_agent_apps: DEFAULT_AGENT_APPS
+                .iter()
+                .map(|s| (*s).to_string())
+                .collect(),
         }
     }
 }

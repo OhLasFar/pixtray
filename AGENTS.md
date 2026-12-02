@@ -62,8 +62,11 @@ Skills Asana à lire par tout agent (Devin, Claude Code, Cursor, Grok) :
 
 - Stack : `rmcp` (SDK MCP), `xcap` + `windows-capture` (WGC), `tiny-skia`,
   `global-hotkey`, `arboard`, `gif`, Media Foundation (vidéo), OCR Windows,
-  `rusqlite` bundled + FTS5. GUI : **egui/eframe 0.35** pour Settings (ADR-001, 0.35 = dernière compatible
-  rustc 1.93) ; overlay et éditeur en winit + tiny-skia (+ softbuffer).
+  `rusqlite` bundled + FTS5. GUI : fenêtre PixTray (galerie + réglages)
+  en **WebView2** (`pixtray ui`, `web/app.html`, style ZoneLock en rose
+  électrique, `docs/UI.md`, amendement ADR-001) ; egui/eframe 0.35 en
+  repli sans WebView2 ; overlay et éditeur en winit + tiny-skia
+  (+ softbuffer).
 - Pas de gifski dans le binaire (AGPL), pas de ffmpeg embarqué.
 - **MCP désactivé par défaut.** Stdio + HTTP local optionnel 127.0.0.1
   avec token. Le MCP voit l'écran, met au premier plan, **ne clique
@@ -90,6 +93,10 @@ Skills Asana à lire par tout agent (Devin, Claude Code, Cursor, Grok) :
 - Commits au nom de LasFar (`104170187+OhLasFar@users.noreply.github.com`).
 - MCP : `pixtray mcp` (rmcp 3.11), outils dans `pixtray-mcp/src/tools.rs`,
   exécution + politique dans `pixtray-app/src/agent.rs`.
+- U2 (PR suivante) : clic gauche tray = galerie « Mes captures »
+  (miniatures, sélection multiple, dossiers, renommer, bundle), profil
+  Auto (app d'où l'on vient), toasts cliquables, coordonnées x,y dans
+  l'éditeur, outil MCP `annotate_capture` (14 outils).
 - Restant MVP : E3 (nom, marques, domaines : décision LasFar), validation
   manuelle (stylet, clients réels, DPI, pare-feu), puis v1 (C6, M5, M6, M9...).
 

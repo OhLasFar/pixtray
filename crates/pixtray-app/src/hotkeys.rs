@@ -209,6 +209,14 @@ fn toast(title: &str, text: &str) {
     tracing::info!(title, "{text}");
 }
 
+/// Success toast, skipped when the tray launched us: it shows its own
+/// clickable one (`PIXTRAY_NO_TOAST`). Errors always use [`toast`].
+fn toast_ok(text: &str) {
+    if std::env::var_os("PIXTRAY_NO_TOAST").is_none() {
+        toast("PixTray", text);
+    }
+}
+
 /// Copy an exported path to the clipboard as text.
 #[cfg(target_os = "windows")]
 pub fn copy_path(path: &std::path::Path, fmt: RefFormat) -> Result<(), String> {
@@ -221,6 +229,9 @@ pub fn copy_path(path: &std::path::Path, fmt: RefFormat) -> Result<(), String> {
 /// annotation editor (A* section; opens the file meanwhile).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Profile {
+    /// Pick `Agent` or `Amis` from the app you came from (see
+    /// [`Profile::resolve`]). Never reaches [`run_profile`] unresolved.
+    Auto,
     /// Copy the image: share-friendly default.
     #[default]
     Amis,
@@ -235,6 +246,7 @@ impl Profile {
     #[must_use]
     pub fn parse(s: &str) -> Self {
         match s.to_lowercase().as_str() {
+            "auto" => Self::Auto,
             "agent" => Self::Agent,
             "annoter" | "annotate" => Self::Annoter,
             _ => Self::Amis,
@@ -245,9 +257,26 @@ impl Profile {
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
+            Self::Auto => "auto",
             Self::Amis => "amis",
             Self::Agent => "agent",
             Self::Annoter => "annoter",
+        }
+    }
+
+    /// Resolve `Auto`: `Agent` when `came_from` (the executable of the
+    /// window you were in) is a terminal, an IDE or an agent app listed
+    /// in `agent_apps`, `Amis` otherwise. Other profiles are unchanged.
+    #[must_use]
+    pub fn resolve(self, came_from: Option<&str>, agent_apps: &[String]) -> Self {
+        if self != Self::Auto {
+            return self;
+        }
+        let exe = came_from.map_or("", |p| p.rsplit(['\\', '/']).next().unwrap_or(p));
+        if !exe.is_empty() && agent_apps.iter().any(|a| a.eq_ignore_ascii_case(exe)) {
+            Self::Agent
+        } else {
+            Self::Amis
         }
     }
 }
@@ -256,6 +285,10 @@ impl Profile {
 /// by the CLI `capture --profile` and the tray submenu.
 pub fn run_profile(profile: Profile, frame: &Frame, path: &std::path::Path, ref_fmt: RefFormat) {
     match profile {
+        Profile::Auto => {
+            // Callers resolve Auto first; stay share-friendly if not.
+            run_profile(Profile::Amis, frame, path, ref_fmt);
+        }
         #[cfg(not(target_os = "windows"))]
         Profile::Amis => {
             let _ = frame;
@@ -263,7 +296,7 @@ pub fn run_profile(profile: Profile, frame: &Frame, path: &std::path::Path, ref_
         }
         #[cfg(target_os = "windows")]
         Profile::Amis => match copy_image(frame) {
-            Ok(()) => toast("PixTray", "Image copiée dans le presse-papiers"),
+            Ok(()) => toast_ok("Image copiée dans le presse-papiers"),
             Err(e) => toast("PixTray", &format!("Clipboard : {e}")),
         },
         Profile::Agent => {
@@ -275,7 +308,7 @@ pub fn run_profile(profile: Profile, frame: &Frame, path: &std::path::Path, ref_
                 Err("clipboard fichiers hors Windows non supporté (MVP)".into())
             };
             match r {
-                Ok(()) => toast("PixTray", &format!("Référence copiée : {}", path.display())),
+                Ok(()) => toast_ok(&format!("Référence copiée : {}", path.display())),
                 Err(e) => toast("PixTray", &format!("Clipboard : {e}")),
             }
         }
@@ -302,7 +335,41 @@ pub fn open_editor(path: &std::path::Path, origin: (i32, i32)) -> Result<(), Str
         .map_err(|e| e.to_string())
 }
 
+/// Export a shortcut capture under `captures/` and record it in the
+/// history (U2), so every capture shows up in the gallery.
+#[cfg(target_os = "windows")]
+fn save_to_history(frame: &Frame) -> Result<std::path::PathBuf, String> {
+    let root = pixtray_store::default_root().map_err(|e| e.to_string())?;
+    let meta = pixtray_capture::ExportMeta {
+        id: pixtray_store::Store::new_id(),
+        kind: "region".into(),
+        created_ms: pixtray_store::Store::now_ms(),
+        ..Default::default()
+    };
+    let p = pixtray_capture::export(
+        frame,
+        &crate::gallery::captures_dir(&root),
+        None,
+        &pixtray_capture::ExportOpts::default(),
+        &meta,
+    )
+    .map_err(|e| e.to_string())?;
+    if let Ok(store) = pixtray_store::Store::open(&root) {
+        let _ = store.insert_capture(&pixtray_store::NewCapture {
+            kind: pixtray_store::CaptureKind::Image,
+            path: p.clone(),
+            w: Some(frame.w),
+            h: Some(frame.h),
+            scale: Some(frame.scale),
+            sha256: pixtray_store::Store::sha256_file(&p).ok(),
+            ..Default::default()
+        });
+    }
+    Ok(p)
+}
+
 /// What a shortcut press does end to end (overlay -> capture -> clip).
+/// The capture is always kept in the history; the toast opens it there.
 #[cfg(target_os = "windows")]
 fn run_shortcut(mode: ClipMode, ref_fmt: RefFormat) {
     let backend = crate::capture::default_backend();
@@ -311,44 +378,27 @@ fn run_shortcut(mode: ClipMode, ref_fmt: RefFormat) {
         tracing::warn!("hotkey capture cancelled/failed");
         return;
     };
-    match mode {
-        ClipMode::Image => match copy_image(&frame) {
-            Ok(()) => toast("PixTray", "Capture copiée dans le presse-papiers"),
-            Err(e) => toast("PixTray", &format!("Clipboard : {e}")),
-        },
-        ClipMode::Path => {
-            let dir = pixtray_store::default_root()
-                .map_or_else(|_| std::env::temp_dir(), |r| r.join("captures"));
-            let meta = pixtray_capture::ExportMeta {
-                id: pixtray_store::Store::new_id(),
-                kind: "region".into(),
-                created_ms: pixtray_store::Store::now_ms(),
-                ..Default::default()
-            };
-            let exported = pixtray_capture::export(
-                &frame,
-                &dir,
-                None,
-                &pixtray_capture::ExportOpts::default(),
-                &meta,
-            )
-            .and_then(|p| {
-                // H3+H4: CF_HDROP file *and* formatted text reference
-                // on the same clipboard (text only off Windows).
-                #[cfg(target_os = "windows")]
-                let r = crate::clipboard_files::copy_file_and_text(
-                    &[p.as_path()],
-                    &format_ref(&p, ref_fmt),
-                );
-                #[cfg(not(target_os = "windows"))]
-                let r = copy_path(&p, ref_fmt);
-                r.map(|()| p).map_err(pixtray_capture::Error::Backend)
-            });
-            match exported {
-                Ok(p) => toast("PixTray", &format!("Chemin copié : {}", p.display())),
-                Err(e) => toast("PixTray", &format!("Export/clipboard : {e}")),
-            }
+    let saved = save_to_history(&frame);
+    if let Err(e) = &saved {
+        tracing::warn!("history: {e}");
+    }
+    let path = saved.as_ref().ok();
+    let result = match mode {
+        ClipMode::Image => {
+            copy_image(&frame).map(|()| "Image copiée dans le presse-papiers".to_string())
         }
+        ClipMode::Path => match path {
+            // H3+H4: CF_HDROP file *and* formatted text reference.
+            Some(p) => {
+                crate::clipboard_files::copy_file_and_text(&[p.as_path()], &format_ref(p, ref_fmt))
+                    .map(|()| format!("Référence copiée : {}", p.display()))
+            }
+            None => Err("export impossible".into()),
+        },
+    };
+    match result {
+        Ok(msg) => crate::tray::notify_capture(&msg, path.map(std::path::PathBuf::as_path)),
+        Err(e) => toast("PixTray", &format!("Clipboard : {e}")),
     }
 }
 
@@ -411,6 +461,27 @@ mod tests {
         assert_eq!(format_ref(p, RefFormat::FileUri), "file:///C:/cap/one.png");
         assert_eq!(format_ref(p, RefFormat::Markdown), "![](C:\\cap\\one.png)");
         assert_eq!(format_ref(p, RefFormat::Wsl), "/mnt/c/cap/one.png");
+    }
+
+    #[test]
+    fn auto_profile_follows_the_app_you_came_from() {
+        let apps: Vec<String> = pixtray_core::DEFAULT_AGENT_APPS
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect();
+        let r = |p: Option<&str>| Profile::Auto.resolve(p, &apps);
+        assert_eq!(
+            r(Some(r"C:\Program Files\WindowsApps\WindowsTerminal.exe")),
+            Profile::Agent
+        );
+        assert_eq!(r(Some("code.exe")), Profile::Agent);
+        assert_eq!(r(Some(r"C:\x\Discord.exe")), Profile::Amis);
+        assert_eq!(r(None), Profile::Amis);
+        assert_eq!(
+            Profile::Annoter.resolve(Some("code.exe"), &apps),
+            Profile::Annoter
+        );
+        assert_eq!(Profile::parse("auto"), Profile::Auto);
     }
 
     #[test]
