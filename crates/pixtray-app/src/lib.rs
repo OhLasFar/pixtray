@@ -53,7 +53,7 @@ pub fn attach_parent_console() {
 
 /// A `pixtray` child process without a console window: the exe is a
 /// console program (for `pixtray mcp` / the CLI), so a child started from
-/// the tray would otherwise flash a terminal (Impr écran, editor, UI).
+/// the tray would otherwise flash a terminal (Print Screen, editor, UI).
 #[must_use]
 pub fn child(exe: &std::path::Path) -> std::process::Command {
     let mut c = std::process::Command::new(exe);

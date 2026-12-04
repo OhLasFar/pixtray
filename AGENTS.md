@@ -1,116 +1,121 @@
-# PixTray - règles d'agent (permanentes)
+# PixTray - agent rules (permanent)
 
-App desktop de capture d'écran en Rust avec serveur MCP pour agents IA.
-Windows d'abord, macOS/Linux ensuite. Ce fichier est la mémoire du
-workflow : le relire en début de session et après chaque compaction.
+Desktop screenshot app in Rust with an MCP server for AI agents. Windows
+first, macOS/Linux later. This file is the workflow memory: read it at the
+start of every session and after every context compaction.
 
-## Source de vérité
+## Language
 
-Le projet Asana « PixTray (capture d'écran Rust + MCP agents) » :
+**English only** for everything in the repository: code, comments, commit
+messages, issues, pull requests, release notes and every Markdown file.
+Contributions in another language are refused. The only French content is
+the app's French interface (translation tables) and `README.fr.md`.
+
+## Source of truth
+
+The Asana project "PixTray (capture d'écran Rust + MCP agents)":
 https://app.asana.com/1/1217507734109571/project/1220772180102784
 
-- Chaque tâche Asana contient objectif, crates, cas limites, critères
-  d'acceptation, tests, dépendances. **La tâche Asana gagne sur toute
-  supposition.** Relire la description avant d'implémenter, pas de mémoire.
-- Périmètre strict : **MVP uniquement**. Pas de v1/v2 tant que le MVP
-  n'est pas fini et validé.
-- Ordre de travail = ordre de dépendances d'Asana. Ne jamais commencer
-  une tâche dont les dépendances ne sont pas livrées.
+- Every Asana task holds the goal, crates, edge cases, acceptance
+  criteria, tests and dependencies. **The Asana task wins over any
+  assumption.** Re-read the description before implementing, never work
+  from memory.
+- Work order = Asana dependency order. Never start a task whose
+  dependencies are not delivered.
 
-## Cycle par tâche (toujours, dans l'ordre)
+## Per-task cycle (always, in order)
 
-1. **Relire** la description Asana de la tâche + les commentaires récents.
-2. **Asana : déplacer la tâche en « En cours »** avant de coder.
-3. **Branche** `task/<id>-<slug>` basée sur la pointe de la tâche
-   précédente (PRs empilées) ou sur `main` si les précédentes sont
-   mergées.
-4. Implémenter + tests. `cargo fmt --all`,
-   `cargo clippy --workspace --all-targets` (pedantic, zéro warning),
-   `cargo test --workspace`. E2E Windows quand c'est testable.
-5. **Commit au nom de LasFar** :
+1. **Re-read** the Asana task description and recent comments.
+2. **Asana: move the task to "In progress"** before coding.
+3. **Branch** `task/<id>-<slug>` from `main`.
+4. Implement + tests. `cargo fmt --all`,
+   `cargo clippy --workspace --all-targets` (pedantic, zero warnings),
+   `cargo test --workspace`. Windows end-to-end checks when testable.
+5. **Commit as LasFar**:
    `git -c user.name="LasFar" -c user.email="104170187+OhLasFar@users.noreply.github.com" commit`
-   Jamais au nom de Devin.
-6. **Push + PR** : base = branche précédente (stacked), titre `<id>: <nom>`,
-   body = lien tâche Asana + critères + test plan.
-7. Surveiller la CI jusqu'au vert. Si rouge : corriger, commit, push.
-8. **Asana : commenter le résultat** (ce qui est livré + lien PR),
-   **compléter la tâche**, la déplacer en **« Review »**.
-9. **NE JAMAIS MERGER** : LasFar relit et merge. Passer à la tâche suivante.
-10. **Rapport** : tâches finies + liens PR, bloqués + pourquoi, décisions,
-    prochaine tâche. Puis boucler à l'étape 1 sans attendre.
+   Never as Devin.
+6. **Push + PR**: title `<id>: <name>`, body = Asana task link + criteria +
+   test plan.
+7. Watch CI until green. If red: fix, commit, push.
+8. **Asana: comment the result** (what shipped + PR link), **complete the
+   task**, move it to **"Review"**.
+9. **Merge only when LasFar asks for it.** Then move to the next task.
+10. **Report**: finished tasks + PR links, blockers + why, decisions,
+    next task. Then loop back to step 1.
 
-## Si Asana est déconnecté
+## If Asana is disconnected
 
-`invalid_client` / échec MCP : suivre le skill `asana-mcp` (refresh token
-manuel dans le store OAuth Devin). Ne pas réécrire
-`%APPDATA%\devin\mcp_config.json`. Ne jamais afficher un token.
-Si la connexion reste morte : continuer à coder (git est la vérité
-technique), rattraper les updates Asana à la reconnexion, le signaler
-dans le rapport.
+`invalid_client` / MCP failure: follow the `asana-mcp` skill (manual token
+refresh in the Devin OAuth store). Do not rewrite
+`%APPDATA%\devin\mcp_config.json`. Never print a token. If the connection
+stays dead: keep coding (git is the technical truth), catch up on Asana
+updates once reconnected, and say so in the report.
 
-Skills Asana à lire par tout agent (Devin, Claude Code, Cursor, Grok) :
+Asana skills every agent reads (Devin, Claude Code, Cursor, Grok):
 
 - `C:\Users\LasFar\Documents\_Dev\_DispatternProjects\skills\asana\SKILL.md`
-  - workflow (colonnes, commentaires, completion).
+  : workflow (columns, comments, completion).
 - `C:\Users\LasFar\Documents\_Dev\_DispatternProjects\_DispatternProjects\DispatternV2\.devin\skills\asana-mcp\SKILL.md`
-  - réparation de la connexion MCP (`invalid_client`, refresh manuel).
-- Claude Code : configurer le serveur `asana` en portée utilisateur avec
-  le même client OAuth que Devin (commande documentée dans le skill
-  `asana`), puis `/mcp` → asana → Authenticate.
+  : repairing the MCP connection (`invalid_client`, manual refresh).
+- Claude Code: configure the `asana` server at user scope with the same
+  OAuth client as Devin (command in the `asana` skill), then `/mcp` >
+  asana > Authenticate.
 
-## Règles techniques non négociables
+## Non-negotiable technical rules
 
-- Stack : `rmcp` (SDK MCP), `xcap` + `windows-capture` (WGC), `tiny-skia`,
-  `global-hotkey`, `arboard`, `gif`, Media Foundation (vidéo), OCR Windows,
-  `rusqlite` bundled + FTS5. GUI : fenêtre PixTray (galerie + réglages)
-  en **WebView2** (`pixtray ui`, `web/app.html`, style ZoneLock en rose
-  électrique, `docs/UI.md`, amendement ADR-001), hôte commun
-  `webhost.rs` ; éditeur = PixTray Studio en WebView2 (`studio.rs`,
-  export toujours par `pixtray-annotate`) ; replis sans WebView2 :
-  egui/eframe 0.35 (réglages), éditeur winit + tiny-skia ; overlay de
-  sélection en winit + tiny-skia (+ softbuffer).
-- Pas de gifski dans le binaire (AGPL), pas de ffmpeg embarqué.
-- **MCP désactivé par défaut.** Stdio + HTTP local optionnel 127.0.0.1
-  avec token. Le MCP voit l'écran, met au premier plan, **ne clique
-  jamais, ne tape jamais**.
-- Sécurité MVP : allowlist fenêtres, indicateur visible pendant capture,
-  confirmation pour focus, journal d'audit, masquage auto zones sensibles,
-  **zéro réseau par défaut** sauf la vérification des mises à jour
-  GitHub (`update.rs` : api.github.com / github.com seulement, une fois
-  par jour, désactivable, aucune donnée utilisateur, SHA-256 vérifié).
-- Bundle = dossier + `manifest.json`, un seul chemin/ressource MCP.
-- Deux raccourcis globaux distincts : (a) capture → image dans le
-  presse-papiers, (b) capture → chemin/bundle pour l'agent.
-- `stdout` réservé au protocole MCP ; diagnostics sur `stderr`/`tracing`.
-- Pas de `unwrap()` hors tests ; clippy pedantic zéro warning ;
-  `unsafe_code = deny` (îlots OS opt-in `#[allow(unsafe_code)]` + SAFETY).
-- Aucun secret dans le repo ni dans les commits.
-- Pas d'em dash dans le code ni la copie.
+- Stack: `rmcp` (MCP SDK), `xcap` + `windows-capture` (WGC), `tiny-skia`,
+  `global-hotkey`, `arboard`, `gif`, Media Foundation (video), Windows OCR,
+  bundled `rusqlite` + FTS5. GUI: the PixTray window (gallery + settings)
+  is **WebView2** (`pixtray ui`, `web/app.html`, ZoneLock style in electric
+  pink, `docs/UI.md`, ADR-001 amendments) on the shared host `webhost.rs`;
+  the editor is PixTray Studio in WebView2 (`studio.rs`, export always
+  through `pixtray-annotate`); fallbacks without WebView2: egui/eframe 0.35
+  (settings), winit + tiny-skia editor; capture overlay and recording UI in
+  winit + tiny-skia (+ softbuffer).
+- Interface strings: English source in Rust (`i18n.rs`), French table;
+  the web pages translate through `web/i18n.js`.
+- No gifski in the binary (AGPL), no bundled ffmpeg.
+- **MCP off by default.** Stdio + optional local HTTP on 127.0.0.1 with a
+  token. The MCP sees the screen and brings windows to the front; it
+  **never clicks and never types**. `report_bug` only prepares a report;
+  the agent files it with the user's OK.
+- Security: window allow/deny lists, visible indicator during captures,
+  confirmation before focus, audit log, automatic masking of sensitive
+  areas, **no network by default** except the GitHub update check
+  (`update.rs`: api.github.com / github.com only, once a day, can be
+  turned off, no user data, SHA-256 verified).
+- Bundle = folder + `manifest.json`, one path / one MCP resource.
+- Two distinct global shortcuts: (a) capture > image on the clipboard,
+  (b) capture > path / bundle for the agent.
+- `stdout` is reserved for the MCP protocol; diagnostics go to `stderr` /
+  `tracing`.
+- No `unwrap()` outside tests; clippy pedantic with zero warnings;
+  `unsafe_code = deny` (opt-in OS islands with `#[allow(unsafe_code)]` and
+  SAFETY comments).
+- No secret in the repo or in commits.
+- No em dash in code or copy.
 
-## État du projet
+## Project state
 
-- Repo : https://github.com/OhLasFar/pixtray (**public** depuis le
-  2026-12-04, une seule branche `main`, historique réécrit sans em dash
-  ni e-mail perso). Ancien dépôt avec les PRs #1-#24 :
-  `OhLasFar/pixtray-archive` (privé, ne pas y pousser).
-- Releases : tag `vX.Y.Z[-beta.N]` = version de `Cargo.toml` ;
-  `.github/workflows/release.yml` teste, compile et publie `pixtray.exe`,
-  le zip et `SHA256SUMS.txt` (lus par la mise à jour auto).
-- `main` contient F1-F7, C1-C5, C9, H1-H5, B1, B2 (PR #19).
-- PRs empilées : #20 annotation A1-A10 (sauf A8 v1) → #21 sécurité S1-S5
-  → #22 MCP M1-M4, M7, M12 + S4 runtime → #23 M11 connecter un agent,
-  U1 Settings (egui 0.35), U5 perf, P4 QA.
-- Commits au nom de LasFar (`104170187+OhLasFar@users.noreply.github.com`).
-- MCP : `pixtray mcp` (rmcp 3.11), outils dans `pixtray-mcp/src/tools.rs`,
-  exécution + politique dans `pixtray-app/src/agent.rs`.
-- U2 (PR suivante) : clic gauche tray = galerie « Mes captures »
-  (miniatures, sélection multiple, dossiers, renommer, bundle), profil
-  Auto (app d'où l'on vient), toasts cliquables, coordonnées x,y dans
-  l'éditeur, outil MCP `annotate_capture` (14 outils).
-- Restant MVP : E3 (nom, marques, domaines : décision LasFar), validation
-  manuelle (stylet, clients réels, DPI, pare-feu), puis v1 (C6, M5, M6, M9...).
+- Repo: https://github.com/OhLasFar/pixtray (**public** since 2026-12-04,
+  single `main` branch). The previous repo with PRs #1-#24 is
+  `OhLasFar/pixtray-archive` (private, never push there).
+- Releases: tag `vX.Y.Z[-beta.N]` = the `Cargo.toml` version, pushed on a
+  commit whose CI is green; `.github/workflows/release.yml` builds and
+  publishes `pixtray.exe`, the zip and `SHA256SUMS.txt` (read by the
+  auto-update).
+- MCP: `pixtray mcp` (rmcp 3.11), 15 tools in `pixtray-mcp/src/tools.rs`,
+  execution + policy in `pixtray-app/src/agent.rs`.
+- Shipped since the MVP: gallery (`gallery.rs`), PixTray Studio, Auto
+  profile, clickable toasts, annotate the clipboard, annotatable bundles,
+  GitHub auto-update, GIF / MP4 recording from the overlay bar
+  (`pixtray-media`, `recorder.rs`), English / French interface,
+  `report_bug`.
+- Still open: E3 (name, trademarks, domains: LasFar's decision), manual
+  validation (stylus, real clients, DPI, firewall), then v1 (C6, M5, M6,
+  M9...).
 
-## Vérifications rapides
+## Quick checks
 
 ```sh
 cargo fmt --all -- --check
@@ -119,7 +124,7 @@ cargo test --workspace
 gh pr checks <N>
 ```
 
-E2E : `pixtray.exe` (app+store) ; `pixtray mcp` sert MCP en stdio (outils
-→ `MCP_DISABLED` tant que `mcp.enabled = false`) ; instance isolée pour les
-tests : `PIXTRAY_DATA_DIR=<dossier absolu>` + `PIXTRAY_INSTANCE=<alnum>`
-(voir `crates/pixtray-cli/tests/mcp_e2e.rs`).
+End to end: `pixtray.exe` (app + store); `pixtray mcp` serves MCP on stdio
+(tools answer `MCP_DISABLED` while `mcp.enabled = false`); isolated
+instance for tests: `PIXTRAY_DATA_DIR=<absolute folder>` +
+`PIXTRAY_INSTANCE=<alnum>` (see `crates/pixtray-cli/tests/mcp_e2e.rs`).

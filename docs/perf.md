@@ -1,20 +1,22 @@
-# Budget de performance (U5)
+# Performance budget (U5)
 
-Mesures du 22/11/2026, build `--release`, Windows 11, 2 écrans 1920×1080
-à 100 %, instance isolée (`PIXTRAY_DATA_DIR` + `PIXTRAY_INSTANCE`).
+Measured on 2026-11-22, `--release` build, Windows 11, two 1920×1080
+screens at 100 %, isolated instance (`PIXTRAY_DATA_DIR` +
+`PIXTRAY_INSTANCE`).
 
-| Métrique | Cible | Mesuré | Statut |
+| Metric | Target | Measured | Status |
 |---|---|---|---|
-| Raccourci → overlay visible | < 150 ms | ~33 ms (spike F3, même code overlay) | OK |
-| Capture → fichier PNG, CLI (démarrage du process inclus) | < 300 ms (vers presse-papiers) | 328 ms médiane | Écart : le chemin raccourci tourne dans l'app déjà lancée (pas de démarrage de process) ; à mesurer sur ce chemin |
-| RAM au repos (app tray) | < 60 Mo | 32 Mo working set, 7 Mo privés | OK |
-| RAM après 5 captures agent | - | 68 Mo working set | Info (moteur OCR + police chargés) |
-| CPU au repos | ≈ 0 % | 0,3 % (réveil de la boucle tray toutes les 100 ms) | OK, optimisable (attente sur événements) |
-| Capture agent `capture` écran, OCR + masquage | - | 465 ms médiane, image 193 Ko base64 (< 1 Mo) | OK |
-| Binaire `pixtray.exe` | installeur < 20 Mo | 21,7 Mo non compressé | Écart à revoir au packaging (P1) : installeur compressé attendu ~8 Mo |
+| Shortcut > overlay visible | < 150 ms | ~33 ms (F3 spike, same overlay code) | OK |
+| Capture > PNG file, CLI (process start included) | < 300 ms (to the clipboard) | 328 ms median | Gap: the shortcut path also starts a process now; measure on that path |
+| Idle RAM (tray app) | < 60 MB | 32 MB working set, 7 MB private | OK |
+| RAM after 5 agent captures | - | 68 MB working set | Info (OCR engine + font loaded) |
+| Idle CPU | ≈ 0 % | 0.3 % (tray loop wakes every 100 ms) | OK, can improve (wait on events) |
+| Agent `capture` of a screen, OCR + masking | - | 465 ms median, 193 KB base64 image (< 1 MB) | OK |
+| `pixtray.exe` binary | installer < 20 MB | 21.7 MB uncompressed | Gap to review at packaging (P1): compressed installer expected ~8 MB |
+| GIF recording (800×500) | 12 fps | 36 frames in 3.3 s | OK |
 
-Reproduire : `python scripts/perf.py target/release/pixtray.exe` (voir
+Reproduce: `python scripts/perf.py target/release/pixtray.exe` (see
 `scripts/perf.py`).
 
-Non fait au MVP : bench automatique en CI avec alerte à +20 %. Le script
-ci-dessus sert de référence manuelle à chaque jalon.
+Not done in the MVP: an automatic CI benchmark with a +20 % alert. The
+script above is the manual reference at each milestone.

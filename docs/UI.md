@@ -1,82 +1,99 @@
-# Interface PixTray
+# PixTray interface
 
-La fenêtre PixTray (`pixtray ui`, clic gauche sur l'icône du tray) suit
-le système visuel de ZoneLock (Dispattern V2, voir
-`ZoneLock/docs/UI.md`) avec un seul changement : l'accent est **rose
-électrique**. Tout nouvel écran utilise ces jetons et composants ; si
-quelque chose ne rentre pas, compléter ce fichier d'abord.
+The PixTray window (`pixtray ui`, left click on the tray icon) follows
+ZoneLock's visual system (Dispattern V2, see `ZoneLock/docs/UI.md`) with a
+single change: the accent is **electric pink**. Every new screen uses these
+tokens and components; if something does not fit, extend this file first.
 
-## Jetons
+## Tokens
 
-| Jeton | Valeur | Rôle |
+| Token | Value | Role |
 |---|---|---|
-| `--dp-bg` | `#09080b` | fenêtre |
-| `--dp-void` | `#050407` | fond des miniatures |
-| `--dp-card` | `#131016` | cartes, champs |
-| `--dp-elevated` | `#1b171f` | survol, menus, toasts |
-| `--dp-muted-bg` | `#241e28` | interrupteur éteint |
-| `--dp-fg` | `#f1eef2` | texte |
-| `--dp-muted` | `#9a8f9e` | aides, libellés |
-| `--dp-primary` | `#ff2d95` | accent, sélection, focus |
-| `--dp-primary-fg` | `#1f0011` | texte sur l'accent |
-| `--dp-accent` | accent 16 % | nav active, sélection |
-| `--dp-ice` | `#ffb3da` | infos, liens |
-| `--dp-ok` `--dp-warn` `--dp-danger` | `#34d399` `#fbbf24` `#f43f5e` | statuts |
+| `--dp-bg` | `#09080b` | window |
+| `--dp-void` | `#050407` | thumbnail background |
+| `--dp-card` | `#131016` | cards, fields |
+| `--dp-elevated` | `#1b171f` | hover, menus, toasts |
+| `--dp-muted-bg` | `#241e28` | switch off |
+| `--dp-fg` | `#f1eef2` | text |
+| `--dp-muted` | `#9a8f9e` | hints, labels |
+| `--dp-primary` | `#ff2d95` | accent, selection, focus |
+| `--dp-primary-fg` | `#1f0011` | text on the accent |
+| `--dp-accent` | accent at 16 % | active nav, selection |
+| `--dp-ice` | `#ffb3da` | info, links |
+| `--dp-ok` `--dp-warn` `--dp-danger` | `#34d399` `#fbbf24` `#f43f5e` | statuses |
 
-Sombre uniquement. Polices Figtree (texte), Syne (titres), JetBrains
-Mono (libellés, chiffres), embarquées en data URI (licences
-`crates/pixtray-app/src/web/fonts/OFL.txt`). Fond statique (halo +
-grille 48 px), pas d'animation de fond.
+Dark only. Fonts: Figtree (text), Syne (titles), JetBrains Mono (labels,
+numbers), embedded as data URIs (licences in
+`crates/pixtray-app/src/web/fonts/OFL.txt`). Static background (glow + 48 px
+grid), no background animation.
+
+Logo: four pink capture corners around one pixel, transparent background
+(`docs/images/logo.svg`, `logo.rs` for the tray and window icons; the
+centre pixel turns red while a capture runs).
+
+## Language
+
+English and French. Rust strings are English with a French table
+(`i18n.rs`); the pages keep French source strings translated by
+`web/i18n.js` (exact strings, rules for dynamic text, markup through
+`I18N.html`). The language follows Windows unless set in Settings >
+General.
 
 ## Pages
 
-- **Mes captures** : barre de recherche (nom, app, titre, dossier), tri,
-  taille des miniatures (curseur, retenue par machine), puces de
-  dossiers (Toutes, Sans dossier, dossiers, + Nouveau dossier), grille
-  groupée par jour.
-  - Clic = sélectionne, Ctrl = ajoute/retire, Maj = plage, glisser sur
-    le vide = rectangle de sélection, Ctrl+A, Échap.
-  - Survol d'une miniature : copier l'image, copier la référence agent,
-    annoter, supprimer, menu « … » (voir en grand, ouvrir, Explorateur,
-    renommer, déplacer, épingler). Clic droit = même menu.
-  - Barre de sélection en bas : Copier, Références, Bundle, Déplacer,
-    Supprimer.
-  - Glisser des miniatures sur une puce de dossier = déplacer.
-  - Double-clic / Entrée = visionneuse (flèches, Échap).
-  - Raccourcis : Ctrl+C image(s), Ctrl+Maj+C références, F2 renommer,
-    E annoter, Suppr supprimer.
-- **Bundles** : liste, copier le chemin, ouvrir.
-- **Réglages** : Général, Capture, Raccourcis (cases d'enregistrement de
-  touches), Profil après capture (Auto / Amis / Agent / Annoter + apps
-  « agent »), Agents (MCP), Sécurité, Stockage, À propos. Chaque
-  changement s'applique tout de suite (toast « Enregistré ») ; une
-  règle refusée est annulée avec un toast rouge.
+- **My captures**: search (name, app, title, folder), sort, thumbnail size
+  (slider, remembered per machine), folder chips (All, No folder, folders,
+  + New folder), grid grouped by day.
+  - Click = select, Ctrl = add / remove, Shift = range, drag on empty
+    space = rubber band, Ctrl+A, Esc.
+  - Hover on a thumbnail: copy the image, copy the agent reference,
+    annotate, delete, "…" menu (view large, open, Explorer, rename, move,
+    pin). Right click = same menu.
+  - Selection bar at the bottom: Copy, References, Bundle, Move, Delete.
+  - Drag thumbnails onto a folder chip = move.
+  - Double click / Enter = viewer (arrows, Esc).
+  - Shortcuts: Ctrl+C image(s), Ctrl+Shift+C references, F2 rename,
+    E annotate, Del delete.
+- **Bundles**: list, copy the path, annotate, open.
+- **Settings**: General, Capture, Shortcuts (key recording boxes),
+  After-capture profile (Auto / Friends / Agent / Annotate + "agent"
+  apps), Agents (MCP), Security, Storage, About (updates). Every change
+  applies at once (toast "Saved"); a refused rule is rolled back with a
+  red toast.
 
-## PixTray Studio (éditeur)
+## Capture overlay
 
-`pixtray edit <image>` (Annoter, menu du tray, galerie). Même jetons.
+Print Screen dims every screen. A bar at the top of the screen under the
+cursor picks the output (**Screenshot** by default, **GIF**, **Video**) and
+the shape (**Region**, **Window**, **Screen**), like the Snipping Tool;
+keys C / G / V and R / W / S. The area being dragged has a pink border and
+a live "width × height" label. GIF and Video then record with a pink frame
+and a timer / Stop control, both excluded from the recording.
 
-- Barre du haut : fichier (point rose = non enregistré), annuler /
-  rétablir, zoom (ajusté tant qu'on ne zoome pas soi-même), Copier,
-  Référence, **Enregistrer** (primaire), menu « … » (enregistrer sous,
-  bundle, envoyer à l'agent, étapes en Markdown).
-- Palette d'outils à gauche (raccourci affiché sur chaque bouton),
-  barre d'options contextuelle (couleurs, épaisseur, opacité, remplir,
-  coins, pointe et courbure, taille / gras / bulle / contour du texte,
-  intensité du flou, taille des blocs, couleur du masque).
-- Panneau à droite : calques (sélection, monter / descendre,
-  supprimer), étapes pour l'agent (commentaires éditables), image
-  (rotation, miroir, taille d'export, plein cadre).
-- Barre d'état : x, y en pixels de l'image, zone en cours, sélection,
-  taille d'export. Ce sont les coordonnées d'`annotate_capture`.
-- Tout s'affiche en direct pendant le geste, effets compris.
+## PixTray Studio (editor)
 
-## Comportement
+`pixtray edit <image>` (Annotate, tray menu, gallery). Same tokens.
 
-- Les dossiers sont de vrais dossiers sous `captures/`. Renommer ou
-  déplacer change le fichier sur le disque et la base ensemble ; le
-  document d'annotation suit l'image. Jamais d'écrasement : `nom (2)`.
-- Supprimer passe toujours par une confirmation (pas de corbeille).
-- Le jeton HTTP MCP n'est jamais envoyé à la page.
-- Une deuxième ouverture (tray, notification) amène la fenêtre déjà
-  ouverte sur la bonne page et sélectionne la capture.
+- Top bar: file (pink dot = not saved), undo / redo, zoom (fitted until
+  you zoom yourself), Copy, Reference, **Save** (primary), "…" menu (save
+  as, bundle, send to the agent, steps as Markdown).
+- Tool palette on the left (shortcut shown on each button), contextual
+  options bar (colours, width, opacity, fill, corners, arrow head and
+  curve, text size / bold / bubble / outline, blur strength, block size,
+  mask colour).
+- Right panel: layers (select, move up / down, delete), steps for the
+  agent (editable comments), image (rotate, mirror, export size, full
+  frame).
+- Status bar: x, y in image pixels, current area, selection, export size.
+  These are the coordinates `annotate_capture` uses.
+- Everything is drawn live during the gesture, effects included.
+
+## Behaviour
+
+- Folders are real folders under `captures/`. Renaming or moving changes
+  the file on disk and the database together; the annotation document
+  follows its image. Never overwrite: `name (2)`.
+- Deleting always asks first (no recycle bin).
+- The MCP HTTP token is never sent to the page.
+- Opening again (tray, notification) brings the open window to the right
+  page and selects the capture.

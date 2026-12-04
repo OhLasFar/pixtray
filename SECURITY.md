@@ -24,11 +24,3 @@ The threat model is in [docs/security/threat-model.md](docs/security/threat-mode
 Only the latest published release gets security fixes.
 
 ---
-
-## Français
-
-Ne publiez pas d'issue : utilisez « Report a vulnerability » sur
-https://github.com/OhLasFar/pixtray/security (signalement privé, réponse
-sous 7 jours). Indiquez la version de PixTray et de Windows, les étapes et
-l'impact, sans captures contenant des données réelles. Seule la dernière
-version publiée reçoit des correctifs.

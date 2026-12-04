@@ -80,7 +80,7 @@ pub fn install_crash_handler(crash_dir: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Open a directory in the OS file browser - backs the "Ouvrir les logs"
+/// Open a directory in the OS file browser - backs the "Open logs"
 /// button in Settings/tray (H5/U5).
 pub fn open_in_file_browser(dir: &Path) -> std::io::Result<()> {
     #[cfg(target_os = "windows")]

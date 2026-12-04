@@ -1,43 +1,46 @@
-# Stratégie de tests et matrice QA (P4)
+# Test strategy and QA matrix (P4)
 
-## Tests automatiques (CI Windows, à chaque PR)
+## Automated tests (Windows CI, on every PR)
 
-| Niveau | Où | Contenu |
+| Level | Where | Content |
 |---|---|---|
-| Unitaires | chaque crate | modèle d'annotation, undo/redo, transformations, politique de fenêtres, 30 secrets + faux positifs, quotas, sandbox de chemins, audit, config |
-| Golden | `pixtray-annotate/tests/golden.rs` | rendu formes + effets, scène transformée, aperçu == export, masque sans pixel d'origine |
-| OCR adversarial | `pixtray-security/tests/ocr_redaction.rs` | secrets dessinés → OCR local → masque → plus rien de lisible (ignoré si pas de pack OCR) |
-| Intégration IPC | `pixtray-ipc/tests/ipc.rs` | DACL, framing, streaming, pairs |
-| E2E MCP | `pixtray-cli/tests/mcp_e2e.rs` | vrai `pixtray mcp` en stdio contre une instance isolée ; capture réelle si le runner a un bureau |
-| Contrat MCP | `pixtray-mcp/tests/schema_snapshot.rs` | snapshot des schémas d'outils |
-| Licences / réseau | cargo-deny | licences autorisées, aucun client HTTP/TLS |
+| Unit | every crate | annotation model, undo / redo, transforms, window policy, 30 secrets + false positives, quotas, path sandbox, audit, config, update versions and checksums |
+| Golden | `pixtray-annotate/tests/golden.rs` | shapes + effects rendering, transformed scene, preview == export, mask with no original pixel |
+| Adversarial OCR | `pixtray-security/tests/ocr_redaction.rs` | drawn secrets > local OCR > mask > nothing readable left (skipped without an OCR pack) |
+| IPC integration | `pixtray-ipc/tests/ipc.rs` | DACL, framing, streaming, peers |
+| MCP end to end | `pixtray-cli/tests/mcp_e2e.rs` | real `pixtray mcp` on stdio against an isolated instance; real capture when the runner has a desktop |
+| MCP contract | `pixtray-mcp/tests/schema_snapshot.rs` | snapshot of the tool schemas |
+| Recording | `pixtray-media` tests | a real short GIF and MP4 recorded and decoded |
+| Licences / network | cargo-deny | allowed licences, no HTTP / TLS client |
 
-## Matrice manuelle (à remplir à chaque jalon)
+## Manual matrix (fill in at each milestone)
 
-Légende : OK, KO (lien issue), - non testé.
+Legend: OK, KO (issue link), - not tested.
 
-| Environnement | Capture région | Fenêtre en arrière-plan | Multi-écrans composite | Éditeur | MCP capture | Denylist |
+| Environment | Region capture | Background window | Multi-screen composite | Editor | MCP capture | Deny list |
 |---|---|---|---|---|---|---|
-| Win11 24H2+, 2×1920×1080 100 % (box LasFar) | OK | OK | OK (3840×2160) | OK (auto) | OK | OK (tests) |
+| Win11 24H2+, 2×1920×1080 100 % (LasFar's machine) | OK | OK | OK (3840×2160) | OK (auto) | OK | OK (tests) |
 | Win11, DPI 125 % | - | - | - | - | - | - |
 | Win11, DPI 150 % | - | - | - | - | - | - |
 | Win11, DPI 200 % | - | - | - | - | - | - |
 | Win10 22H2 | - | - | - | - | - | - |
-| 3 écrans dont 1 portrait et 1 à gauche (coordonnées négatives) | - | - | - | - | - | - |
-| Écran HDR | - | - | - | - | - | - |
-| GPU NVIDIA / AMD / Intel | -/-/- | | | | | |
+| 3 screens, 1 portrait and 1 on the left (negative coordinates) | - | - | - | - | - | - |
+| HDR screen | - | - | - | - | - | - |
+| NVIDIA / AMD / Intel GPU | -/-/- | | | | | |
 
-Applications : Chrome, VS Code, Explorer, Paramètres, Discord, Steam,
-CS2 fenêtré et plein écran exclusif (C8 v1), Netflix (DRM, contenu
-protégé attendu noir).
+Applications: Chrome, VS Code, Explorer, Settings, Discord, Steam, CS2
+windowed and exclusive full screen (C8 v1), Netflix (DRM, protected
+content expected black).
 
-## Checklist de release manuelle
+## Manual release checklist
 
-- [ ] Premier lancement : MCP OFF, aucune requête réseau (pare-feu sortant bloqué)
-- [ ] Impr. écran → image collée dans Discord ; Ctrl+Impr. écran → fichier collé dans Explorer + chemin collé dans un terminal
-- [ ] Profil Annoter : éditeur ouvert, flèche + étape commentée, Ctrl+Entrée → bundle + référence
-- [ ] Bundle de 5 captures donné à un agent en un seul collage
-- [ ] Agent : Claude Code, Codex, Grok Build, Cursor (scénarios de `docs/clients/README.md`)
-- [ ] KeePass ouvert : absent de `list_windows`, noirci dans une capture d'écran entier
-- [ ] Kill switch Ctrl+Alt+Shift+K : l'appel suivant répond `MCP_DISABLED`
-- [ ] Stylet (pression) et latence du trait à 144 Hz dans l'éditeur
+- [ ] First launch: MCP OFF, no network request except the update check (outbound firewall)
+- [ ] Print Screen > image pasted in Discord; Ctrl+Print Screen > file pasted in Explorer + path pasted in a terminal
+- [ ] Overlay bar: GIF and Video record, Stop / Esc ends, file in My captures and on the clipboard
+- [ ] Annotate profile: editor opens, arrow + commented step, Ctrl+Enter > bundle + reference
+- [ ] Bundle of 5 captures given to an agent in a single paste
+- [ ] Agents: Claude Code, Codex, Grok Build, Cursor (scenarios in `docs/clients/README.md`)
+- [ ] `report_bug`: consent dialog, secrets masked, nothing sent by PixTray
+- [ ] KeePass open: missing from `list_windows`, blacked out in a full-screen capture
+- [ ] Kill switch Ctrl+Alt+Shift+K: the next call answers `MCP_DISABLED`
+- [ ] Stylus (pressure) and stroke latency at 144 Hz in the editor

@@ -1498,9 +1498,15 @@ impl Agents {
         let title = text("title", 120);
         let what = text("what_happened", 4000);
         if title.trim().is_empty() || what.trim().is_empty() {
-            return Err(err("INVALID_ARGUMENT", "title and what_happened are required (in English)"));
+            return Err(err(
+                "INVALID_ARGUMENT",
+                "title and what_happened are required (in English)",
+            ));
         }
-        let include_logs = args.get("include_logs").and_then(Value::as_bool).unwrap_or(true);
+        let include_logs = args
+            .get("include_logs")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
         self.consent(
             cfg,
             &format!("{client}:report_bug"),
@@ -1528,7 +1534,11 @@ impl Agents {
         let tool = text("tool", 64);
         let error = text("error", 2000);
         if !tool.is_empty() || !error.is_empty() {
-            body.push_str(&format!("### Error\n\n- tool: `{}`\n- error: `{}`\n\n", clean(&tool), clean(&error).replace('`', "'")));
+            body.push_str(&format!(
+                "### Error\n\n- tool: `{}`\n- error: `{}`\n\n",
+                clean(&tool),
+                clean(&error).replace('`', "'")
+            ));
         }
         body.push_str(&format!(
             "### Environment\n\n- PixTray {}\n- {}\n- reported by agent: `{}`\n\n",
@@ -1558,13 +1568,17 @@ impl Agents {
                 ));
             }
         }
-        body.push_str("\n_Prepared by PixTray's `report_bug` tool and reviewed by the user before filing._\n");
+        body.push_str(
+            "\n_Prepared by PixTray's `report_bug` tool and reviewed by the user before filing._\n",
+        );
         let repo = crate::update::REPO;
         let full_title = format!("[agent] {}", clean(&title));
         let q = |s: &str| -> String {
             s.bytes()
                 .map(|b| match b {
-                    b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+                    b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                        (b as char).to_string()
+                    }
                     _ => format!("%{b:02X}"),
                 })
                 .collect()
@@ -1572,7 +1586,10 @@ impl Agents {
         let url = format!(
             "https://github.com/{repo}/issues/new?labels=bug,from-agent&title={}&body={}",
             q(&full_title),
-            q(&format!("{}\n\n(Full report: paste the text the agent shows you.)", clean(&what).chars().take(1500).collect::<String>()))
+            q(&format!(
+                "{}\n\n(Full report: paste the text the agent shows you.)",
+                clean(&what).chars().take(1500).collect::<String>()
+            ))
         );
         let gh = format!(
             "gh issue create --repo {repo} --label bug --title \"{}\" --body-file -",
@@ -1597,7 +1614,10 @@ impl Agents {
 /// "Windows 11 24H2 (build 26200)" from the registry, without a console.
 fn windows_version() -> String {
     let out = crate::child(std::path::Path::new("reg"))
-        .args(["query", r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion"])
+        .args([
+            "query",
+            r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion",
+        ])
         .output();
     let Ok(o) = out else {
         return "Windows".into();
@@ -1608,9 +1628,18 @@ fn windows_version() -> String {
             .find(|l| l.split_whitespace().next() == Some(k))
             .and_then(|l| l.split_whitespace().nth(2).map(str::to_string))
     };
-    let build: u32 = val("CurrentBuild").and_then(|b| b.parse().ok()).unwrap_or(0);
-    let name = if build >= 22_000 { "Windows 11" } else { "Windows 10" };
-    format!("{name} {} (build {build})", val("DisplayVersion").unwrap_or_default())
+    let build: u32 = val("CurrentBuild")
+        .and_then(|b| b.parse().ok())
+        .unwrap_or(0);
+    let name = if build >= 22_000 {
+        "Windows 11"
+    } else {
+        "Windows 10"
+    };
+    format!(
+        "{name} {} (build {build})",
+        val("DisplayVersion").unwrap_or_default()
+    )
 }
 
 /// The last `n` lines of the newest log file.

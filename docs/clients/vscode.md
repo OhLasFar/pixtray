@@ -4,4 +4,4 @@
 code --add-mcp '{"name":"pixtray","command":"C:\Program Files\PixTray\pixtray.exe","args":["mcp"]}'
 ```
 
-Doc : https://code.visualstudio.com/docs/copilot/chat/mcp-servers
+Docs: https://code.visualstudio.com/docs/copilot/chat/mcp-servers

@@ -1,68 +1,67 @@
-# F7 - Audit ZoneLock : briques Windows réutilisables
+# F7 - ZoneLock audit: reusable Windows building blocks
 
-Date : 2026-11-22. Source auditée : `C:\Users\LasFar\Documents\_Dev\ZoneLock`
-(v1.0.7, `windows` 0.62 / windows-rs, exe statique, pas d'injection).
+Date: 2026-11-22. Audited source: `C:\Users\LasFar\Documents\_Dev\ZoneLock`
+(v1.0.7, `windows` 0.62 / windows-rs, static exe, no injection).
 
 ## Licence
 
-ZoneLock et PixTray sont tous deux **GPL-3.0-or-later**, `OhLasFar`
-unique contributeur (vérifié dans `git log`). Porter du code de ZoneLock
-vers PixTray ne demande donc aucune gymnastique de licence : la GPL
-couvre naturellement les deux repos.
+ZoneLock and PixTray are both **GPL-3.0-or-later**, with `OhLasFar` as the
+only contributor (checked in `git log`). Porting code from ZoneLock to
+PixTray therefore needs no licence juggling: the GPL covers both repos.
 
-Contrainte si un contributeur externe rejoint ZoneLock un jour : son code
-reste GPL - compatible avec PixTray tant que PixTray reste GPL, mais le
-marquage de provenance reste obligatoire pour l'attribution.
+If an outside contributor ever joins ZoneLock: their code stays GPL,
+compatible with PixTray as long as PixTray stays GPL, but provenance
+marking is still required for attribution.
 
-## Inventaire des briques
+## Inventory
 
-| Brique ZoneLock | Fichier | Taille | Réutilisable pour | Verdict |
+| ZoneLock block | File | Size | Reusable for | Verdict |
 |---|---|---|---|---|
-| Enum moniteurs + DPI + EDID hw_id + détection interne/virtuel/clones | `monitor.rs` | 19 Ko | C1-C5 (capture par écran, `display_id`, `scale` dans `captures`), stable display identity | **Porter** |
-| Math de rectangles purs (testables sans session) | `rect.rs` | 7,8 Ko | partout (région, bounds, OCR boxes) | **Porter** (petit) |
-| `DWMWA_EXTENDED_FRAME_BOUNDS` = rect visible sans bordures invisibles ; `SWP_NOSENDCHANGING` | `place.rs` | 10 Ko | C4/C9 (capturer la vraie géométrie d'une fenêtre) | **Porter** (la partie bounds) |
-| Inspection fenêtre : rect, classe, exe, pid, `DWMWA_CLOAKED`, iconic, denylist de classes shell | `wininfo.rs` | 4,7 Ko | C4/C9 (capture fenêtre), outil MCP list-windows (M3), allowlist S1 | **Porter** |
-| Parser de raccourcis (`"Win+Alt+Z"` -> mods+VK), `vk_from_name`, `mods_held` (polling, combos réservés par l'OS) | `hotkeys.rs` | 10,7 Ko | H1/H2. Spec = `global-hotkey` crate pour les 2 hotkeys ; `mods_held` est le fallback pour combos que l'OS réserve | **Porter** (parse/labels ; pas RegisterHotKey) |
-| Overlay click-through multi-écrans (`WS_EX_TRANSPARENT`, layered, un HWND par moniteur) | `dragzones.rs` | 13 Ko | S3 indicateur visible pendant capture agent + C2 sélection de région (dim + rect) | **Porter le pattern** (egui peut aussi le faire, à trancher à C2) |
-| Fenêtre GDI "card" `WS_EX_NOACTIVATE` + `MA_NOACTIVATE` (jamais de focus) | `planprompt.rs`, `cheatsheet.rs`, `welcome.rs` | 10-14 Ko | S3 indicateur de capture non-intrusif | **Pattern** (code egui/Win32 à recréer) |
-| Manifest PerMonitorV2 + `winresource` + encodeur ICO (BGRA -> .ico) en build.rs | `build.rs`, `logo.rs`, `icon.rs` | 4 Ko | empaquetage exe + icône tray H5 | **Porter** (presque tel quel) |
-| Tray icon + menu + fenêtre message cachée, `UiCmd` | `tray.rs` | 12 Ko | H5. Spec suggère crate `tray-icon` ; ce code raw Win32 est le plan B éprouvé | **Référence** (décider à H5) |
-| WinEvent hook `WINEVENT_OUTOFCONTEXT` + boucle message dédiée + thread-local ctx | `watcher.rs` | 43 Ko | S-tasks (observer les fenêtres cibles), pattern sans injection déjà prouvé | **Pattern** |
-| `segoe(pt,w,dpi)` = `pt*dpi/72` (jamais /96), `GetDpiForWindow`, `WM_DPICHANGED`, `AdjustWindowRectExForDpi` | `uidraw.rs`, notes UI | 6,4 Ko | A* éditeur d'annotation, toute fenêtre custom | **Recettes DPI** (porter les formules, pas le code GDI) |
-| Autostart HKCU Run key sans admin | `autostart.rs` | 2,6 Ko | U1/U5 (lancer au login) | **Porter** |
-| WebView2 settings panel + `uimodel` | `webui.rs`, `uimodel.rs` | 26+37 Ko | Settings | **Non** - ADR-001 a choisi egui |
-| `update.rs` WinHTTP -> api.github.com | `update.rs` | 24,8 Ko | aucun | **Non** - zéro réseau par principe ; le jour où une update check existe, reprendre le pattern (SHA256SUMS, UA générique, opt-in) |
-| Log fichier minimal | `log.rs` | 2,5 Ko | - | **Non** - F6 livre tracing-appender |
-| Moteur zones/plans/mémoire/resnap/setups/drag-snap/unsnap | `engine.rs`, `plans.rs`, `memory.rs`, `resnap.rs`, `setups.rs`, `unsnap.rs`, `dragzones.rs` (logique), `state.rs`, `zones.rs`, `presets.rs`, `engine.rs` | ~90 Ko | aucun - logique métier ZoneLock | **Non** |
+| Monitor enumeration + DPI + EDID hw_id + internal / virtual / clone detection | `monitor.rs` | 19 KB | C1-C5 (per-screen capture, `display_id`, `scale` in `captures`), stable display identity | **Port** |
+| Pure rectangle maths (testable without a session) | `rect.rs` | 7.8 KB | everywhere (region, bounds, OCR boxes) | **Port** (small) |
+| `DWMWA_EXTENDED_FRAME_BOUNDS` = visible rect without invisible borders; `SWP_NOSENDCHANGING` | `place.rs` | 10 KB | C4/C9 (capture a window's real geometry) | **Port** (the bounds part) |
+| Window inspection: rect, class, exe, pid, `DWMWA_CLOAKED`, iconic, shell class deny list | `wininfo.rs` | 4.7 KB | C4/C9 (window capture), MCP list-windows tool (M3), S1 allow list | **Port** |
+| Shortcut parser (`"Win+Alt+Z"` -> mods + VK), `vk_from_name`, `mods_held` (polling, OS-reserved combos) | `hotkeys.rs` | 10.7 KB | H1/H2. Spec = `global-hotkey` crate for the 2 hotkeys; `mods_held` is the fallback for combos the OS reserves | **Port** (parse / labels; not RegisterHotKey) |
+| Click-through multi-screen overlay (`WS_EX_TRANSPARENT`, layered, one HWND per monitor) | `dragzones.rs` | 13 KB | S3 visible indicator during agent captures + C2 region selection (dim + rect) | **Port the pattern** (egui could do it too, decide at C2) |
+| GDI "card" window `WS_EX_NOACTIVATE` + `MA_NOACTIVATE` (never takes focus) | `planprompt.rs`, `cheatsheet.rs`, `welcome.rs` | 10-14 KB | S3 non-intrusive capture indicator | **Pattern** (egui / Win32 code to rewrite) |
+| PerMonitorV2 manifest + `winresource` + ICO encoder (BGRA -> .ico) in build.rs | `build.rs`, `logo.rs`, `icon.rs` | 4 KB | exe packaging + H5 tray icon | **Port** (almost as is) |
+| Tray icon + menu + hidden message window, `UiCmd` | `tray.rs` | 12 KB | H5. Spec suggests the `tray-icon` crate; this raw Win32 code is the proven plan B | **Reference** (decide at H5) |
+| WinEvent hook `WINEVENT_OUTOFCONTEXT` + dedicated message loop + thread-local ctx | `watcher.rs` | 43 KB | S tasks (watch target windows), injection-free pattern already proven | **Pattern** |
+| `segoe(pt,w,dpi)` = `pt*dpi/72` (never /96), `GetDpiForWindow`, `WM_DPICHANGED`, `AdjustWindowRectExForDpi` | `uidraw.rs`, UI notes | 6.4 KB | A* annotation editor, any custom window | **DPI recipes** (port the formulas, not the GDI code) |
+| HKCU Run key autostart without admin | `autostart.rs` | 2.6 KB | U1/U5 (start at login) | **Port** |
+| WebView2 settings panel + `uimodel` | `webui.rs`, `uimodel.rs` | 26+37 KB | Settings | Originally **No** (ADR-001 picked egui); later adopted, see the ADR-001 amendments |
+| `update.rs` WinHTTP -> api.github.com | `update.rs` | 24.8 KB | update check | Originally **No** (no network); later adopted as the only network exception (SHA256SUMS, generic UA, can be turned off) |
+| Minimal file log | `log.rs` | 2.5 KB | - | **No**: F6 ships tracing-appender |
+| Zones / plans / memory / resnap / setups / drag-snap / unsnap engine | `engine.rs`, `plans.rs`, `memory.rs`, `resnap.rs`, `setups.rs`, `unsnap.rs`, `dragzones.rs` (logic), `state.rs`, `zones.rs`, `presets.rs` | ~90 KB | none: ZoneLock business logic | **No** |
 
-## Décision
+## Decision
 
-**Copier/adapter fichier par fichier dans les crates PixTray concernés.
-Les deux projets étant GPL-3.0, le code porté garde sa licence telle
-quelle - pas de relicensing nécessaire. Pas de crate commun `lasfar-win`
-pour l'instant.**
+**Copy / adapt file by file into the relevant PixTray crates. Both projects
+being GPL-3.0, ported code keeps its licence as is: no relicensing needed.
+No shared `lasfar-win` crate for now.**
 
-Pourquoi pas de crate partagé maintenant :
-- ~6 modules utiles, dépendances windows-rs 0.62 vs windows-sys 0.61 à
-  traduire - le portage est déjà du travail, autant le faire dans le
-  style PixTray (unsafe deny + SAFETY, `thiserror`, `#[allow]` scopés).
-- Un crate commun crée un 3e artefact à versionner/publier entre deux
-  repos privés pour peu de code. À réévaluer si un 3e projet en a besoin.
-- Si `lasfar-win` voit le jour, il sera GPL-3.0 comme les deux consommateurs.
+Why no shared crate now:
+- ~6 useful modules, windows-rs 0.62 vs windows-sys 0.61 dependencies to
+  translate: porting is already work, better do it in PixTray style
+  (unsafe deny + SAFETY, `thiserror`, scoped `#[allow]`).
+- A shared crate creates a third artefact to version / publish between two
+  repos for little code. Re-evaluate if a third project needs it.
+- If `lasfar-win` ever exists, it will be GPL-3.0 like both consumers.
 
-Marquage au portage : commentaire `// ported from ZoneLock <file>`
-+ entrée dans ce fichier si la liste évolue.
+Marking when porting: a `// ported from ZoneLock <file>` comment + an entry
+in this file if the list changes.
 
-## Recettes non-code à garder en tête (de l'AGENTS.md ZoneLock)
+## Non-code recipes to keep in mind (from ZoneLock's AGENTS.md)
 
-- `Win+Alt+flèches` sont mangés par Windows 11 keyboard snap ; éviter
-  Ctrl+Alt+lettre (AltGr AZERTY) ; probe RegisterHotKey dans la session
-  interactive uniquement.
-- Toujours `SWP_NOACTIVATE` sur tout placement : jamais de vol de focus.
-- `WS_CHILD` exclu des fenêtres inspectées (enfants WebView2/Chromium).
-- Mesurer `DWMWA_EXTENDED_FRAME_BOUNDS` APRÈS restore d'une fenêtre
-  maximisée (~8 px de bordures invisibles sinon).
-- `OnceLock<T>` Send+Sync pour les statics de wndproc (un
-  AtomicIsize-pointer a déjà crashé ZoneLock sur WM_COMMAND).
-- Windows déplace les fenêtres AVANT que les WinEvents n'arrivent :
-  les resnaps doivent comparer rect+work+name+dpi, pas juste la rect.
+- `Win+Alt+arrows` are eaten by Windows 11 keyboard snap; avoid
+  Ctrl+Alt+letter (AltGr on AZERTY); probe RegisterHotKey in the
+  interactive session only.
+- Always `SWP_NOACTIVATE` on any placement: never steal focus.
+- `WS_CHILD` excluded from inspected windows (WebView2 / Chromium
+  children).
+- Measure `DWMWA_EXTENDED_FRAME_BOUNDS` AFTER restoring a maximized window
+  (~8 px of invisible borders otherwise).
+- `OnceLock<T>` Send+Sync for wndproc statics (an AtomicIsize pointer
+  already crashed ZoneLock on WM_COMMAND).
+- Windows moves windows BEFORE the WinEvents arrive: resnaps must compare
+  rect + work + name + dpi, not just the rect.

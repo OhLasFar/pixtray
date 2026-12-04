@@ -1,124 +1,120 @@
-# ADR-001 : Framework GUI - natif (egui) plutôt que Tauri 2
+# ADR-001: GUI framework - native (egui) rather than Tauri 2
 
-- Statut : proposé (à valider par LasFar)
-- Date : 2026-11-21
-- Tâche Asana : F3 · Spike GUI - Tauri 2 vs natif (egui / iced / Slint / GPUI)
+- Status: proposed (to be validated by LasFar), amended twice (below)
+- Date: 2026-11-21
+- Asana task: F3 · GUI spike - Tauri 2 vs native (egui / iced / Slint / GPUI)
 
-## Contexte
+## Context
 
-PixTray a trois surfaces UI : l'overlay de sélection de région (natif dans
-tous les cas, exigence F3), l'éditeur d'annotation (calques vectoriels,
-stylet, 144 Hz, pixels d'écran potentiellement sensibles), et le panneau
-Settings. L'app vit dans le tray en permanence : la RAM au repos compte.
-Cible : Windows 10 22H2+ / 11, dont des LTSC potentiellement sans WebView2.
+PixTray has three UI surfaces: the region selection overlay (native in any
+case, an F3 requirement), the annotation editor (vector layers, stylus,
+144 Hz, potentially sensitive screen pixels), and the Settings panel. The
+app lives in the tray all the time: idle RAM matters. Target: Windows 10
+22H2+ / 11, including LTSC builds that may lack WebView2.
 
-Deux prototypes jetables sous `spikes/` : `tauri-spike` (Tauri 2.12,
-Settings en WebView2) et `native-spike` (eframe/egui 0.37). L'overlay est
-le même code natif partagé (`overlay-common` : winit + layered window +
-tiny-skia), donc la latence raccourci→overlay est mesurée une fois sur le
-chemin réel.
+Two throwaway prototypes under `spikes/`: `tauri-spike` (Tauri 2.12,
+Settings in WebView2) and `native-spike` (eframe/egui 0.37). The overlay is
+the same shared native code (`overlay-common`: winit + layered window +
+tiny-skia), so the shortcut > overlay latency is measured once on the real
+path.
 
-## Mesures (box LasFar, Win11, 2 écrans 1920×1080, WebView2 v157)
+## Measurements (LasFar's machine, Win11, 2 screens 1920×1080, WebView2 v157)
 
-| Métrique | natif (egui 0.37) | Tauri 2.12 |
+| Metric | native (egui 0.37) | Tauri 2.12 |
 |---|---|---|
-| Binaire release | 15,4 Mo | 9,3 Mo |
-| RAM au repos (6 s) | ~192 Mo | ~341 Mo (incl. process WebView2) |
-| `APP_READY` (main → première frame) | ~486 ms | ~266 ms |
-| FPS de rafraîchissement UI | ~173 | ~240 |
-| Latence raccourci → overlay visible (médiane, 5 runs) | ~33 ms | ~32 ms (même code) |
-| Dépendance runtime | aucune | WebView2 (absent sur certains Win10 LTSC) |
+| Release binary | 15.4 MB | 9.3 MB |
+| Idle RAM (6 s) | ~192 MB | ~341 MB (incl. WebView2 processes) |
+| `APP_READY` (main > first frame) | ~486 ms | ~266 ms |
+| UI refresh FPS | ~173 | ~240 |
+| Shortcut > overlay visible latency (median, 5 runs) | ~33 ms | ~32 ms (same code) |
+| Runtime dependency | none | WebView2 (missing on some Win10 LTSC) |
 
-Cible F3 « < 150 ms » pour l'overlay : ~33 ms, largement atteinte dans les
-deux cas puisque le code est partagé. La fluide à 144 Hz est atteinte dans
-les deux cas aussi (173 / 240 FPS sur écran 240 Hz).
+F3 target "< 150 ms" for the overlay: ~33 ms, easily met in both cases
+since the code is shared. Smoothness at 144 Hz is met in both cases too
+(173 / 240 FPS on a 240 Hz screen).
 
-## Décision
+## Decision
 
-**Stack natif : egui 0.37 (eframe) + winit + wgpu pour le rendu temps réel,
-tiny-skia pour le composite logiciel de l'éditeur.**
+**Native stack: egui 0.37 (eframe) + winit + wgpu for real-time rendering,
+tiny-skia for the editor's software compositing.**
 
-Raisons décisives :
+Deciding reasons:
 
-1. **Les pixels capturés ne traversent jamais un moteur Chromium.** En mode
-   Tauri, chaque capture (contenu d'écran potentiellement sensible) devrait
-   passer dans le renderer WebView2 pour l'annotation. En natif, les buffers
-   restent dans notre process : cohérent avec le modèle de menace (S1) et le
-   masquage automatique (S3).
-2. **Zéro dépendance runtime.** Pas de WebView2 à déployer ni de mode
-   bootstrapper ; l'app marche sur Win10 LTSC et en environnement cloisonné.
-3. **RAM résidente inférieure** (~150 Mo de moins) pour un process tray
-   permanent.
-4. **Une seule stack** pour overlay, éditeur et settings : le canvas de
-   l'éditeur accède directement aux buffers de capture, sans sérialisation
-   IPC vers un WebView.
+1. **Captured pixels never go through a Chromium engine.** With Tauri,
+   every capture (potentially sensitive screen content) would go into the
+   WebView2 renderer for annotation. Natively, the buffers stay in our
+   process: consistent with the threat model (S1) and automatic masking
+   (S3).
+2. **No runtime dependency.** No WebView2 to deploy, no bootstrapper mode;
+   the app works on Win10 LTSC and in locked-down environments.
+3. **Lower resident RAM** (~150 MB less) for a permanent tray process.
+4. **A single stack** for overlay, editor and settings: the editor canvas
+   reaches the capture buffers directly, with no IPC serialization to a
+   WebView.
 
-Contreparties acceptées :
+Accepted trade-offs:
 
-- egui : theming, i18n et accessibilité moins riches que le web ; API en
-  évolution rapide (0.37 a renommé `App::update` → `ui` et refondu les
-  panels, constaté pendant le spike). On épinglera les versions.
-- egui 0.37 exige rustc ≥ 1.95 : monter `rust-toolchain.toml` à 1.100.0 et
-  la MSRV workspace à 1.95 lorsque `pixtray-app` adopte egui (la CI suit
-  `rust-toolchain.toml`).
-- Binaire plus lourd (+6 Mo) - acceptable.
+- egui: theming, i18n and accessibility are poorer than the web; the API
+  moves fast (0.37 renamed `App::update` > `ui` and reworked panels, seen
+  during the spike). Versions will be pinned.
+- egui 0.37 requires rustc ≥ 1.95: raise `rust-toolchain.toml` to 1.100.0
+  and the workspace MSRV to 1.95 when `pixtray-app` adopts egui (CI
+  follows `rust-toolchain.toml`).
+- Heavier binary (+6 MB): acceptable.
 
-Tauri reste le plan B documenté : si un point dur bloque egui (cf. E2 :
-« si le spike GUI prend plus d'une semaine, on prend Tauri »), Settings et
-historique se portent en WebView sans toucher à l'overlay ni au core.
+Tauri stays the documented plan B: if a hard problem blocks egui (see E2:
+"if the GUI spike takes more than a week, take Tauri"), Settings and
+history move to a WebView without touching the overlay or the core.
 
-## Alternatives écartées
+## Rejected alternatives
 
-- **iced 0.14** : multi-fenêtre et cas d'usage overlay moins éprouvés ;
-  boucle Elm superflue pour un éditeur canvas.
-- **Slint 1.19** : licence (GPL-3.0 / royalty-free / commerciale)
-  incompatible avec notre `cargo-deny` et la distribution MIT/Apache ;
-  DSL hors Rust.
-- **GPUI 0.2** : support Windows jeune, écosystème mince ; choix risqué
-  pour un side project solo (Cap l'a fait avec une équipe dédiée).
+- **iced 0.14**: multi-window and overlay use cases less proven; the Elm
+  loop is overkill for a canvas editor.
+- **Slint 1.19**: licence (GPL-3.0 / royalty-free / commercial)
+  incompatible with our `cargo-deny` and MIT/Apache distribution; DSL
+  outside Rust.
+- **GPUI 0.2**: young Windows support, thin ecosystem; risky for a solo
+  side project (Cap did it with a dedicated team).
 
-## Conséquences
+## Consequences
 
-- `pixtray-app` : shell eframe (tray via `tray-icon`, multi-fenêtre pour
-  l'éditeur et Settings).
-- L'overlay reprendra le code éprouvé dans `spikes/overlay-common`
-  (une fenêtre layered par écran, `UpdateLayeredWindow`, entrée
-  Per-Monitor-V2).
-- Saisie stylet : pression via les événements winit ; à valider sur
-  hardware (cas limite F3, non testé faute de stylet).
-- `spikes/` reste dans le repo à titre documentaire ; aucun de ces crates
-  ne sera publié ni empaqueté.
+- `pixtray-app`: eframe shell (tray through `tray-icon`, multi-window for
+  the editor and Settings).
+- The overlay reuses the code proven in `spikes/overlay-common` (one
+  layered window per screen, `UpdateLayeredWindow`, Per-Monitor-V2 input).
+- Stylus input: pressure through winit events; to validate on hardware
+  (F3 edge case, not tested for lack of a stylus).
+- `spikes/` stays in the repo as documentation; none of these crates is
+  published or packaged.
 
-## Amendement 2026-11-26 : fenêtre PixTray en WebView2 (U2)
+## Amendment 2026-11-26: PixTray window in WebView2 (U2)
 
-Demande de LasFar : une interface comme ZoneLock (même système visuel,
-en rose électrique) et un historique en vraie galerie (miniatures,
-sélection multiple, dossiers, renommage). La fenêtre « PixTray »
-(captures + réglages) passe donc en page WebView2 compilée dans l'exe
-(`crates/pixtray-app/src/web/app.html`, `webui.rs`), comme ZoneLock.
+LasFar's request: an interface like ZoneLock (same visual system, in
+electric pink) and a history that is a real gallery (thumbnails,
+multi-select, folders, rename). The "PixTray" window (captures + settings)
+therefore becomes a WebView2 page compiled into the exe
+(`crates/pixtray-app/src/web/app.html`, `webui.rs`), like ZoneLock.
 
-- Ce qui ne change pas : l'overlay et l'éditeur restent natifs
-  (winit + tiny-skia), le tray aussi. Le binaire n'embarque aucun
-  navigateur : il utilise le runtime WebView2 de Windows.
-- Coût RAM : la fenêtre tourne dans son propre process (`pixtray ui`),
-  WebView2 n'existe que tant qu'elle est ouverte. Le tray au repos ne
-  paie rien.
-- Zéro réseau : page chargée par `NavigateToString`, toute navigation
-  annulée, CSP `default-src 'none'`, images servies par deux mappings
-  de dossiers locaux (`thumbs.pixtray`, `captures.pixtray`), réseau de
-  fond du navigateur coupé (`--disable-background-networking`...).
-- Sans runtime WebView2 (certains LTSC) : les réglages egui de cet ADR
-  restent le repli, la galerie ouvre l'Explorateur.
+- What does not change: the overlay stays native (winit + tiny-skia), and
+  so does the tray. The binary ships no browser: it uses the Windows
+  WebView2 runtime.
+- RAM cost: the window runs in its own process (`pixtray ui`); WebView2
+  only exists while it is open. The idle tray pays nothing.
+- No network: page loaded with `NavigateToString`, every navigation
+  cancelled, CSP `default-src 'none'`, images served by two local folder
+  mappings (`thumbs.pixtray`, `captures.pixtray`), the browser's
+  background networking turned off (`--disable-background-networking`...).
+- Without the WebView2 runtime (some LTSC): this ADR's egui settings stay
+  the fallback, and the gallery opens Explorer.
 
-## Amendement 2026-12-04 : éditeur en WebView2 (PixTray Studio)
+## Amendment 2026-12-04: editor in WebView2 (PixTray Studio)
 
-Retour de LasFar : l'éditeur natif n'était pas assez fluide ni assez
-complet (le flou n'apparaissait qu'au relâchement, barre de boutons
-texte). L'éditeur devient une page WebView2 (`studio.rs`,
-`web/studio.html`) : canvas accéléré, aperçu en direct de tous les
-objets y compris flou / pixelisation / masque, palette d'outils,
-barre d'options, calques, étapes, poignées, zoom et déplacement fluides,
-pression du stylet (Pointer Events). Le document reste le même
-`.pixtray.json` ; **l'export passe toujours par `pixtray-annotate`**
-(Rust), donc l'image enregistrée est celle que voient les agents.
-L'éditeur winit + tiny-skia reste le repli sans WebView2.
+LasFar's feedback: the native editor was neither smooth nor complete
+enough (blur only appeared on release, a bar of text buttons). The editor
+becomes a WebView2 page (`studio.rs`, `web/studio.html`): accelerated
+canvas, live preview of every object including blur / pixelate / mask,
+tool palette, options bar, layers, steps, handles, smooth zoom and pan,
+stylus pressure (Pointer Events). The document is still the same
+`.pixtray.json`; **export always goes through `pixtray-annotate`** (Rust),
+so the saved image is the one agents see. The winit + tiny-skia editor
+stays the fallback without WebView2.

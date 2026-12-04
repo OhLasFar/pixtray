@@ -1,5 +1,5 @@
 //! Updates from GitHub releases (same method as `ZoneLock`): check at
-//! most once a day (Settings > Général can turn it off) or on demand,
+//! most once a day (Settings > General can turn it off) or on demand,
 //! download `pixtray.exe`, verify it against the release's
 //! `SHA256SUMS.txt`, swap it in place, restart.
 //!

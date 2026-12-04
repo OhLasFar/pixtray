@@ -19,7 +19,7 @@ by `--self-test-overlay`.
 ## Triggers
 
 - `Ctrl+Shift+F10` global hotkey (registered while either app runs)
-- "Simuler la capture de région" button in each settings mock
+- "Simulate region capture" button (French label in the mock) in each settings mock
 - `Esc` or mouse release dismisses the overlay
 
 ## Bench

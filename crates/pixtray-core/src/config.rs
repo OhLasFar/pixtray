@@ -512,7 +512,7 @@ fn write_atomic(path: &Path, contents: &str) -> Result<()> {
 }
 
 /// Live config that reloads itself when the file changes on disk
-/// ("rechargé à chaud"). Cheap: one `stat` per `get()`, parsed only on
+/// ("hot reloaded"). Cheap: one `stat` per `get()`, parsed only on
 /// change. A corrupt reload recovers exactly like [`load_or_create`].
 pub struct ConfigHandle {
     path: PathBuf,

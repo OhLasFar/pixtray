@@ -1,7 +1,7 @@
 //! Native region-selection overlay shared by the two F3 GUI spikes.
 //!
 //! The selection overlay is native in *both* candidate architectures (task F3:
-//! "L'overlay de sélection est natif dans tous les cas"), so both spikes drive
+//! "the selection overlay is native in every case"), so both spikes drive
 //! this exact code. What differs is the settings/editor stack around it.
 //!
 //! One topmost layered window per monitor, per-pixel alpha via

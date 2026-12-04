@@ -5,4 +5,4 @@ claude mcp add --scope user pixtray -- "C:\Program Files\PixTray\pixtray.exe" mc
 claude mcp list
 ```
 
-Doc : https://docs.claude.com/en/docs/claude-code/mcp
+Docs: https://docs.claude.com/en/docs/claude-code/mcp

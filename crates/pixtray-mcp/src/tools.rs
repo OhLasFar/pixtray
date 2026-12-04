@@ -381,16 +381,14 @@ pub fn all() -> Vec<ToolDef> {
                 }),
                 &["title", "what_happened"],
             ),
-            output: Some(
-                json!({"type": "object", "properties": {
+            output: Some(json!({"type": "object", "properties": {
                     "repo": {"type": "string"},
                     "title": {"type": "string"},
                     "body": {"type": "string"},
                     "labels": {"type": "array", "items": {"type": "string"}},
                     "gh_command": {"type": "string"},
                     "new_issue_url": {"type": "string"}
-                }, "required": ["repo", "title", "body", "gh_command", "new_issue_url"]}),
-            ),
+                }, "required": ["repo", "title", "body", "gh_command", "new_issue_url"]})),
             read_only: true,
         },
     ]

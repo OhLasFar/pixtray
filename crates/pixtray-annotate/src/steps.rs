@@ -56,7 +56,7 @@ pub fn annotations(doc: &Document) -> Vec<Annotation> {
 }
 
 /// Markdown list for the clipboard:
-/// `1. (x=120,y=340) Le bouton Login ne réagit pas.`
+/// `1. (x=120,y=340) The Login button does not respond.`
 pub fn markdown(anns: &[Annotation]) -> String {
     use std::fmt::Write as _;
     anns.iter().fold(String::new(), |mut out, a| {
@@ -80,7 +80,7 @@ mod tests {
                 n: 1,
                 at: Pt::new(120.0, 140.0),
                 bbox: Some(RectF::new(100.0, 120.0, 40.0, 40.0)),
-                comment: Some("Le bouton Login ne réagit pas.".into()),
+                comment: Some("The Login button does not respond.".into()),
             },
             Style::default(),
         );
@@ -116,7 +116,7 @@ mod tests {
         let d = doc_with_step();
         assert_eq!(
             markdown(&annotations(&d)),
-            "1. (x=120,y=140) Le bouton Login ne réagit pas.\n"
+            "1. (x=120,y=140) The Login button does not respond.\n"
         );
     }
 }

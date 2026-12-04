@@ -1,37 +1,40 @@
-# Connecter un agent à PixTray
+# Connecting an agent to PixTray
 
-PixTray expose un serveur MCP **stdio** : le client lance `pixtray.exe mcp`.
-Le plus simple : tray > **Connecter un agent…** (Settings > Agents), qui
-copie la commande, écrit la config (sauvegarde + diff affichés avant) et
-teste la connexion (`tools/list`). En ligne de commande :
+PixTray exposes a **stdio** MCP server: the client starts `pixtray.exe mcp`.
+The easiest way: tray > **Connect an agent…** (Settings > Agents), which
+copies the command, writes the config (backup + diff shown first) and tests
+the connection (`tools/list`). From the command line:
 
 ```powershell
-pixtray connect                 # toutes les commandes
-pixtray connect codex --write   # écrit ~/.codex/config.toml (avec sauvegarde)
-pixtray connect --test          # lance pixtray mcp et liste les outils
+pixtray connect                 # every command
+pixtray connect codex --write   # writes ~/.codex/config.toml (with a backup)
+pixtray connect --test          # starts pixtray mcp and lists the tools
 ```
 
-Puis **activez les agents** (tray > Autoriser les agents, ou Settings >
-Agents). Tant que c'est OFF, chaque outil répond `MCP_DISABLED` ; pas besoin
-de redémarrer le client après activation.
+Then **turn agents on** (tray > Allow agents, or Settings > Agents). While
+it is OFF, every tool answers `MCP_DISABLED`; no need to restart the client
+after turning it on.
 
-| Client | Fiche | Méthode |
+| Client | Page | Method |
 |---|---|---|
-| Claude Code | [claude-code.md](claude-code.md) | commande |
-| Claude Desktop | [claude-desktop.md](claude-desktop.md) | fichier JSON |
-| Codex CLI | [codex.md](codex.md) | commande ou TOML |
-| Cursor | [cursor.md](cursor.md) | fichier JSON |
-| Gemini CLI | [gemini.md](gemini.md) | commande ou JSON |
-| VS Code | [vscode.md](vscode.md) | commande |
-| Grok Build | [grok-build.md](grok-build.md) | commande ou TOML |
+| Claude Code | [claude-code.md](claude-code.md) | command |
+| Claude Desktop | [claude-desktop.md](claude-desktop.md) | JSON file |
+| Codex CLI | [codex.md](codex.md) | command or TOML |
+| Cursor | [cursor.md](cursor.md) | JSON file |
+| Gemini CLI | [gemini.md](gemini.md) | command or JSON |
+| VS Code | [vscode.md](vscode.md) | command |
+| Grok Build | [grok-build.md](grok-build.md) | command or TOML |
 
-Formats vérifiés dans la doc officielle de chaque client le 22/11/2026.
-Si un client change de format, suivez le lien « doc » de sa fiche.
+Formats checked against each client's official docs on 2026-11-22. If a
+client changes its format, follow the "docs" link on its page.
 
-## Scénarios de test manuel (M12)
+## Manual test scenarios (M12)
 
-1. « Capture la fenêtre de VS Code » → `list_windows` puis `capture` (window).
-2. « Lis mon dernier bundle » → `bundle_list` / `bundle_get` (un seul appel).
-3. « Mets Chrome au premier plan puis capture-le » → confirmation PixTray,
+1. "Capture the VS Code window" > `list_windows` then `capture` (window).
+2. "Read my last bundle" > `bundle_list` / `bundle_get` (a single call).
+3. "Bring Chrome to the front then capture it" > PixTray confirmation,
    `focus_window`, `capture`, `restore_focus`.
-4. Une fenêtre KeePass ouverte n'apparaît jamais (ni liste ni capture).
+4. An open KeePass window never shows up (neither in the list nor in a
+   capture).
+5. A PixTray tool fails > the agent offers `report_bug`, shows the English
+   report and files it only with the user's OK.
