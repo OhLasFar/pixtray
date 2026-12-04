@@ -2,7 +2,7 @@ name: Release
 
 # Pushing a tag `v*` builds the Windows release on GitHub (not on the
 # developer's laptop) and publishes it. Tags with a `-` (v0.1.0-beta.1)
-# are published as pre-releases.
+# are published as pre-releases. Tag a commit only once its CI is green.
 
 on:
   push:
@@ -28,8 +28,15 @@ jobs:
           $ver = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
           if ($tag -ne $ver) { throw "tag v$tag does not match Cargo.toml version $ver" }
 
-      - name: Test
-        run: cargo test --workspace --release
+      - name: CI is green on this commit
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The CI workflow runs every test (debug, nextest) on main; the
+          # release only ships a commit it already validated.
+          $runs = gh run list --workflow ci.yml --commit "${{ github.sha }}" --json conclusion --jq '.[].conclusion'
+          if (-not ($runs -contains "success")) { throw "CI is not green on ${{ github.sha }} (got: $runs)" }
 
       - name: Build
         run: cargo build --release -p pixtray-cli --locked
