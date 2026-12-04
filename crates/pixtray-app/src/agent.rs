@@ -192,6 +192,7 @@ impl Agents {
             "bundle_get" => self.bundle_get(&cfg, args, tr),
             "bundle_list" => self.bundle_list(args),
             "get_annotations" => self.get_annotations(args),
+            "annotate_capture" => self.annotate_capture(client, &cfg, args, tr),
             other => Err(err("NOT_FOUND", format!("unknown tool {other}"))),
         }
     }
@@ -1323,6 +1324,217 @@ impl Agents {
     }
 }
 
+impl Agents {
+    /// Draw agent shapes on a capture (same engine and document as the
+    /// editor). Never touches the user's apps: it writes an annotated
+    /// copy and the editable `.pixtray.json` next to the capture.
+    #[allow(clippy::too_many_lines)]
+    fn annotate_capture(
+        &self,
+        client: &str,
+        cfg: &Config,
+        args: &Value,
+        tr: &mut Trace,
+    ) -> ToolResult {
+        let id = args
+            .get("capture_id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| err("INVALID_ARGUMENT", "capture_id is required"))?;
+        let shapes = args
+            .get("shapes")
+            .and_then(Value::as_array)
+            .filter(|a| !a.is_empty() && a.len() <= 200)
+            .ok_or_else(|| err("INVALID_ARGUMENT", "shapes: 1 to 200 objects"))?;
+        let policy = Self::policy(cfg)?;
+        let red = Self::redactor(cfg)?;
+        let store = self.store()?;
+        let c = store
+            .get_capture(id)
+            .map_err(|e| err("INTERNAL", e.to_string()))?
+            .ok_or_else(|| err("NOT_FOUND", "no capture with this id"))?;
+        if !Self::capture_allowed(client, &policy, &c) {
+            return Err(err(
+                "DENIED_BY_POLICY",
+                "this capture shows a window hidden from agents",
+            ));
+        }
+        // Annotating an annotated copy edits its source document instead.
+        let source = c
+            .path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .and_then(|s| s.strip_suffix("-annot"))
+            .map(|base| c.path.with_file_name(format!("{base}.png")))
+            .filter(|p| p.is_file())
+            .unwrap_or_else(|| c.path.clone());
+        let src = image::open(&source)
+            .map_err(|e| err("INTERNAL", format!("cannot read the capture: {e}")))?
+            .to_rgba8();
+        let (w, h) = src.dimensions();
+        let img = Image::new(w, h, src.into_raw()).map_err(|e| err("INTERNAL", e.to_string()))?;
+        let doc_file = crate::editor::doc_path(&source);
+        let replace = args
+            .get("replace")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let mut doc = (!replace)
+            .then(|| std::fs::read_to_string(&doc_file).ok())
+            .flatten()
+            .and_then(|s| pixtray_annotate::Document::from_json(&s).ok())
+            .filter(|d| (d.source.w, d.source.h) == (w, h))
+            .unwrap_or_else(|| pixtray_annotate::Document::new(w, h));
+        for (i, v) in shapes.iter().enumerate() {
+            let next = doc
+                .objects
+                .iter()
+                .filter(|o| matches!(o.shape, pixtray_annotate::Shape::Step { .. }))
+                .count() as u32
+                + 1;
+            let (shape, style) = agent_shape(v, next)
+                .map_err(|e| err("INVALID_ARGUMENT", format!("shapes[{i}]: {e}")))?;
+            let o = doc.make(shape, style);
+            doc.objects.push(o);
+        }
+        let out_img =
+            pixtray_annotate::render(&doc, &img).map_err(|e| err("INTERNAL", e.to_string()))?;
+        let out = crate::editor::annotated_path(&source);
+        let png = out_img
+            .encode_png()
+            .map_err(|e| err("INTERNAL", e.to_string()))?;
+        std::fs::write(&out, &png).map_err(|e| err("INTERNAL", e.to_string()))?;
+        let json = doc.to_json().map_err(|e| err("INTERNAL", e.to_string()))?;
+        std::fs::write(&doc_file, json).map_err(|e| err("INTERNAL", e.to_string()))?;
+        // One gallery row per annotated file: reuse it on re-annotation.
+        let existing = store
+            .list_captures(u32::MAX)
+            .unwrap_or_default()
+            .into_iter()
+            .find(|x| x.path == out)
+            .map(|x| x.id);
+        let new_id = match existing {
+            Some(id) => id,
+            None => store
+                .insert_capture(&pixtray_store::NewCapture {
+                    kind: pixtray_store::CaptureKind::Image,
+                    path: out.clone(),
+                    w: Some(out_img.w),
+                    h: Some(out_img.h),
+                    scale: c.scale,
+                    window_title: c.window_title.clone(),
+                    window_process: c.window_process.clone(),
+                    source: pixtray_store::Source::Agent(client.to_string()),
+                    sha256: pixtray_store::Store::sha256_file(&out).ok(),
+                    ..Default::default()
+                })
+                .map_err(|e| err("INTERNAL", e.to_string()))?,
+        };
+        let _ = std::fs::remove_file(crate::gallery::thumb_path(&self.root, &new_id));
+        tr.target = Some(format!("capture {id}"));
+
+        let include = args
+            .get("include_image")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+        let max = args
+            .get("max_size")
+            .and_then(Value::as_u64)
+            .unwrap_or(1568)
+            .clamp(64, 8192) as u32;
+        let mut images = Vec::new();
+        let mut small = (out_img.w, out_img.h);
+        let mut factor = 1.0;
+        if include {
+            // The agent sees the annotated copy through the same masking.
+            let (masked, rcount) = self.load_masked(&out, cfg, &red)?;
+            tr.redactions = rcount;
+            let (s, f, data, mime) = agent_copy(&masked, max, "webp", 80, None)?;
+            (small, factor) = (s, f);
+            tr.bytes = data.len() as u64;
+            images.push(json!({"data": data, "mime": mime}));
+        }
+        if cfg.security.notify_agent_captures {
+            notify(&format!("{client} a annoté une capture"));
+        }
+        Ok(answer(
+            format!(
+                "{} shape(s) drawn. Annotated copy: {}",
+                shapes.len(),
+                out.display()
+            ),
+            json!({
+                "capture_id": new_id,
+                "source_capture_id": id,
+                "path": out.display().to_string(),
+                "objects": doc.objects.len(),
+                "w": small.0,
+                "h": small.1,
+                "original_w": out_img.w,
+                "original_h": out_img.h,
+                "scale_factor_applied": factor,
+                "annotations": pixtray_annotate::steps::annotations(&doc),
+            }),
+            images,
+            vec![link(&out, "image/png")],
+        ))
+    }
+}
+
+/// One agent shape (`{"type": "rect", "rect": {...}, "color": "#ff0000"}`)
+/// to the editor model. Colours may be `#RRGGBB(AA)` strings; steps are
+/// numbered from `next_step` when `n` is absent.
+fn agent_shape(
+    v: &Value,
+    next_step: u32,
+) -> Result<(pixtray_annotate::Shape, pixtray_annotate::Style), String> {
+    use pixtray_annotate::{Color, Style};
+    let mut o = v.as_object().cloned().ok_or("expected an object")?;
+    let color = |v: Option<Value>| -> Result<Option<Color>, String> {
+        match v {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(s)) => Color::parse_hex(&s)
+                .map(Some)
+                .ok_or(format!("bad colour {s}")),
+            Some(other) => serde_json::from_value(other)
+                .map(Some)
+                .map_err(|e| e.to_string()),
+        }
+    };
+    let mut style = Style::default();
+    if let Some(c) = color(o.remove("color"))? {
+        style.color = c;
+    }
+    if let Some(wd) = o.remove("width").and_then(|w| w.as_f64()) {
+        style.width = (wd as f32).clamp(1.0, 40.0);
+    }
+    style.fill = color(o.remove("fill"))?;
+    for key in ["bubble", "outline"] {
+        if let Some(c) = color(o.remove(key))? {
+            o.insert(
+                key.into(),
+                serde_json::to_value(c).map_err(|e| e.to_string())?,
+            );
+        }
+    }
+    match o.get("type").and_then(Value::as_str) {
+        Some("step") => {
+            o.entry("n").or_insert(json!(next_step));
+        }
+        Some("text") => {
+            o.entry("size").or_insert(json!(28.0));
+        }
+        Some("blur") => {
+            o.entry("sigma").or_insert(json!(12.0));
+        }
+        Some("pixelate") => {
+            o.entry("block").or_insert(json!(14));
+        }
+        _ => {}
+    }
+    let shape: pixtray_annotate::Shape =
+        serde_json::from_value(Value::Object(o)).map_err(|e| e.to_string())?;
+    Ok((shape, style))
+}
+
 // ----- free helpers -----------------------------------------------------
 
 fn answer(text: String, structured: Value, images: Vec<Value>, links: Vec<Value>) -> Value {
@@ -1705,6 +1917,45 @@ mod tests {
         assert_eq!(parse_hwnd("0x3A0B2").ok(), Some(0x3A0B2));
         assert_eq!(parse_hwnd("1234").ok(), Some(1234));
         assert!(parse_hwnd("zz").is_err());
+    }
+
+    #[test]
+    fn agent_shapes_map_to_the_editor_model() {
+        use pixtray_annotate::Shape;
+        let (s, st) = agent_shape(
+            &json!({"type": "rect", "rect": {"x": 10, "y": 20, "w": 30, "h": 40}, "color": "#00ff00", "width": 6}),
+            1,
+        )
+        .expect("rect");
+        assert!(matches!(s, Shape::Rect { .. }));
+        assert_eq!((st.color.g, st.width), (255, 6.0));
+        let (s, _) = agent_shape(
+            &json!({"type": "step", "at": {"x": 5, "y": 5}, "comment": "ici"}),
+            3,
+        )
+        .expect("step");
+        assert!(matches!(s, Shape::Step { n: 3, .. }));
+        let (s, _) = agent_shape(
+            &json!({"type": "blur", "rect": {"x": 0, "y": 0, "w": 9, "h": 9}}),
+            1,
+        )
+        .expect("blur");
+        assert!(matches!(s, Shape::Blur { .. }));
+        let (s, _) = agent_shape(
+            &json!({"type": "text", "at": {"x": 1, "y": 1}, "text": "Bug", "bubble": "#ffffff"}),
+            1,
+        )
+        .expect("text");
+        assert!(matches!(
+            s,
+            Shape::Text {
+                bubble: Some(_),
+                ..
+            }
+        ));
+        assert!(agent_shape(&json!({"type": "click", "at": {"x": 1, "y": 1}}), 1).is_err());
+        assert!(agent_shape(&json!({"type": "rect"}), 1).is_err());
+        assert!(agent_shape(&json!({"type": "rect", "rect": {"x": 0, "y": 0, "w": 1, "h": 1}, "color": "rouge"}), 1).is_err());
     }
 
     #[test]

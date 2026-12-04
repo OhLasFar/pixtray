@@ -94,3 +94,70 @@ pub fn focus(hwnd: u64, restore_if_minimized: bool, maximize: bool) -> bool {
     std::thread::sleep(std::time::Duration::from_millis(60));
     foreground() == hwnd
 }
+
+/// Full executable path of the process owning `hwnd`.
+pub fn process_exe(hwnd: u64) -> Option<String> {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        QueryFullProcessImageNameW,
+    };
+    let mut pid: u32 = 0;
+    // SAFETY: opaque handle, `pid` is a valid out pointer.
+    unsafe { GetWindowThreadProcessId(h(hwnd), &raw mut pid) };
+    if pid == 0 {
+        return None;
+    }
+    // SAFETY: plain call; a null handle is checked below.
+    let proc = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if proc.is_null() {
+        return None;
+    }
+    let mut buf = [0u16; 1024];
+    let mut len = u32::try_from(buf.len()).unwrap_or(0);
+    // SAFETY: `buf` holds `len` u16s; `proc` is a live handle closed below.
+    let ok = unsafe {
+        QueryFullProcessImageNameW(proc, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &raw mut len)
+    };
+    // SAFETY: handle from OpenProcess above, closed exactly once.
+    unsafe { CloseHandle(proc) };
+    (ok != 0).then(|| String::from_utf16_lossy(&buf[..len as usize]))
+}
+
+/// Window class name (`Shell_TrayWnd` for the taskbar).
+pub fn class_name(hwnd: u64) -> String {
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetClassNameW;
+    let mut buf = [0u16; 256];
+    // SAFETY: `buf` holds 256 u16s, the length passed.
+    let n = unsafe { GetClassNameW(h(hwnd), buf.as_mut_ptr(), 256) };
+    String::from_utf16_lossy(&buf[..usize::try_from(n).unwrap_or(0)])
+}
+
+/// The app the user was in: the foreground window unless it is the
+/// taskbar, the tray overflow, the desktop or `PixTray` itself.
+pub fn user_app() -> Option<(u64, String)> {
+    let hwnd = foreground();
+    if hwnd == 0 {
+        return None;
+    }
+    let class = class_name(hwnd);
+    if matches!(
+        class.as_str(),
+        "Shell_TrayWnd"
+            | "Shell_SecondaryTrayWnd"
+            | "NotifyIconOverflowWindow"
+            | "TopLevelWindowForOverflowXamlIsland"
+            | "Progman"
+            | "WorkerW"
+            | "#32768"
+            | "Windows.UI.Core.CoreWindow"
+    ) {
+        return None;
+    }
+    let exe = process_exe(hwnd)?;
+    let me = std::env::current_exe().ok()?;
+    if std::path::Path::new(&exe) == me.as_path() {
+        return None;
+    }
+    Some((hwnd, exe))
+}

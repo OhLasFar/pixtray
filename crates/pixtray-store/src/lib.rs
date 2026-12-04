@@ -413,6 +413,34 @@ impl Store {
             unlink_failures,
         })
     }
+
+    /// Delete one capture row and return it (the caller removes the file:
+    /// the gallery also cleans sidecars and thumbnails). `None` when the
+    /// id is unknown.
+    pub fn delete_capture(&self, id: &str) -> Result<Option<Capture>> {
+        let Some(cap) = self.get_capture(id)? else {
+            return Ok(None);
+        };
+        self.conn
+            .execute("DELETE FROM captures WHERE id = ?1", [id])
+            .map_err(map_db_err)?;
+        Ok(Some(cap))
+    }
+
+    /// Point a capture at a new file location after a rename or a move.
+    pub fn set_capture_path(&self, id: &str, path: &Path) -> Result<()> {
+        let n = self
+            .conn
+            .execute(
+                "UPDATE captures SET path = ?1 WHERE id = ?2",
+                rusqlite::params![store_path(&self.root, path), id],
+            )
+            .map_err(map_db_err)?;
+        if n == 0 {
+            return Err(Error::Decode(format!("no capture {id}")));
+        }
+        Ok(())
+    }
 }
 
 /// Column list shared by the SELECT helpers (mirrors `row_to_capture`).

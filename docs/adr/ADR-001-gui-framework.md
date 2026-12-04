@@ -88,3 +88,37 @@ historique se portent en WebView sans toucher à l'overlay ni au core.
   hardware (cas limite F3, non testé faute de stylet).
 - `spikes/` reste dans le repo à titre documentaire ; aucun de ces crates
   ne sera publié ni empaqueté.
+
+## Amendement 2026-11-26 : fenêtre PixTray en WebView2 (U2)
+
+Demande de LasFar : une interface comme ZoneLock (même système visuel,
+en rose électrique) et un historique en vraie galerie (miniatures,
+sélection multiple, dossiers, renommage). La fenêtre « PixTray »
+(captures + réglages) passe donc en page WebView2 compilée dans l'exe
+(`crates/pixtray-app/src/web/app.html`, `webui.rs`), comme ZoneLock.
+
+- Ce qui ne change pas : l'overlay et l'éditeur restent natifs
+  (winit + tiny-skia), le tray aussi. Le binaire n'embarque aucun
+  navigateur : il utilise le runtime WebView2 de Windows.
+- Coût RAM : la fenêtre tourne dans son propre process (`pixtray ui`),
+  WebView2 n'existe que tant qu'elle est ouverte. Le tray au repos ne
+  paie rien.
+- Zéro réseau : page chargée par `NavigateToString`, toute navigation
+  annulée, CSP `default-src 'none'`, images servies par deux mappings
+  de dossiers locaux (`thumbs.pixtray`, `captures.pixtray`), réseau de
+  fond du navigateur coupé (`--disable-background-networking`...).
+- Sans runtime WebView2 (certains LTSC) : les réglages egui de cet ADR
+  restent le repli, la galerie ouvre l'Explorateur.
+
+## Amendement 2026-12-04 : éditeur en WebView2 (PixTray Studio)
+
+Retour de LasFar : l'éditeur natif n'était pas assez fluide ni assez
+complet (le flou n'apparaissait qu'au relâchement, barre de boutons
+texte). L'éditeur devient une page WebView2 (`studio.rs`,
+`web/studio.html`) : canvas accéléré, aperçu en direct de tous les
+objets y compris flou / pixelisation / masque, palette d'outils,
+barre d'options, calques, étapes, poignées, zoom et déplacement fluides,
+pression du stylet (Pointer Events). Le document reste le même
+`.pixtray.json` ; **l'export passe toujours par `pixtray-annotate`**
+(Rust), donc l'image enregistrée est celle que voient les agents.
+L'éditeur winit + tiny-skia reste le repli sans WebView2.

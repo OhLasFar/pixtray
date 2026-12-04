@@ -16,6 +16,10 @@ use std::path::Path;
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
+    /// Internal: started by an update; waits for the old process (pid)
+    /// to exit, removes the old exe, then runs the tray app.
+    #[arg(long, value_name = "PID", hide = true)]
+    after_update: Option<u32>,
 }
 
 #[derive(Subcommand)]
@@ -69,7 +73,17 @@ enum Command {
         #[arg(long)]
         name: Option<String>,
     },
-    /// Open the Settings window (U1).
+    /// Open the `PixTray` window: capture gallery + settings (U1/U2).
+    Ui {
+        /// Page: captures, bundles, general, capture, shortcuts, profile,
+        /// agents, security, storage, about.
+        #[arg(long, default_value = "captures")]
+        page: String,
+        /// Capture file to select and scroll to in the gallery.
+        #[arg(long)]
+        select: Option<std::path::PathBuf>,
+    },
+    /// Open the settings (the `PixTray` window on a settings page).
     Settings {
         /// Tab to open: general, capture, shortcuts, clipboard, bundles,
         /// agents, security, storage, about.
@@ -112,6 +126,10 @@ fn main() -> Result<()> {
     // data root). Subcommands log to stderr: stdout is reserved for the
     // MCP protocol and scriptable output.
     if cli.command.is_none() {
+        #[cfg(target_os = "windows")]
+        if let Some(pid) = cli.after_update {
+            pixtray_app::update::after_update(pid);
+        }
         return pixtray_app::run().context("app failed");
     }
     tracing_subscriber::fmt()
@@ -165,9 +183,8 @@ fn main() -> Result<()> {
             })
         }
         Some(Command::Bundle { action, name }) => run_bundle(&action, name.as_deref()),
-        Some(Command::Settings { tab }) => {
-            pixtray_app::settings::run(tab.as_deref()).map_err(anyhow::Error::msg)
-        }
+        Some(Command::Ui { page, select }) => run_ui(&page, select.as_deref()),
+        Some(Command::Settings { tab }) => run_ui(tab.as_deref().unwrap_or("general"), None),
         Some(Command::Connect {
             client,
             write,
@@ -178,8 +195,15 @@ fn main() -> Result<()> {
                 .split(',')
                 .map(|v| v.trim().parse::<i32>().unwrap_or(0));
             let origin = (it.next().unwrap_or(0), it.next().unwrap_or(0));
-            pixtray_app::editor::run(pixtray_app::editor::EditorArgs { image, origin })
-                .map_err(anyhow::Error::msg)
+            {
+                let args = pixtray_app::editor::EditorArgs { image, origin };
+                #[cfg(target_os = "windows")]
+                let r = pixtray_app::studio::run(args);
+                #[cfg(not(target_os = "windows"))]
+                let r = pixtray_app::editor::run(args);
+                r
+            }
+            .map_err(anyhow::Error::msg)
         }
         Some(Command::Watch { .. }) => bail!("watch mode not implemented yet (task M13)"),
     }
@@ -360,6 +384,17 @@ fn run_capture(args: CaptureArgs<'_>) -> Result<()> {
     Ok(())
 }
 
+/// U1/U2 window; the classic egui settings off Windows / without `WebView2`.
+fn run_ui(page: &str, select: Option<&Path>) -> Result<()> {
+    #[cfg(target_os = "windows")]
+    return pixtray_app::webui::run(page, select).map_err(anyhow::Error::msg);
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = select;
+        pixtray_app::settings::run(Some(page)).map_err(anyhow::Error::msg)
+    }
+}
+
 /// Insert the exported capture into the catalog (F5); best-effort.
 fn catalog_capture(
     frame: &pixtray_capture::Frame,
@@ -388,18 +423,24 @@ fn catalog_capture(
 }
 
 /// H2: dispatch the exported capture to the named profile pipeline.
+/// `auto` resolves against the window you are back in (the terminal
+/// when run from a shell).
 fn run_profile_pipeline(frame: &pixtray_capture::Frame, path: &Path, name: &str) {
-    let ref_fmt = pixtray_store::default_root()
+    let cfg = pixtray_store::default_root()
         .ok()
         .and_then(|r| pixtray_core::ConfigHandle::open(r.join("config.toml")).ok())
-        .map(|(c, _)| pixtray_app::hotkeys::RefFormat::parse(&c.get().shortcuts.agent_ref))
+        .map(|(c, _)| c.get());
+    let ref_fmt = cfg
+        .as_ref()
+        .map(|c| pixtray_app::hotkeys::RefFormat::parse(&c.shortcuts.agent_ref))
         .unwrap_or_default();
-    pixtray_app::hotkeys::run_profile(
-        pixtray_app::hotkeys::Profile::parse(name),
-        frame,
-        path,
-        ref_fmt,
-    );
+    let apps = cfg.map(|c| c.profile.auto_agent_apps).unwrap_or_default();
+    #[cfg(target_os = "windows")]
+    let came_from = pixtray_app::win_focus::user_app().map(|(_, exe)| exe);
+    #[cfg(not(target_os = "windows"))]
+    let came_from: Option<String> = None;
+    let profile = pixtray_app::hotkeys::Profile::parse(name).resolve(came_from.as_deref(), &apps);
+    pixtray_app::hotkeys::run_profile(profile, frame, path, ref_fmt);
 }
 
 /// `pixtray capture --bundle`: append the frame to the active bundle

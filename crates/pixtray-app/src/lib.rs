@@ -7,13 +7,19 @@
 
 pub mod agent;
 pub mod capture;
+pub mod clip_annotate;
 pub mod clipboard_files;
 pub mod connect;
 pub mod editor;
+pub mod gallery;
 pub mod hotkeys;
 pub mod overlay;
 pub mod settings;
+pub mod studio;
 pub mod tray;
+pub mod update;
+pub mod webhost;
+pub mod webui;
 #[cfg(target_os = "windows")]
 pub mod win_focus;
 #[cfg(target_os = "windows")]
@@ -76,6 +82,25 @@ pub fn run() -> Result<()> {
         }
     });
 
+    // Updates (GitHub releases): drop a leftover old exe, then look once
+    // a day when the user allows it.
+    update::cleanup_old();
+    #[cfg(target_os = "windows")]
+    {
+        let cfg = cfg.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(30));
+            loop {
+                if cfg.get().general.check_updates
+                    && update::due(update::load().last_check, pixtray_store::Store::now_ms())
+                {
+                    tray::announce_update(&update::check_now());
+                }
+                std::thread::sleep(std::time::Duration::from_secs(3600));
+            }
+        });
+    }
+
     // H1-H4: register the two global shortcuts with the configured
     // agent reference format. A config change needs an app restart for
     // the registration itself (documented; hot-reload is v1 scope).
@@ -125,6 +150,7 @@ fn run_tray(cfg: &pixtray_core::ConfigHandle) -> Result<()> {
         mcp_enabled: bool,
         profile: String,
         data_root: std::path::PathBuf,
+        agent_apps: Vec<String>,
     }
 
     impl ApplicationHandler for Pump {
@@ -134,6 +160,7 @@ fn run_tray(cfg: &pixtray_core::ConfigHandle) -> Result<()> {
                     mcp_enabled: self.mcp_enabled,
                     initial_profile: self.profile.clone(),
                     data_root: self.data_root.clone(),
+                    agent_apps: self.agent_apps.clone(),
                 };
                 match tray::Tray::new(&ctx) {
                     Ok(t) => self.tray = Some(t),
@@ -171,6 +198,7 @@ fn run_tray(cfg: &pixtray_core::ConfigHandle) -> Result<()> {
         mcp_enabled: cfg.get().mcp.enabled,
         profile: cfg.get().profile.default.clone(),
         data_root: pixtray_store::default_root().unwrap_or_default(),
+        agent_apps: cfg.get().profile.auto_agent_apps.clone(),
     };
     el.run_app(&mut pump)
         .map_err(|e| Error::Config(format!("event loop: {e}")))?;
@@ -186,6 +214,17 @@ fn handle_request(req: &Request, cfg: &pixtray_core::ConfigHandle) -> Response {
         // MCP stays OFF until the user enables it in Settings.
         "mcp.status" => Response::ok(req.id, json!({ "enabled": cfg.get().mcp.enabled })),
         // M1: tool calls relayed by `pixtray mcp`; policy lives in `agent`.
+        // Updates: the tray installs (it restarts itself afterwards).
+        #[cfg(target_os = "windows")]
+        "update.check" => Response::ok(
+            req.id,
+            serde_json::to_value(update::check_now()).unwrap_or_default(),
+        ),
+        #[cfg(target_os = "windows")]
+        "update.install" => {
+            tray::install_update();
+            Response::ok(req.id, json!("installing"))
+        }
         "mcp.call" => match agent::hub() {
             Some(h) => match h.call(&req.params) {
                 Ok(v) => Response::ok(req.id, v),

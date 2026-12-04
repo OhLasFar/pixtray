@@ -1,0 +1,1124 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:; img-src https://thumbs.pixtray https://captures.pixtray data:">
+<title>PixTray</title>
+<!--
+  PixTray window: capture gallery + settings. Visual system = ZoneLock's
+  Dispattern V2 subset in electric pink (docs/UI.md): dp tokens, dark
+  only, Figtree / Syne / JetBrains Mono, surface cards, tinted badges.
+  Static background only: this window must stay cheap on low-end PCs.
+-->
+<style>
+/*@FONTS@*/
+:root{--dp-bg:#09080b;--dp-void:#050407;--dp-fg:#f1eef2;--dp-card:#131016;--dp-elevated:#1b171f;--dp-muted-bg:#241e28;--dp-muted:#9a8f9e;--dp-primary:#ff2d95;--dp-primary-fg:#1f0011;--dp-accent:#ff2d9529;--dp-ice:#ffb3da;--dp-ring:#ff6bb5;--dp-border:#ffffff14;--dp-input:#ffffff1a;--dp-danger:#f43f5e;--dp-ok:#34d399;--dp-warn:#fbbf24;--dp-glow:255 45 149}
+:root{
+  --sans:"Figtree",ui-sans-serif,system-ui,sans-serif;
+  --display:"Syne","Figtree",ui-sans-serif,sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,Consolas,monospace;
+  --r-sm:6px; --r-md:8px; --r-lg:12px; --r-xl:16px;
+  --ring:0 0 0 1px rgb(255 255 255 / .08);
+  --ring-hi:0 0 0 1px rgb(255 255 255 / .16);
+  --glow:0 8px 28px rgb(var(--dp-glow) / .32);
+  --ctl:44px; --tile:220px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{background:var(--dp-bg);color:var(--dp-fg);font:14px/1.5 var(--sans);overflow:hidden;
+  -webkit-user-select:none;user-select:none;
+  background-image:
+    radial-gradient(900px 420px at 50% -8%, rgb(var(--dp-glow) / .14), rgb(var(--dp-glow) / 0) 58%),
+    linear-gradient(to right, rgb(255 255 255 / .026) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(255 255 255 / .026) 1px, transparent 1px);
+  background-size:auto,48px 48px,48px 48px}
+::selection{background:rgb(var(--dp-glow) / .38)}
+input,textarea{font:inherit;color:inherit;-webkit-user-select:text;user-select:text}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+:focus{outline:none}
+:focus-visible{outline:2px solid var(--dp-ring);outline-offset:2px}
+.press{transition:transform 150ms ease-out}
+.press:active{transform:scale(.96)}
+svg.i{width:16px;height:16px;stroke:currentColor;stroke-width:2;fill:none;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.eyebrow{font:500 11px/1 var(--mono);letter-spacing:.18em;text-transform:uppercase;color:var(--dp-primary)}
+.mono{font-family:var(--mono)}
+
+/* ---------- frame ---------- */
+.app{display:grid;grid-template-columns:232px 1fr;height:100vh}
+.side{display:flex;flex-direction:column;gap:14px;padding:18px 14px;border-right:1px solid var(--dp-border);background:rgb(0 0 0 / .18);min-height:0}
+.brand{display:flex;align-items:center;gap:10px;padding:2px 6px}
+.logo{width:28px;height:28px;flex:none;display:block}
+.brand b{font:700 17px/1 var(--display)}
+.state{border-radius:var(--r-lg);background:var(--dp-card);box-shadow:var(--ring);padding:12px;display:flex;align-items:center;gap:10px}
+.state .t{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:5px}
+.state .t div{font-weight:600;font-size:13px}
+.nav{display:flex;flex-direction:column;gap:2px;overflow-y:auto;flex:1;min-height:0}
+.nav .grp{font:500 10px/1 var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--dp-muted);opacity:.7;padding:12px 10px 6px}
+.nav button{display:flex;align-items:center;gap:9px;height:38px;padding:0 10px;border-radius:var(--r-md);color:var(--dp-muted);text-align:left;font-weight:500}
+.nav button:hover{background:var(--dp-elevated);color:var(--dp-fg)}
+.nav button[aria-current=page]{background:var(--dp-accent);color:var(--dp-fg)}
+.nav button[aria-current=page] svg{color:var(--dp-primary)}
+.nav button .lb{flex:1}
+.foot{font-size:12px;color:var(--dp-muted);padding:0 6px}
+
+.pane{display:flex;flex-direction:column;min-width:0;min-height:0;position:relative}
+.head{padding:24px 32px 16px;display:flex;align-items:flex-end;gap:16px}
+.head .tt{flex:1;min-width:0}
+.head h1{font:700 28px/1.1 var(--display);margin-top:8px}
+.head p{color:var(--dp-muted);margin-top:6px;max-width:620px}
+.head .ha{display:flex;gap:8px;align-items:center}
+main{flex:1;overflow-y:auto;padding:0 32px 32px;min-height:0;position:relative}
+main::-webkit-scrollbar{width:10px}
+main::-webkit-scrollbar-thumb{background:var(--dp-muted-bg);border-radius:10px;border:3px solid var(--dp-bg)}
+.panel{display:flex;flex-direction:column;gap:16px;max-width:860px}
+
+/* ---------- surface card ---------- */
+.card{background:var(--dp-card);box-shadow:var(--ring);border-radius:var(--r-lg)}
+.card-h{display:flex;align-items:center;gap:12px;padding:16px 20px;border-bottom:1px solid var(--dp-border)}
+.card-h .tt{flex:1;min-width:0}
+.card-h h3{font:700 16px/1.2 var(--display);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.card-h p{color:var(--dp-muted);font-size:13px;margin-top:3px}
+.card-h .ha{display:flex;gap:8px}
+.card-b{padding:16px 20px}
+.card-b.flush{padding:0}
+
+/* ---------- tiles / switch / rows ---------- */
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tile{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:var(--r-md);box-shadow:var(--ring);background:rgb(255 255 255 / .015);cursor:pointer}
+.tile:hover{box-shadow:var(--ring-hi)}
+.tile .t{flex:1;min-width:0}
+.tile .t div{font-weight:600;font-size:13.5px}
+.tile .t small{display:block;color:var(--dp-muted);font-size:12px;line-height:1.35;margin-top:2px}
+.sw{position:relative;flex:none;width:44px;height:24px;border-radius:99px;background:var(--dp-muted-bg);box-shadow:var(--ring);transition:background-color 150ms}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#ece6ee;transition:transform 150ms ease-out}
+.sw[aria-checked=true]{background:var(--dp-primary)}
+.sw[aria-checked=true]::after{transform:translateX(20px);background:#fff}
+.row{display:flex;align-items:center;gap:16px;padding:14px 20px;border-top:1px solid var(--dp-border)}
+.row:first-child{border-top:0}
+.row .t{flex:1;min-width:0}
+.row .t div{font-weight:600;font-size:13.5px}
+.row .t small{display:block;color:var(--dp-muted);font-size:12px}
+.row .ctl{display:flex;align-items:center;gap:10px}
+
+/* ---------- fields ---------- */
+.in{height:var(--ctl);padding:0 12px;border-radius:var(--r-md);background:var(--dp-card);border:1px solid var(--dp-input);min-width:0;font-size:14px}
+.in::placeholder{color:var(--dp-muted)}
+.in:hover{border-color:rgb(255 255 255 / .18)}
+.in:focus{border-color:color-mix(in srgb,var(--dp-primary) 50%,transparent);box-shadow:0 0 0 3px var(--dp-accent)}
+.in.bad{border-color:var(--dp-danger)}
+.in.wide{width:340px}
+select.in{color-scheme:dark;cursor:pointer;appearance:auto;min-width:200px}
+.step{display:flex;align-items:center;gap:6px}
+.step .in{width:84px;text-align:center;font-family:var(--mono)}
+.unit{font:12px var(--mono);color:var(--dp-muted)}
+.cap{height:var(--ctl);min-width:230px;padding:0 10px;border-radius:var(--r-md);background:var(--dp-card);border:1px solid var(--dp-input);display:flex;align-items:center;gap:5px;cursor:pointer;text-align:left}
+.cap:hover{border-color:rgb(255 255 255 / .18)}
+.cap kbd,.kbd{font:600 12px/1 var(--mono);padding:5px 7px;border-radius:var(--r-sm);background:var(--dp-elevated);box-shadow:var(--ring),0 2px 0 rgb(0 0 0 / .4);color:var(--dp-fg)}
+.cap .plus{color:var(--dp-muted);font:12px var(--mono)}
+.cap .ph{color:var(--dp-muted);font-size:13px}
+.cap.rec{border-color:var(--dp-primary);box-shadow:0 0 0 3px var(--dp-accent)}
+.cap.rec .ph{color:var(--dp-primary)}
+
+/* ---------- buttons ---------- */
+.btn{height:var(--ctl);padding:0 16px;border-radius:var(--r-md);display:inline-flex;align-items:center;justify-content:center;gap:8px;font-weight:600;font-size:14px;white-space:nowrap}
+.btn.primary{background:var(--dp-primary);color:var(--dp-primary-fg);box-shadow:var(--glow)}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn.outline{box-shadow:0 0 0 1px var(--dp-input);background:rgb(0 0 0 / .15)}
+.btn.outline:hover{background:var(--dp-elevated)}
+.btn.ghost{color:var(--dp-muted)}
+.btn.ghost:hover{background:var(--dp-elevated);color:var(--dp-fg)}
+.btn.danger{color:var(--dp-danger);box-shadow:0 0 0 1px color-mix(in srgb,var(--dp-danger) 35%,transparent)}
+.btn.danger:hover{background:color-mix(in srgb,var(--dp-danger) 12%,transparent)}
+.btn.solid-danger{background:var(--dp-danger);color:#fff}
+.btn.sm{height:34px;padding:0 12px;font-size:13px}
+.btn:disabled{opacity:.45;cursor:default}
+
+/* ---------- badges ---------- */
+.b{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 7px;border-radius:var(--r-sm);font:600 10.5px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
+.b-ok{background:color-mix(in srgb,var(--dp-ok) 15%,transparent);color:var(--dp-ok)}
+.b-warn{background:color-mix(in srgb,var(--dp-warn) 15%,transparent);color:var(--dp-warn)}
+.b-bad{background:color-mix(in srgb,var(--dp-danger) 15%,transparent);color:var(--dp-danger)}
+.b-ice{background:var(--dp-accent);color:var(--dp-ice)}
+.b-promo{background:color-mix(in srgb,var(--dp-primary) 15%,transparent);color:var(--dp-primary)}
+.b-muted{background:var(--dp-muted-bg);color:var(--dp-muted)}
+.dot{width:6px;height:6px;border-radius:50%;background:currentColor}
+
+/* ---------- tables ---------- */
+.tbl .tr{display:grid;gap:10px;align-items:center;padding:8px 20px;border-top:1px solid var(--dp-border)}
+.tbl .tr:hover{background:var(--dp-elevated)}
+.tbl .th{display:grid;gap:10px;padding:10px 20px;font:500 10.5px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--dp-muted)}
+.tbl .empty{padding:18px 20px;border-top:1px solid var(--dp-border);color:var(--dp-muted);font-size:13px}
+.tbl .in{height:36px;background:transparent;border-color:transparent;width:100%}
+.tbl .in:hover{border-color:var(--dp-input)}
+.tbl .in:focus{background:var(--dp-card)}
+.x{width:36px;height:36px;border-radius:var(--r-md);color:var(--dp-muted);display:grid;place-items:center}
+.x:hover{color:var(--dp-danger);background:color-mix(in srgb,var(--dp-danger) 10%,transparent)}
+.c-one{grid-template-columns:1fr 36px}
+.c-zone{grid-template-columns:1fr 70px 70px 70px 70px 36px}
+.c-client{grid-template-columns:1fr 190px 175px 40px}
+.c-client .btn{justify-self:start}
+.c-audit{grid-template-columns:70px 1fr 1fr 1.4fr 1fr}
+.c-bundle{grid-template-columns:1fr 70px 130px auto}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{height:36px;padding:0 12px;border-radius:var(--r-md);box-shadow:var(--ring);background:rgb(255 255 255 / .015);display:inline-flex;align-items:center;gap:8px;font-weight:600;font-size:13px;color:var(--dp-muted)}
+.chip:hover{box-shadow:var(--ring-hi);color:var(--dp-fg)}
+.chip[aria-pressed=true]{box-shadow:0 0 0 1.5px var(--dp-primary);background:var(--dp-accent);color:var(--dp-fg)}
+.chip .n{font:600 11px/1 var(--mono);color:var(--dp-muted)}
+.chip.drop{box-shadow:0 0 0 2px var(--dp-primary),var(--glow);color:var(--dp-fg)}
+.choice{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.opt{display:flex;flex-direction:column;gap:4px;padding:14px;border-radius:var(--r-md);box-shadow:var(--ring);background:rgb(255 255 255 / .015);text-align:left}
+.opt:hover{box-shadow:var(--ring-hi)}
+.opt b{font-size:14px}
+.opt small{color:var(--dp-muted);font-size:12.5px;line-height:1.4}
+.opt[aria-pressed=true]{box-shadow:0 0 0 1.5px var(--dp-primary);background:var(--dp-accent)}
+.note{font-size:12.5px;color:var(--dp-muted);margin-top:10px}
+.note b{color:var(--dp-fg)}
+.code{font:12px/1.5 var(--mono);background:var(--dp-void);box-shadow:var(--ring);border-radius:var(--r-md);padding:10px 12px;white-space:pre-wrap;word-break:break-all;max-height:300px;overflow:auto;-webkit-user-select:text;user-select:text}
+
+/* ---------- gallery ---------- */
+.gbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.gbar .search{flex:1;min-width:200px;position:relative}
+.gbar .search .in{width:100%;padding-left:36px}
+.gbar .search svg{position:absolute;left:12px;top:14px;color:var(--dp-muted)}
+.folders{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+.daygrp{font:500 10.5px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--dp-muted);margin:18px 0 10px;display:flex;align-items:center;gap:10px}
+.daygrp:first-child{margin-top:4px}
+.daygrp button{font:inherit;letter-spacing:inherit;color:var(--dp-ice);opacity:0;transition:opacity 120ms}
+.daygrp:hover button{opacity:1}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(var(--tile),1fr));gap:14px}
+.gwrap{position:relative;min-height:100%;padding-bottom:90px}
+.cap-t{position:relative;border-radius:var(--r-lg);background:var(--dp-card);box-shadow:var(--ring);overflow:hidden;cursor:default;transition:box-shadow 120ms,transform 120ms}
+.cap-t:hover{box-shadow:var(--ring-hi)}
+.cap-t[aria-selected=true]{box-shadow:0 0 0 2px var(--dp-primary),var(--glow)}
+.cap-t.flash{animation:flash 1.4s ease-out 2}
+@keyframes flash{0%,100%{box-shadow:0 0 0 2px var(--dp-primary),var(--glow)}50%{box-shadow:0 0 0 5px var(--dp-primary),0 0 40px rgb(var(--dp-glow) / .6)}}
+.cap-t .th{aspect-ratio:16/10;background:var(--dp-void) center/contain no-repeat;display:grid;place-items:center;position:relative;
+  background-image:linear-gradient(45deg,#ffffff06 25%,transparent 25%,transparent 75%,#ffffff06 75%),linear-gradient(45deg,#ffffff06 25%,transparent 25%,transparent 75%,#ffffff06 75%);background-size:16px 16px;background-position:0 0,8px 8px}
+.cap-t .th img{max-width:100%;max-height:100%;object-fit:contain;display:block;pointer-events:none;-webkit-user-drag:none}
+.cap-t .th .ph{color:var(--dp-muted);font:11px var(--mono)}
+.cap-t .meta{padding:9px 12px 11px;min-width:0}
+.cap-t .nm{font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cap-t .sub{display:flex;gap:6px;align-items:center;font:11px var(--mono);color:var(--dp-muted);margin-top:3px;white-space:nowrap;overflow:hidden}
+.cap-t .sub span{flex:none}
+.cap-t .sub span.sh{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.cap-t .badges{position:absolute;left:8px;bottom:8px;display:flex;gap:4px}
+.cap-t .badges .b{background:rgb(19 16 22 / .92);box-shadow:var(--ring)}
+.cap-t .ck{position:absolute;top:8px;left:8px;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:rgb(5 4 7 / .7);box-shadow:0 0 0 1.5px rgb(255 255 255 / .55);opacity:0;transition:opacity 120ms;color:transparent}
+.cap-t:hover .ck,.selecting .cap-t .ck{opacity:1}
+.cap-t[aria-selected=true] .ck{opacity:1;background:var(--dp-primary);box-shadow:0 0 0 1.5px var(--dp-primary);color:var(--dp-primary-fg)}
+.cap-t .ck svg{width:14px;height:14px;stroke-width:3}
+.cap-t .qa{position:absolute;top:8px;right:8px;display:flex;gap:4px;opacity:0;transition:opacity 120ms}
+.cap-t:hover .qa,.cap-t:focus-within .qa{opacity:1}
+.qa button{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;background:rgb(19 16 22 / .92);box-shadow:var(--ring);color:var(--dp-fg)}
+.qa button:hover{background:var(--dp-primary);color:var(--dp-primary-fg)}
+.qa button.del:hover{background:var(--dp-danger);color:#fff}
+.empty-g{display:flex;flex-direction:column;align-items:center;gap:10px;padding:70px 20px;color:var(--dp-muted);text-align:center}
+.empty-g b{color:var(--dp-fg);font:700 18px/1.2 var(--display)}
+.marquee{position:absolute;border:1px solid var(--dp-primary);background:rgb(var(--dp-glow) / .12);border-radius:4px;pointer-events:none;z-index:5}
+.selbar{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);display:flex;gap:6px;align-items:center;padding:8px 8px 8px 16px;border-radius:var(--r-xl);background:var(--dp-elevated);box-shadow:var(--ring-hi),0 16px 48px rgb(0 0 0 / .55);z-index:8;white-space:nowrap;max-width:calc(100% - 32px);overflow-x:auto}
+.selbar .cnt{font-weight:700;margin-right:8px}
+.selbar .btn{height:36px;padding:0 12px;font-size:13px}
+.tilesize{display:flex;align-items:center;gap:8px;color:var(--dp-muted)}
+.tilesize input{accent-color:var(--dp-primary);width:110px}
+
+/* ---------- menus, dialogs, lightbox, toasts ---------- */
+.menu{position:fixed;z-index:30;min-width:220px;padding:6px;border-radius:var(--r-lg);background:var(--dp-elevated);box-shadow:var(--ring-hi),0 18px 48px rgb(0 0 0 / .6)}
+.menu button{display:flex;align-items:center;gap:10px;width:100%;height:34px;padding:0 10px;border-radius:var(--r-md);font-size:13px;text-align:left}
+.menu button:hover,.menu button:focus-visible{background:var(--dp-accent)}
+.menu button.dz{color:var(--dp-danger)}
+.menu button.dz:hover{background:color-mix(in srgb,var(--dp-danger) 14%,transparent)}
+.menu button .k{margin-left:auto;font:11px var(--mono);color:var(--dp-muted)}
+.menu hr{border:0;border-top:1px solid var(--dp-border);margin:5px 4px}
+.menu .lbl{font:500 10px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--dp-muted);padding:8px 10px 6px}
+.scrim{position:fixed;inset:0;z-index:40;display:grid;place-items:center;background:rgb(5 4 7 / .74);padding:24px}
+.dlg{width:min(460px,100%);border-radius:var(--r-xl);background:var(--dp-elevated);box-shadow:var(--ring-hi),0 24px 64px rgb(0 0 0 / .55);padding:22px 22px 18px}
+.dlg.wide{width:min(760px,100%)}
+.dlg h2{font:700 18px/1.25 var(--display)}
+.dlg p{color:var(--dp-muted);font-size:13.5px;margin-top:10px;line-height:1.55}
+.dlg p b{color:var(--dp-fg);font-weight:600}
+.dlg .in{width:100%;margin-top:14px}
+.dlg .row-b{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
+.lightbox{position:fixed;inset:0;z-index:35;background:rgb(5 4 7 / .94);display:grid;grid-template-rows:auto 1fr auto}
+.lightbox .lt{display:flex;align-items:center;gap:12px;padding:14px 20px}
+.lightbox .lt .tt{flex:1;min-width:0}
+.lightbox .lt b{font:700 16px/1.2 var(--display)}
+.lightbox .lt small{display:block;color:var(--dp-muted);font:12px var(--mono)}
+.lightbox .stage{display:grid;place-items:center;min-height:0;padding:0 70px;position:relative}
+.lightbox .stage img{max-width:100%;max-height:100%;object-fit:contain;border-radius:6px;box-shadow:var(--ring)}
+.lightbox .nav2{position:absolute;top:50%;transform:translateY(-50%);width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:var(--dp-elevated);box-shadow:var(--ring)}
+.lightbox .nav2:hover{background:var(--dp-primary);color:var(--dp-primary-fg)}
+.lightbox .lb-act{display:flex;justify-content:center;gap:8px;padding:14px}
+.toasts{position:fixed;right:18px;bottom:18px;display:flex;flex-direction:column;gap:8px;z-index:50;pointer-events:none}
+.toast{display:flex;align-items:center;gap:10px;min-width:220px;max-width:440px;padding:11px 14px;border-radius:var(--r-lg);background:var(--dp-elevated);box-shadow:var(--ring),0 12px 32px rgb(0 0 0 / .45);font-size:13px}
+.toast .dot{flex:none;width:8px;height:8px}
+.toast.ok .dot{background:var(--dp-ok)}
+.toast.bad .dot{background:var(--dp-danger)}
+.about p{color:var(--dp-muted);font-size:13px;line-height:1.6}
+.about p + p{margin-top:8px}
+.linkb{color:var(--dp-ice);font-weight:600}
+.linkb:hover{color:var(--dp-fg)}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand"><svg class="logo" viewBox="0 0 24 24" aria-hidden="true"><rect x=".5" y=".5" width="23" height="23" rx="5.5" fill="#1f0011" stroke="#ffffff1f"/><path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15" fill="none" stroke="#ff2d95" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="3.2" fill="#ffb3da"/></svg><b>PixTray</b></div>
+    <div class="state">
+      <div class="t"><div>Agents IA (MCP)</div><span class="b b-muted" id="mcp-badge"><span class="dot"></span><span>OFF</span></span></div>
+      <button class="sw press" role="switch" aria-checked="false" id="mcp-sw" aria-label="Autoriser les agents IA"></button>
+    </div>
+    <nav class="nav" id="nav"></nav>
+    <div class="foot" id="foot"></div>
+  </aside>
+  <div class="pane" id="pane">
+    <div class="head"><div class="tt"><div class="eyebrow" id="h-eye"></div><h1 id="h-title"></h1><p id="h-desc"></p></div><div class="ha" id="h-act"></div></div>
+    <main id="main"></main>
+  </div>
+</div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<script>
+(() => {
+'use strict';
+const wv = window.chrome && window.chrome.webview;
+const send = m => wv && wv.postMessage(m);
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch { /* convenience only */ } },
+};
+
+// ---------- icons (inline SVG, stroke = currentColor) ----------
+const IC = {
+  img: '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-5-5L5 21"/>',
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  box: '<path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h0a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v0a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  cam: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+  key: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
+  bot: '<rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4M9 13h.01M15 13h.01M9 17h6"/>',
+  shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>',
+  disk: '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+  at: '<circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/>',
+  pen: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+  more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+  trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  fplus: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10v6M9 13h6"/>',
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
+  pin: '<path d="M12 17v5M9 3h6l-1 6 4 3v2H6v-2l4-3z"/>',
+  open: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
+  eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  check: '<path d="M5 12l5 5 9-10"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
+  left: '<path d="M15 6l-6 6 6 6"/>',
+  right: '<path d="M9 6l6 6-6 6"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+};
+function I(name) { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', 'i'); s.innerHTML = IC[name]; return s; }
+
+// ---------- state ----------
+let S = null;          // last state from the host
+let C = null;          // config being edited (confirmed copy in S.config)
+let page = store.get('pt-page') || 'captures';
+const sel = new Set(); // selected capture ids
+let anchor = null;     // shift-click anchor
+let view = { folder: store.get('pt-folder') || '*', q: '', sort: 'new' };
+let thumbVer = {};     // id -> cache buster after the worker wrote it
+const tileSize = Number(store.get('pt-tile')) || 220;
+document.documentElement.style.setProperty('--tile', tileSize + 'px');
+
+// ---------- components ----------
+function Card(title, desc, ...actions) {
+  const c = el('section', 'card'), h = el('div', 'card-h'), tt = el('div', 'tt');
+  tt.appendChild(el('h3', '', title)); if (desc) tt.appendChild(el('p', '', desc));
+  h.appendChild(tt);
+  if (actions.length) { const a = el('div', 'ha'); a.append(...actions); h.appendChild(a); }
+  c.append(h, el('div', 'card-b'));
+  return c;
+}
+const body = (card, flush) => { const b = $('.card-b', card); if (flush) b.classList.add('flush'); return b; };
+function Badge(kind, text, dot) { const b = el('span', 'b b-' + kind); if (dot) b.appendChild(el('span', 'dot')); b.appendChild(el('span', '', text)); return b; }
+function Btn(text, variant, onClick, icon) {
+  const b = el('button', 'btn press ' + (variant || 'outline'));
+  if (icon) b.appendChild(I(icon));
+  if (text) b.appendChild(el('span', '', text));
+  if (onClick) b.addEventListener('click', onClick);
+  return b;
+}
+function Row(label, hint, ...controls) {
+  const r = el('div', 'row'), t = el('div', 't');
+  t.appendChild(el('div', '', label)); if (hint) t.appendChild(el('small', '', hint));
+  const c = el('div', 'ctl'); c.append(...controls);
+  r.append(t, c); return r;
+}
+
+// config path helpers
+const getp = (o, p) => p.split('.').reduce((a, k) => (a == null ? a : a[k]), o);
+function setp(o, p, v) { const ks = p.split('.'), last = ks.pop(); const t = ks.reduce((a, k) => (a[k] ??= {}), o); t[last] = v; }
+function apply() { send({ type: 'apply', config: C }); }
+function setCfg(path, v) { setp(C, path, v); apply(); }
+
+function Switch(path, label, onBefore) {
+  const s = el('button', 'sw press'); s.setAttribute('role', 'switch'); s.setAttribute('aria-label', label);
+  const sync = () => s.setAttribute('aria-checked', String(!!getp(C, path)));
+  sync();
+  s.addEventListener('click', () => {
+    const next = !getp(C, path);
+    const go = () => { setCfg(path, next); sync(); };
+    if (onBefore) onBefore(next, go); else go();
+  });
+  return s;
+}
+function Tile(path, label, hint, onBefore) {
+  const t = el('div', 'tile'), tx = el('div', 't');
+  tx.appendChild(el('div', '', label)); if (hint) tx.appendChild(el('small', '', hint));
+  const s = Switch(path, label, onBefore);
+  t.append(tx, s);
+  t.addEventListener('click', e => { if (!e.target.closest('.sw')) s.click(); });
+  return t;
+}
+function Select(path, options) {
+  const s = el('select', 'in');
+  for (const [v, l] of options) { const o = el('option', '', l); o.value = v; s.appendChild(o); }
+  s.value = getp(C, path);
+  s.addEventListener('change', () => setCfg(path, s.value));
+  return s;
+}
+function Text(path, ph, cls) {
+  const i = el('input', 'in ' + (cls || 'wide')); i.type = 'text'; i.spellcheck = false; i.placeholder = ph || '';
+  i.value = getp(C, path) ?? '';
+  const commit = () => { if (i.value !== (getp(C, path) ?? '')) setCfg(path, i.value); };
+  i.addEventListener('change', commit);
+  i.addEventListener('keydown', e => { if (e.key === 'Enter') i.blur(); });
+  return i;
+}
+function Num(path, min, max, unit, toUi = v => v, fromUi = v => v) {
+  const w = el('div', 'step'), i = el('input', 'in'); i.type = 'number'; i.min = min; i.max = max;
+  i.value = toUi(getp(C, path));
+  i.addEventListener('change', () => {
+    let v = Math.round(Number(i.value)); if (!Number.isFinite(v)) v = min;
+    v = Math.max(min, Math.min(max, v)); i.value = v; setCfg(path, fromUi(v));
+  });
+  w.appendChild(i); if (unit) w.appendChild(el('span', 'unit', unit));
+  return w;
+}
+/** Editable list of strings (one per row) bound to a config array. */
+function ListTable(path, placeholder, empty) {
+  const card = el('div', 'tbl');
+  const draw = () => {
+    card.textContent = '';
+    const list = getp(C, path) || [];
+    if (!list.length) card.appendChild(el('div', 'empty', empty));
+    list.forEach((v, i) => {
+      const tr = el('div', 'tr c-one'), inp = el('input', 'in'); inp.value = v; inp.spellcheck = false; inp.placeholder = placeholder;
+      inp.addEventListener('change', () => { const l = [...(getp(C, path) || [])]; l[i] = inp.value.trim(); setCfg(path, l.filter(Boolean)); draw(); });
+      inp.addEventListener('keydown', e => { if (e.key === 'Enter') inp.blur(); });
+      const x = el('button', 'x'); x.title = 'Retirer'; x.appendChild(I('x'));
+      x.addEventListener('click', () => { const l = [...(getp(C, path) || [])]; l.splice(i, 1); setCfg(path, l); draw(); });
+      tr.append(inp, x); card.appendChild(tr);
+    });
+  };
+  draw();
+  card.add = () => {
+    const tr = el('div', 'tr c-one'), inp = el('input', 'in'); inp.placeholder = placeholder; inp.spellcheck = false;
+    $('.empty', card)?.remove(); tr.append(inp, el('span')); card.appendChild(tr); inp.focus();
+    const done = () => { const v = inp.value.trim(); if (v) setCfg(path, [...(getp(C, path) || []), v]); draw(); };
+    inp.addEventListener('blur', done, { once: true });
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') inp.blur(); if (e.key === 'Escape') { inp.value = ''; inp.blur(); } });
+  };
+  return card;
+}
+
+// ---------- key capture (PixTray hotkey names) ----------
+const CODE_NAMES = { PrintScreen: 'PrintScreen', Insert: 'Insert', Delete: 'Delete', Home: 'Home', End: 'End', PageUp: 'PageUp', PageDown: 'PageDown', Space: 'Space', Enter: 'Enter', Tab: 'Tab', Backspace: 'Backspace', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right' };
+function codeName(code) {
+  if (/^Key[A-Z]$/.test(code)) return code.slice(3);
+  if (/^Digit\d$/.test(code)) return code.slice(5);
+  if (/^F([1-9]|1[0-2])$/.test(code)) return code;
+  return CODE_NAMES[code] || null;
+}
+const modsOf = e => [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Win'].filter(Boolean);
+let rec = null;
+function renderKeys(box, label, ph) {
+  box.textContent = '';
+  if (!label) { box.appendChild(el('span', 'ph', ph)); return; }
+  label.split('+').forEach((p, i) => { if (i) box.appendChild(el('span', 'plus', '+')); box.appendChild(el('kbd', '', p)); });
+}
+function KeyBox(path) {
+  const box = el('button', 'cap');
+  box.dataset.path = path;
+  renderKeys(box, getp(C, path), 'Aucun');
+  box.addEventListener('click', () => { if (rec) stopRec(); rec = box; box.classList.add('rec'); renderKeys(box, '', 'Appuie sur la combinaison… (Échap = annuler)'); });
+  return box;
+}
+function stopRec() { if (!rec) return; const b = rec; rec = null; b.classList.remove('rec'); renderKeys(b, getp(C, b.dataset.path), 'Aucun'); }
+function keyRec(e, up) {
+  if (!rec) return false;
+  e.preventDefault(); e.stopPropagation();
+  if (e.key === 'Escape' && !modsOf(e).length) { stopRec(); return true; }
+  const name = codeName(e.code);
+  // Windows only sends PrintScreen on key up.
+  if (!name || (up && name !== 'PrintScreen')) { if (!up) renderKeys(rec, modsOf(e).join('+') + (modsOf(e).length ? '+…' : ''), 'Appuie sur la combinaison…'); return true; }
+  const combo = [...modsOf(e), name].join('+');
+  if (!modsOf(e).length && !/^(F\d+|PrintScreen)$/.test(name)) { toast('Ajoute Ctrl, Alt, Shift ou Win : une touche seule serait prise dans toutes les apps.', false); return true; }
+  const p = rec.dataset.path; stopRec(); setCfg(p, combo); renderKeys($(`.cap[data-path="${p}"]`) || el('b'), combo, 'Aucun');
+  return true;
+}
+
+// ---------- dialogs, menus, toasts ----------
+function toast(message, ok = true) {
+  const t = el('div', 'toast ' + (ok ? 'ok' : 'bad')); t.append(el('span', 'dot'), el('span', '', message));
+  $('#toasts').appendChild(t); setTimeout(() => t.remove(), ok ? 2600 : 5200);
+}
+function Dialog({ title, body, ok, danger, input, value, wide, onOk, extra, optional }) {
+  closeMenu();
+  const scrim = el('div', 'scrim'), d = el('div', 'dlg' + (wide ? ' wide' : ''));
+  d.setAttribute('role', 'dialog'); d.appendChild(el('h2', '', title));
+  if (body) { const p = el('p'); if (body instanceof Node) p.appendChild(body); else p.innerHTML = body; d.appendChild(p); }
+  if (extra) d.appendChild(extra);
+  let inp = null;
+  if (input) { inp = el('input', 'in'); inp.value = value || ''; inp.placeholder = input; inp.spellcheck = false; d.appendChild(inp); }
+  const rb = el('div', 'row-b');
+  const close = () => { scrim.remove(); document.removeEventListener('keydown', onKey, true); };
+  const cancel = Btn('Annuler', 'ghost', close);
+  const okb = Btn(ok || 'OK', danger ? 'solid-danger' : 'primary', () => { const v = inp ? inp.value.trim() : true; if (inp && !v && !optional) { inp.classList.add('bad'); return; } close(); onOk && onOk(v); });
+  rb.append(cancel, okb); d.appendChild(rb); scrim.appendChild(d);
+  scrim.addEventListener('mousedown', e => { if (e.target === scrim) close(); });
+  const onKey = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } else if (e.key === 'Enter' && (inp ? document.activeElement === inp : true)) { e.preventDefault(); e.stopPropagation(); okb.click(); } };
+  document.addEventListener('keydown', onKey, true);
+  document.body.appendChild(scrim);
+  if (inp) { inp.focus(); const dot = inp.value.lastIndexOf('.'); inp.setSelectionRange(0, dot > 0 ? dot : inp.value.length); } else (danger ? cancel : okb).focus();
+}
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+let menuEl = null;
+function closeMenu() { menuEl?.remove(); menuEl = null; }
+function Menu(x, y, entries) {
+  closeMenu();
+  const m = el('div', 'menu'); m.setAttribute('role', 'menu');
+  for (const e of entries) {
+    if (e === '-') { m.appendChild(el('hr')); continue; }
+    if (e.label && !e.run) { m.appendChild(el('div', 'lbl', e.label)); continue; }
+    const b = el('button', e.danger ? 'dz' : ''); if (e.icon) b.appendChild(I(e.icon)); b.appendChild(el('span', '', e.text));
+    if (e.k) b.appendChild(el('span', 'k', e.k));
+    b.addEventListener('click', () => { closeMenu(); e.run(); });
+    m.appendChild(b);
+  }
+  document.body.appendChild(m);
+  const r = m.getBoundingClientRect();
+  m.style.left = Math.min(x, innerWidth - r.width - 8) + 'px';
+  m.style.top = Math.min(y, innerHeight - r.height - 8) + 'px';
+  menuEl = m; $('button', m)?.focus();
+}
+document.addEventListener('mousedown', e => { if (menuEl && !menuEl.contains(e.target)) closeMenu(); }, true);
+
+// ---------- navigation ----------
+const PAGES = [
+  { grp: 'Bibliothèque' },
+  { id: 'captures', icon: 'img', label: 'Mes captures', eye: 'Bibliothèque', title: 'Mes captures', desc: 'Clic pour sélectionner, Ctrl/Maj pour en prendre plusieurs, glisse sur un dossier pour ranger. Double-clic pour voir en grand.' },
+  { id: 'bundles', icon: 'box', label: 'Bundles', eye: 'Bibliothèque', title: 'Bundles', desc: 'Un bundle = un dossier + manifest.json : un seul chemin pour donner plusieurs captures à un agent.' },
+  { grp: 'Réglages' },
+  { id: 'general', icon: 'gear', label: 'Général', eye: 'Réglages', title: 'Général', desc: 'Démarrage, langue et journal.' },
+  { id: 'capture', icon: 'cam', label: 'Capture', eye: 'Réglages', title: 'Capture', desc: 'Format, minuteur, curseur et nommage des fichiers.' },
+  { id: 'shortcuts', icon: 'key', label: 'Raccourcis', eye: 'Réglages', title: 'Raccourcis', desc: 'Deux raccourcis : image pour les humains, référence pour les agents.' },
+  { id: 'profile', icon: 'user', label: 'Profil après capture', eye: 'Réglages', title: 'Profil après capture', desc: 'Ce qui arrive après une capture lancée depuis le tray.' },
+  { id: 'agents', icon: 'bot', label: 'Agents (MCP)', eye: 'Agents', title: 'Agents IA (MCP)', desc: 'Les agents voient l\u2019écran et peuvent mettre une fenêtre au premier plan. Jamais de clic, jamais de frappe.' },
+  { id: 'security', icon: 'shield', label: 'Sécurité', eye: 'Agents', title: 'Sécurité et vie privée', desc: 'Ce que les agents ne voient jamais, et la trace de tout ce qu\u2019ils ont vu.' },
+  { id: 'storage', icon: 'disk', label: 'Stockage', eye: 'Réglages', title: 'Stockage', desc: 'Combien de temps garder les captures.' },
+  { id: 'about', icon: 'info', label: 'À propos', eye: 'PixTray', title: 'À propos', desc: '' },
+];
+const SETTINGS_ALIASES = { clipboard: 'profile', video: 'capture', history: 'captures' };
+function renderNav() {
+  const nav = $('#nav'); nav.textContent = '';
+  for (const p of PAGES) {
+    if (p.grp) { nav.appendChild(el('div', 'grp', p.grp)); continue; }
+    const b = el('button'); b.dataset.page = p.id; b.append(I(p.icon), el('span', 'lb', p.label));
+    if (p.id === 'captures' && S) b.appendChild(el('span', 'b b-muted', String(S.gallery.items.length)));
+    if (p.id === page) b.setAttribute('aria-current', 'page');
+    b.addEventListener('click', () => go(p.id));
+    nav.appendChild(b);
+  }
+}
+function go(id) {
+  id = SETTINGS_ALIASES[id] || id;
+  if (!PAGES.some(p => p.id === id)) id = 'captures';
+  page = id; store.set('pt-page', id); closeMenu(); stopRec();
+  render();
+}
+function render() {
+  if (!S) return;
+  renderNav(); renderMcp();
+  const p = PAGES.find(x => x.id === page);
+  $('#h-eye').textContent = p.eye; $('#h-title').textContent = p.title; $('#h-desc').textContent = p.desc;
+  $('#h-act').textContent = '';
+  const main = $('#main'), y = main.scrollTop; main.textContent = '';
+  $('#pane .selbar')?.remove();
+  (RENDER[page] || RENDER.captures)(main);
+  if (page === 'captures') main.scrollTop = y;
+}
+function renderMcp() {
+  const on = !!C.mcp.enabled, b = $('#mcp-badge');
+  b.className = 'b ' + (on ? 'b-ok' : 'b-muted'); b.lastChild.textContent = on ? 'ON' : 'OFF';
+  $('#mcp-sw').setAttribute('aria-checked', String(on));
+}
+function confirmMcp(next, go2) {
+  if (!next) return go2();
+  Dialog({ title: 'Autoriser les agents IA ?', body: 'Ils pourront <b>capturer l\u2019écran et lister les fenêtres</b>, et mettre une fenêtre au premier plan (avec ta confirmation). <b>Jamais cliquer ni taper.</b> Les fenêtres de la denylist restent cachées et les secrets sont masqués.', ok: 'Autoriser', onOk: go2 });
+}
+$('#mcp-sw').addEventListener('click', () => confirmMcp(!C.mcp.enabled, () => { setCfg('mcp.enabled', !C.mcp.enabled); renderMcp(); if (page === 'agents') render(); }));
+
+// ---------- gallery ----------
+const fmtSize = n => n > 1048576 ? (n / 1048576).toFixed(1) + ' Mo' : Math.max(1, Math.round(n / 1024)) + ' Ko';
+const two = n => String(n).padStart(2, '0');
+function when(ms) {
+  const d = new Date(ms), now = Date.now(), s = (now - ms) / 1000;
+  if (s < 60) return 'à l\u2019instant';
+  if (s < 3600) return 'il y a ' + Math.floor(s / 60) + ' min';
+  return two(d.getHours()) + ':' + two(d.getMinutes());
+}
+function dayLabel(ms) {
+  const d = new Date(ms), t = new Date(); t.setHours(0, 0, 0, 0);
+  const day = new Date(d); day.setHours(0, 0, 0, 0);
+  const diff = Math.round((t - day) / 86400000);
+  if (diff === 0) return 'Aujourd\u2019hui';
+  if (diff === 1) return 'Hier';
+  return d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: d.getFullYear() === t.getFullYear() ? undefined : 'numeric' });
+}
+const items = () => S.gallery.items;
+const byId = id => items().find(i => i.id === id);
+function visible() {
+  const q = view.q.trim().toLowerCase();
+  let list = items().filter(i => view.folder === '*' || i.folder === view.folder);
+  if (q) list = list.filter(i => [i.name, i.app, i.title, i.folder].some(v => v && v.toLowerCase().includes(q)));
+  const cmp = { new: (a, b) => b.created_at - a.created_at, old: (a, b) => a.created_at - b.created_at, name: (a, b) => a.name.localeCompare(b.name, 'fr', { numeric: true }), size: (a, b) => b.size - a.size }[view.sort];
+  return list.sort(cmp);
+}
+const thumbUrl = it => S.thumb_host + it.id + '.png' + (thumbVer[it.id] ? '?v=' + thumbVer[it.id] : '');
+const fullUrl = it => it.folder == null ? thumbUrl(it) : S.capture_host + (it.folder ? encodeURIComponent(it.folder) + '/' : '') + encodeURIComponent(it.name);
+const selIds = () => visible().filter(i => sel.has(i.id)).map(i => i.id).concat([...sel].filter(id => !visible().some(i => i.id === id) && byId(id)));
+
+function act(type, ids, extra = {}) { if (ids.length) send({ type, ids, ...extra }); }
+function askDelete(ids) {
+  if (!ids.length) return;
+  const n = ids.length;
+  Dialog({ title: n > 1 ? `Supprimer ${n} captures ?` : 'Supprimer cette capture ?', body: 'Le fichier est supprimé du disque, avec son document d\u2019annotation. <b>Pas de corbeille.</b>', ok: 'Supprimer', danger: true, onOk: () => { act('delete', ids); ids.forEach(i => sel.delete(i)); } });
+}
+function askRename(id) {
+  const it = byId(id); if (!it) return;
+  Dialog({ title: 'Renommer', input: 'Nouveau nom', value: it.name, ok: 'Renommer', onOk: v => send({ type: 'rename', id, name: v }) });
+}
+function askNewFolder(ids) {
+  Dialog({ title: ids && ids.length ? `Nouveau dossier avec ${ids.length} capture(s)` : 'Nouveau dossier', input: 'Nom du dossier', ok: 'Créer', onOk: v => { send({ type: 'new_folder', name: v, ids: ids || null }); view.folder = v; store.set('pt-folder', v); } });
+}
+function askBundle(ids) {
+  Dialog({ title: `Bundle de ${ids.length} capture(s)`, body: 'Les images sont copiées dans un dossier avec un manifest.json. Son chemin est copié : colle-le à ton agent.', input: 'Nom (facultatif, ex. bug-login)', value: '', optional: true, ok: 'Créer le bundle', onOk: v => send({ type: 'bundle', ids, name: v || null }) });
+}
+function moveMenu(x, y, ids) {
+  const entries = [{ label: 'Déplacer vers' }, { text: 'Sans dossier', icon: 'grid', run: () => act('move', ids, { folder: '' }) }];
+  for (const f of S.gallery.folders) entries.push({ text: f.name, icon: 'folder', run: () => act('move', ids, { folder: f.name }) });
+  entries.push('-', { text: 'Nouveau dossier…', icon: 'fplus', run: () => askNewFolder(ids) });
+  Menu(x, y, entries);
+}
+function tileMenu(x, y, id) {
+  if (!sel.has(id)) { sel.clear(); sel.add(id); anchor = id; syncSel(); }
+  const ids = selIds(), one = ids.length === 1, it = byId(id);
+  const entries = [
+    { text: one ? 'Copier l\u2019image' : `Copier ${ids.length} images`, icon: 'copy', k: 'Ctrl+C', run: () => act('copy_image', ids) },
+    { text: one ? 'Copier la référence agent' : `Copier ${ids.length} références`, icon: 'at', k: 'Ctrl+Maj+C', run: () => act('copy_ref', ids) },
+  ];
+  if (one) entries.push({ text: 'Annoter', icon: 'pen', k: 'E', run: () => send({ type: 'annotate', id }) });
+  if (!one) entries.push({ text: 'Créer un bundle pour l\u2019agent', icon: 'box', run: () => askBundle(ids) });
+  entries.push('-');
+  if (one) {
+    entries.push({ text: 'Voir en grand', icon: 'eye', k: 'Entrée', run: () => lightbox(id) });
+    entries.push({ text: 'Ouvrir avec Windows', icon: 'open', run: () => send({ type: 'open', id }) });
+    entries.push({ text: 'Afficher dans l\u2019Explorateur', icon: 'folder', run: () => send({ type: 'reveal', id }) });
+    entries.push({ text: 'Renommer', icon: 'edit', k: 'F2', run: () => askRename(id) });
+  }
+  entries.push({ text: 'Déplacer vers…', icon: 'fplus', run: () => moveMenu(x, y, ids) });
+  const pinned = ids.every(i => byId(i)?.pinned);
+  entries.push({ text: pinned ? 'Ne plus épingler' : 'Épingler (jamais nettoyée)', icon: 'pin', run: () => act('pin', ids, { on: !pinned }) });
+  entries.push('-', { text: one ? 'Supprimer' : `Supprimer ${ids.length} captures`, icon: 'trash', k: 'Suppr', danger: true, run: () => askDelete(ids) });
+  if (one && it) entries.unshift({ label: it.name });
+  Menu(x, y, entries);
+}
+function folderMenu(x, y, name) {
+  const f = S.gallery.folders.find(f => f.name === name);
+  Menu(x, y, [
+    { label: name },
+    { text: 'Renommer le dossier', icon: 'edit', run: () => Dialog({ title: 'Renommer le dossier', input: 'Nom', value: name, ok: 'Renommer', onOk: v => { send({ type: 'rename_folder', from: name, to: v }); if (view.folder === name) { view.folder = v; store.set('pt-folder', v); } } }) },
+    { text: 'Tout sélectionner', icon: 'check', run: () => { view.folder = name; render(); selectAll(); } },
+    '-',
+    { text: 'Supprimer le dossier', icon: 'trash', danger: true, run: () => Dialog({ title: `Supprimer le dossier ${name} ?`, body: `Le dossier et <b>ses ${f ? f.count : 0} capture(s)</b> sont supprimés du disque.`, ok: 'Supprimer', danger: true, onOk: () => { send({ type: 'delete_folder', name }); if (view.folder === name) view.folder = '*'; } }) },
+  ]);
+}
+function selectAll() { visible().forEach(i => sel.add(i.id)); syncSel(); }
+function syncSel() {
+  $$('.cap-t').forEach(t => t.setAttribute('aria-selected', String(sel.has(t.dataset.id))));
+  $('#main .gwrap')?.classList.toggle('selecting', sel.size > 0);
+  renderSelbar();
+}
+function renderSelbar() {
+  $('#pane .selbar')?.remove();
+  if (page !== 'captures' || !sel.size) return;
+  const ids = selIds(), n = ids.length;
+  const bar = el('div', 'selbar');
+  bar.append(el('span', 'cnt', n > 1 ? `${n} sélectionnées` : '1 sélectionnée'),
+    Btn('Copier', 'ghost', () => act('copy_image', ids), 'copy'),
+    Btn(n > 1 ? 'Références' : 'Référence', 'primary', () => act('copy_ref', ids), 'at'),
+    Btn('Bundle', 'ghost', () => askBundle(ids), 'box'),
+    Btn('Déplacer', 'ghost', e => { const r = e.currentTarget.getBoundingClientRect(); moveMenu(r.left, r.top - 8 - 40 * (S.gallery.folders.length + 3), ids); }, 'fplus'),
+    Btn('Supprimer', 'ghost', () => askDelete(ids), 'trash'),
+    Btn('', 'ghost', () => { sel.clear(); syncSel(); }, 'x'));
+  bar.lastChild.title = 'Tout désélectionner (Échap)';
+  $('#pane').appendChild(bar);
+}
+function Tile2(it) {
+  const t = el('div', 'cap-t'); t.dataset.id = it.id; t.tabIndex = 0; t.draggable = true;
+  t.setAttribute('aria-selected', String(sel.has(it.id)));
+  const th = el('div', 'th'), img = el('img'); img.loading = 'lazy'; img.decoding = 'async'; img.alt = '';
+  img.onerror = () => { img.hidden = true; if (!$('.ph', th)) th.appendChild(el('span', 'ph', 'aperçu…')); };
+  img.onload = () => { img.hidden = false; $('.ph', th)?.remove(); };
+  img.src = thumbUrl(it); th.appendChild(img);
+  const ck = el('button', 'ck'); ck.title = 'Sélectionner'; ck.appendChild(I('check'));
+  ck.addEventListener('click', e => { e.stopPropagation(); sel.has(it.id) ? sel.delete(it.id) : sel.add(it.id); anchor = it.id; syncSel(); });
+  const qa = el('div', 'qa');
+  const q = (icon, title, fn, cls) => { const b = el('button', cls || ''); b.title = title; b.appendChild(I(icon)); b.addEventListener('click', e => { e.stopPropagation(); fn(e); }); qa.appendChild(b); };
+  q('copy', 'Copier l\u2019image', () => act('copy_image', [it.id]));
+  q('at', 'Copier la référence agent', () => act('copy_ref', [it.id]));
+  q('pen', 'Annoter', () => send({ type: 'annotate', id: it.id }));
+  q('trash', 'Supprimer', () => askDelete([it.id]), 'del');
+  q('more', 'Plus d\u2019actions', e => { const r = e.currentTarget.getBoundingClientRect(); tileMenu(r.left, r.bottom + 4, it.id); });
+  const badges = el('div', 'badges');
+  if (it.source.startsWith('agent')) badges.appendChild(Badge('promo', 'agent'));
+  if (it.pinned) badges.appendChild(Badge('ice', 'épinglée'));
+  if (it.annotated) badges.appendChild(Badge('ok', 'annotée'));
+  th.append(ck, qa, badges);
+  const meta = el('div', 'meta'); meta.appendChild(el('div', 'nm', it.name)); meta.title = it.path;
+  const sub = el('div', 'sub');
+  sub.appendChild(el('span', '', `${it.w}×${it.h}`));
+  sub.appendChild(el('span', '', '·')); sub.appendChild(el('span', '', when(it.created_at)));
+  if (it.app) { sub.appendChild(el('span', '', '·')); sub.appendChild(el('span', 'sh', it.app.replace(/\.exe$/i, ''))); }
+  if (view.folder === '*' && it.folder) { sub.appendChild(el('span', '', '·')); sub.appendChild(el('span', 'sh', it.folder)); }
+  meta.appendChild(sub);
+  t.append(th, meta);
+  t.addEventListener('click', e => {
+    if (e.ctrlKey || e.metaKey) { sel.has(it.id) ? sel.delete(it.id) : sel.add(it.id); anchor = it.id; }
+    else if (e.shiftKey && anchor) {
+      const v = visible(), a = v.findIndex(i => i.id === anchor), b = v.findIndex(i => i.id === it.id);
+      if (a >= 0 && b >= 0) { const [lo, hi] = a < b ? [a, b] : [b, a]; for (let k = lo; k <= hi; k++) sel.add(v[k].id); }
+    } else { sel.clear(); sel.add(it.id); anchor = it.id; }
+    syncSel();
+  });
+  t.addEventListener('dblclick', () => lightbox(it.id));
+  t.addEventListener('contextmenu', e => { e.preventDefault(); tileMenu(e.clientX, e.clientY, it.id); });
+  t.addEventListener('dragstart', e => {
+    if (!sel.has(it.id)) { sel.clear(); sel.add(it.id); syncSel(); }
+    e.dataTransfer.setData('text/x-pixtray', JSON.stringify(selIds())); e.dataTransfer.effectAllowed = 'move';
+  });
+  return t;
+}
+function FolderChip(label, key, count, icon) {
+  const c = el('button', 'chip'); c.setAttribute('aria-pressed', String(view.folder === key));
+  if (icon) c.appendChild(I(icon)); c.appendChild(el('span', '', label)); c.appendChild(el('span', 'n', String(count)));
+  c.addEventListener('click', () => { view.folder = key; store.set('pt-folder', key); render(); });
+  if (key !== '*') {
+    c.addEventListener('dragover', e => { if (e.dataTransfer.types.includes('text/x-pixtray')) { e.preventDefault(); c.classList.add('drop'); } });
+    c.addEventListener('dragleave', () => c.classList.remove('drop'));
+    c.addEventListener('drop', e => { e.preventDefault(); c.classList.remove('drop'); const ids = JSON.parse(e.dataTransfer.getData('text/x-pixtray') || '[]'); act('move', ids, { folder: key }); });
+  }
+  if (key && key !== '*') c.addEventListener('contextmenu', e => { e.preventDefault(); folderMenu(e.clientX, e.clientY, key); });
+  return c;
+}
+const RENDER = {};
+RENDER.captures = main => {
+  if (!S.gallery.folders.some(f => f.name === view.folder) && view.folder !== '*' && view.folder !== '') view.folder = '*';
+  const ts = el('label', 'tilesize'); const r = el('input'); r.type = 'range'; r.min = 140; r.max = 380; r.value = tileSize;
+  r.addEventListener('input', () => { document.documentElement.style.setProperty('--tile', r.value + 'px'); store.set('pt-tile', r.value); });
+  ts.append(I('grid'), r);
+  $('#h-act').append(ts);
+
+  const bar = el('div', 'gbar'), sw = el('div', 'search'), q = el('input', 'in'); q.placeholder = 'Rechercher (nom, app, titre de fenêtre, dossier)'; q.value = view.q; q.spellcheck = false;
+  sw.append(I('search'), q);
+  q.addEventListener('input', () => { view.q = q.value; drawGrid(); });
+  const sort = el('select', 'in'); [['new', 'Plus récentes'], ['old', 'Plus anciennes'], ['name', 'Nom'], ['size', 'Taille']].forEach(([v, l]) => { const o = el('option', '', l); o.value = v; sort.appendChild(o); });
+  sort.value = view.sort; sort.style.minWidth = '160px';
+  sort.addEventListener('change', () => { view.sort = sort.value; drawGrid(); });
+  bar.append(sw, sort, Btn('Tout sélectionner', 'ghost', selectAll, 'check'));
+  main.appendChild(bar);
+
+  const fs = el('div', 'folders');
+  fs.append(FolderChip('Toutes', '*', items().length, 'grid'), FolderChip('Sans dossier', '', items().filter(i => i.folder === '').length));
+  for (const f of S.gallery.folders) {
+    const c = FolderChip(f.name, f.name, f.count, 'folder');
+    const more = el('span', '', ''); more.appendChild(I('more')); more.style.cssText = 'margin-left:2px;opacity:.6;display:grid';
+    more.addEventListener('click', e => { e.stopPropagation(); const r = c.getBoundingClientRect(); folderMenu(r.left, r.bottom + 4, f.name); });
+    c.appendChild(more); fs.appendChild(c);
+  }
+  const nf = el('button', 'chip'); nf.append(I('fplus'), el('span', '', 'Nouveau dossier')); nf.addEventListener('click', () => askNewFolder(sel.size ? selIds() : null));
+  fs.appendChild(nf);
+  main.appendChild(fs);
+
+  const wrap = el('div', 'gwrap'); main.appendChild(wrap);
+  function drawGrid() {
+    wrap.textContent = '';
+    const v = visible();
+    if (!v.length) {
+      const e = el('div', 'empty-g'); e.appendChild(I('img'));
+      e.appendChild(el('b', '', items().length ? 'Rien ici' : 'Pas encore de capture'));
+      e.appendChild(el('span', '', items().length ? 'Change de dossier ou de recherche, ou glisse des captures ici depuis « Toutes ».' : `Appuie sur ${C.shortcuts.capture_copy_image || 'Impr écran'} (image) ou ${C.shortcuts.capture_copy_path || 'Ctrl+Impr écran'} (référence agent).`));
+      wrap.appendChild(e);
+    } else if (view.sort === 'new' || view.sort === 'old') {
+      let cur = null, grid = null;
+      for (const it of v) {
+        const d = dayLabel(it.created_at);
+        if (d !== cur) {
+          cur = d; const h = el('div', 'daygrp'); h.appendChild(el('span', '', d));
+          const day = d, pick = el('button', '', 'sélectionner le jour');
+          pick.addEventListener('click', () => { v.filter(i => dayLabel(i.created_at) === day).forEach(i => sel.add(i.id)); syncSel(); });
+          h.appendChild(pick); wrap.appendChild(h); grid = el('div', 'grid'); wrap.appendChild(grid);
+        }
+        grid.appendChild(Tile2(it));
+      }
+    } else { const grid = el('div', 'grid'); v.forEach(it => grid.appendChild(Tile2(it))); wrap.appendChild(grid); }
+    wrap.classList.toggle('selecting', sel.size > 0);
+    renderSelbar();
+  }
+  drawGrid();
+  marquee(wrap);
+};
+
+// rubber-band selection on the empty space of the grid
+function marquee(wrap) {
+  wrap.addEventListener('mousedown', e => {
+    if (e.button !== 0 || e.target.closest('.cap-t, button, input')) return;
+    const main = $('#main'), base = main.getBoundingClientRect();
+    const sx = e.clientX - base.left + main.scrollLeft, sy = e.clientY - base.top + main.scrollTop;
+    const keep = e.ctrlKey || e.shiftKey ? new Set(sel) : new Set();
+    let box = null;
+    const move = ev => {
+      const x = ev.clientX - base.left + main.scrollLeft, y = ev.clientY - base.top + main.scrollTop;
+      if (!box) { if (Math.abs(x - sx) + Math.abs(y - sy) < 6) return; box = el('div', 'marquee'); main.appendChild(box); }
+      const l = Math.min(sx, x), t = Math.min(sy, y), w = Math.abs(x - sx), h = Math.abs(y - sy);
+      Object.assign(box.style, { left: l + 'px', top: t + 'px', width: w + 'px', height: h + 'px' });
+      sel.clear(); keep.forEach(i => sel.add(i));
+      for (const tile of $$('.cap-t', wrap)) {
+        const r = tile.getBoundingClientRect(), rl = r.left - base.left + main.scrollLeft, rt = r.top - base.top + main.scrollTop;
+        if (rl < l + w && rl + r.width > l && rt < t + h && rt + r.height > t) sel.add(tile.dataset.id);
+      }
+      syncSel();
+    };
+    const up = () => { removeEventListener('mousemove', move); removeEventListener('mouseup', up); if (box) box.remove(); else if (!keep.size) { sel.clear(); syncSel(); } };
+    addEventListener('mousemove', move); addEventListener('mouseup', up);
+  });
+}
+
+// lightbox
+let lbId = null;
+function lightbox(id) {
+  closeMenu(); $('.lightbox')?.remove();
+  const it = byId(id); if (!it) return; lbId = id;
+  const v = visible(), idx = v.findIndex(i => i.id === id);
+  const lb = el('div', 'lightbox'), top = el('div', 'lt'), tt = el('div', 'tt');
+  tt.append(el('b', '', it.name), el('small', '', `${it.w}×${it.h} · ${fmtSize(it.size)} · ${dayLabel(it.created_at)} ${when(it.created_at)}${it.app ? ' · ' + it.app : ''}${it.title ? ' · ' + it.title : ''}`));
+  const close = Btn('', 'ghost', () => { lb.remove(); lbId = null; }, 'x'); close.title = 'Fermer (Échap)';
+  top.append(tt, close);
+  const stage = el('div', 'stage'), img = el('img'); img.src = fullUrl(it); img.onerror = () => { img.src = thumbUrl(it); }; stage.appendChild(img);
+  if (idx > 0) { const p = el('button', 'nav2'); p.style.left = '16px'; p.appendChild(I('left')); p.addEventListener('click', () => lightbox(v[idx - 1].id)); stage.appendChild(p); }
+  if (idx >= 0 && idx < v.length - 1) { const n = el('button', 'nav2'); n.style.right = '16px'; n.appendChild(I('right')); n.addEventListener('click', () => lightbox(v[idx + 1].id)); stage.appendChild(n); }
+  const acts = el('div', 'lb-act');
+  acts.append(Btn('Copier l\u2019image', 'outline', () => act('copy_image', [id]), 'copy'), Btn('Copier la référence', 'primary', () => act('copy_ref', [id]), 'at'), Btn('Annoter', 'outline', () => send({ type: 'annotate', id }), 'pen'), Btn('Explorateur', 'ghost', () => send({ type: 'reveal', id }), 'folder'), Btn('Supprimer', 'danger', () => { lb.remove(); lbId = null; askDelete([id]); }, 'trash'));
+  lb.append(top, stage, acts);
+  stage.addEventListener('mousedown', e => { if (e.target === stage) { lb.remove(); lbId = null; } });
+  document.body.appendChild(lb);
+}
+
+// keyboard
+document.addEventListener('keyup', e => { if (rec && e.code === 'PrintScreen') keyRec(e, true); }, true);
+document.addEventListener('keydown', e => {
+  if (keyRec(e, false)) return;
+  if ($('.scrim')) return;
+  const typing = e.target.closest && e.target.closest('input, textarea, select');
+  if ($('.lightbox')) {
+    const v = visible(), i = v.findIndex(x => x.id === lbId);
+    if (e.key === 'Escape') { $('.lightbox').remove(); lbId = null; }
+    else if (e.key === 'ArrowLeft' && i > 0) lightbox(v[i - 1].id);
+    else if (e.key === 'ArrowRight' && i < v.length - 1) lightbox(v[i + 1].id);
+    else if (e.key === 'Delete') { const id = lbId; $('.lightbox').remove(); lbId = null; askDelete([id]); }
+    return;
+  }
+  if (e.key === 'Escape') { if (menuEl) return closeMenu(); if (sel.size) { sel.clear(); syncSel(); } return; }
+  if (page !== 'captures' || typing) return;
+  const ids = selIds();
+  if (e.ctrlKey && e.key.toLowerCase() === 'a') { e.preventDefault(); selectAll(); }
+  else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'c') { e.preventDefault(); act('copy_ref', ids); }
+  else if (e.ctrlKey && e.key.toLowerCase() === 'c') { e.preventDefault(); act('copy_image', ids); }
+  else if (e.key === 'Delete') askDelete(ids);
+  else if (e.key === 'F2' && ids.length === 1) { e.preventDefault(); askRename(ids[0]); }
+  else if (e.key === 'Enter' && ids.length === 1) lightbox(ids[0]);
+  else if (e.key.toLowerCase() === 'e' && ids.length === 1) send({ type: 'annotate', id: ids[0] });
+});
+
+// ---------- bundles ----------
+RENDER.bundles = main => {
+  const panel = el('div', 'panel'); main.appendChild(panel);
+  const card = Card('Tes bundles', 'Sélectionne plusieurs captures puis « Bundle » pour en créer un.', Btn('Ouvrir le dossier', 'outline sm', () => send({ type: 'open_dir', which: 'bundles' }), 'folder'));
+  const t = el('div', 'tbl'), th = el('div', 'th c-bundle'); ['Nom', 'Images', 'Créé', ''].forEach(h => th.appendChild(el('span', '', h))); t.appendChild(th);
+  if (!S.bundles.length) t.appendChild(el('div', 'empty', 'Aucun bundle pour l\u2019instant.'));
+  for (const b of S.bundles) {
+    const tr = el('div', 'tr c-bundle'), d = new Date(b.created_at);
+    const nm = el('div'); nm.appendChild(el('div', '', b.name || b.path.split('\\').pop())); const sm = el('small', 'mono', b.path); sm.style.cssText = 'display:block;color:var(--dp-muted);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'; nm.appendChild(sm); nm.style.minWidth = '0';
+    const acts = el('div', 'chips'); acts.append(Btn('Copier le chemin', 'primary sm', () => send({ type: 'copy_bundle', path: b.path }), 'at'), Btn('Annoter', 'outline sm', () => send({ type: 'annotate_bundle', path: b.path }), 'pen'), Btn('', 'ghost sm', () => send({ type: 'reveal_path', path: b.path }), 'folder'));
+    tr.append(nm, el('span', 'mono', String(b.count)), el('span', 'mono', d.toLocaleDateString('fr-FR') + ' ' + two(d.getHours()) + ':' + two(d.getMinutes())), acts);
+    if (!b.sealed) tr.children[1].appendChild(Badge('warn', 'en cours'));
+    t.appendChild(tr);
+  }
+  body(card, true).appendChild(t); panel.appendChild(card);
+};
+
+// ---------- settings pages ----------
+function Panel(main) { const p = el('div', 'panel'); main.appendChild(p); return p; }
+RENDER.general = main => {
+  const p = Panel(main);
+  const c = Card('Démarrage'); const tiles = el('div', 'tiles');
+  tiles.append(Tile('general.start_with_windows', 'Démarrer avec Windows', 'PixTray se lance à l\u2019ouverture de session, discrètement dans le tray.'));
+  body(c).appendChild(tiles); p.appendChild(c);
+  const c2 = Card('Langue et journal'); const b = body(c2, true);
+  b.append(Row('Langue', 'Traduction anglaise complète : v1.', Select('general.language', [['fr', 'Français'], ['en', 'English']])),
+    Row('Thème de l\u2019éditeur', 'Cette fenêtre reste sombre.', Select('general.theme', [['system', 'Selon Windows'], ['dark', 'Sombre'], ['light', 'Clair']])),
+    Row('Niveau du journal', 'Fichiers dans le dossier logs, jamais envoyés.', Select('logging.level', [['error', 'Erreurs'], ['warn', 'Avertissements'], ['info', 'Normal'], ['debug', 'Détaillé']]), Btn('Ouvrir', 'ghost sm', () => send({ type: 'open_dir', which: 'logs' }), 'folder')));
+  p.appendChild(c2);
+};
+RENDER.capture = main => {
+  const p = Panel(main);
+  const c = Card('Image'); const b = body(c, true);
+  b.append(Row('Format', 'PNG = net et sans perte. JPEG/WebP = plus léger.', Select('capture.format', [['png', 'PNG'], ['jpeg', 'JPEG'], ['webp', 'WebP']])),
+    Row('Qualité JPEG / WebP', '', Num('capture.quality', 1, 100, '%')),
+    Row('Minuteur par défaut', 'Délai avant la capture (menu du tray).', Num('capture.delay_s', 0, 10, 's')),
+    Row('Inclure le curseur', '', Switch('capture.cursor', 'Inclure le curseur')));
+  p.appendChild(c);
+  const c2 = Card('Fichiers'); const b2 = body(c2, true);
+  b2.append(Row('Dossier', 'Vide = dossier PixTray (captures). Un autre dossier sort de la galerie.', Text('capture.folder', 'dossier PixTray\\captures')),
+    Row('Nommage', 'Variables : {date} {time} {app} {title} {w} {h} {id}', Text('capture.name_pattern', S.default_name_pattern)));
+  p.appendChild(c2);
+};
+RENDER.shortcuts = main => {
+  const p = Panel(main);
+  const c = Card('Raccourcis globaux', 'Clique une case puis appuie sur la combinaison. Pris en compte au prochain démarrage de PixTray.');
+  const b = body(c, true);
+  b.append(Row('Capture → image', 'Pour coller dans Discord, WhatsApp, un mail…', KeyBox('shortcuts.capture_copy_image')),
+    Row('Capture → référence agent', 'Fichier + chemin dans le presse-papiers, pour Claude Code, Codex…', KeyBox('shortcuts.capture_copy_path')),
+    Row('Couper l\u2019accès des agents', 'Coupe le MCP tout de suite, où que tu sois.', KeyBox('shortcuts.agent_kill_switch')));
+  p.appendChild(c);
+  const c2 = Card('Dans « Mes captures »'); const k = el('div', 'note');
+  k.innerHTML = '<span class="kbd">Ctrl+A</span> tout · <span class="kbd">Ctrl+C</span> copier · <span class="kbd">Ctrl+Maj+C</span> références · <span class="kbd">F2</span> renommer · <span class="kbd">E</span> annoter · <span class="kbd">Entrée</span> voir · <span class="kbd">Suppr</span> supprimer · <span class="kbd">Échap</span> désélectionner';
+  k.style.marginTop = '0'; body(c2).appendChild(k); p.appendChild(c2);
+};
+RENDER.profile = main => {
+  const p = Panel(main);
+  const c = Card('Profil par défaut', 'Choisi aussi dans le menu du tray (clic droit > Profil).');
+  const ch = el('div', 'choice');
+  for (const [v, t, d] of [
+    ['auto', 'Auto', 'Si tu viens d\u2019un terminal, d\u2019un IDE ou d\u2019une app d\u2019agent : référence. Sinon : image.'],
+    ['amis', 'Amis', 'L\u2019image dans le presse-papiers, prête à coller dans un chat.'],
+    ['agent', 'Agent', 'Le fichier + sa référence (chemin) pour un agent IA.'],
+    ['annoter', 'Annoter', 'Ouvre l\u2019éditeur : dessine, floute, numérote, puis envoie.'],
+  ]) {
+    const o = el('button', 'opt'); o.setAttribute('aria-pressed', String(C.profile.default === v));
+    o.append(el('b', '', t), el('small', '', d));
+    o.addEventListener('click', () => { setCfg('profile.default', v); render(); });
+    ch.appendChild(o);
+  }
+  body(c).appendChild(ch); p.appendChild(c);
+  const list = ListTable('profile.auto_agent_apps', 'MonTerminal.exe', 'Aucune app : Auto copiera toujours l\u2019image.');
+  const c2 = Card('Apps « agent » pour le profil Auto', 'Nom du programme (.exe). Le profil Auto regarde la fenêtre où tu étais avant la capture.',
+    Btn('Ajouter', 'outline sm', () => list.add(), 'plus'), Btn('Par défaut', 'ghost sm', () => { setCfg('profile.auto_agent_apps', [...S.default_agent_apps]); render(); }));
+  body(c2, true).appendChild(list); p.appendChild(c2);
+  const c3 = Card('Référence copiée pour l\u2019agent'); const b3 = body(c3, true);
+  const sample = 'C:\\Users\\toi\\captures\\capture.png';
+  const ex = { path: sample, at: '@' + sample, uri: 'file:///' + sample.replaceAll('\\', '/'), md: `![](${sample})`, wsl: '/mnt/c/Users/toi/captures/capture.png' };
+  const prev = el('div', 'code'); prev.textContent = ex[C.shortcuts.agent_ref] || sample;
+  const s = Select('shortcuts.agent_ref', [['path', 'Chemin Windows'], ['at', '@chemin (Claude Code, Cursor)'], ['uri', 'file:///…'], ['md', 'Markdown ![](…)'], ['wsl', 'WSL /mnt/c/…']]);
+  s.addEventListener('change', () => { prev.textContent = ex[s.value]; });
+  b3.append(Row('Format', 'Plusieurs captures = une référence par ligne.', s));
+  const pw = el('div'); pw.style.padding = '0 20px 16px'; pw.appendChild(prev); b3.appendChild(pw);
+  p.appendChild(c3);
+};
+RENDER.agents = main => {
+  const p = Panel(main);
+  const c = Card('Accès des agents', 'OFF par défaut. Tant que c\u2019est OFF, chaque outil répond MCP_DISABLED.');
+  const t = el('div', 'tiles');
+  t.append(Tile('mcp.enabled', 'Autoriser les agents IA (MCP)', 'Voir l\u2019écran, lister les fenêtres, focus. Jamais de clic ni de frappe.', (next, go2) => confirmMcp(next, () => { go2(); renderMcp(); })),
+    Tile('security.notify_agent_captures', 'Notifier chaque capture d\u2019agent', 'Une notification Windows à chaque image prise par un agent.'));
+  body(c).appendChild(t); p.appendChild(c);
+
+  const c2 = Card('Connecter un agent', 'Copie la commande dans ton terminal, ou laisse PixTray écrire la config (sauvegarde + aperçu avant).', Btn('Tester', 'outline sm', () => { toast('Test en cours…'); send({ type: 'test' }); }, 'check'));
+  const tb = el('div', 'tbl');
+  for (const cl of S.clients) {
+    const tr = el('div', 'tr c-client'); tr.appendChild(el('b', '', cl.name));
+    tr.appendChild(cl.command ? Btn('Copier la commande', 'outline sm', () => send({ type: 'copy_text', text: cl.command }), 'copy') : el('span'));
+    tr.appendChild(cl.writes ? Btn('Écrire la config…', 'ghost sm', () => send({ type: 'plan', client: cl.id }), 'edit') : el('span'));
+    const d = el('button', 'linkb', 'doc'); d.addEventListener('click', () => send({ type: 'open_url', url: cl.doc })); tr.appendChild(d);
+    tb.appendChild(tr);
+  }
+  body(c2, true).appendChild(tb); p.appendChild(c2);
+
+  const c3 = Card('Confirmations et limites'); const t3 = el('div', 'tiles');
+  t3.append(Tile('security.confirm.new_client', 'Nouveau client', 'Demander la première fois qu\u2019un agent se connecte.'),
+    Tile('security.confirm.focus', 'Mise au premier plan', 'Demander avant qu\u2019un agent change de fenêtre.'),
+    Tile('security.confirm.full_screen', 'Écran entier', 'Demander avant une capture de tout l\u2019écran.'));
+  body(c3).appendChild(t3);
+  const lim = el('div'); lim.appendChild(Row('Captures par minute et par client', '0 = illimité.', Num('security.captures_per_minute', 0, 120, '/min'))); lim.firstChild.style.padding = '14px 0 0'; lim.firstChild.style.borderTop = '0';
+  body(c3).appendChild(lim); p.appendChild(c3);
+
+  const always = C.security.confirm.always || [];
+  const c4 = Card('Autorisations permanentes', always.length ? 'Données avec « Toujours » dans une confirmation.' : 'Aucune pour l\u2019instant.');
+  if (always.length) {
+    const tl = el('div', 'tbl');
+    always.forEach((a, i) => { const tr = el('div', 'tr c-one'); tr.appendChild(el('span', 'mono', a)); const x = el('button', 'x'); x.appendChild(I('x')); x.title = 'Retirer'; x.addEventListener('click', () => { const l = [...always]; l.splice(i, 1); setCfg('security.confirm.always', l); render(); }); tr.appendChild(x); tl.appendChild(tr); });
+    body(c4, true).appendChild(tl);
+  } else $('.card-b', c4).remove();
+  p.appendChild(c4);
+};
+RENDER.security = main => {
+  const p = Panel(main);
+  const c = Card('Fenêtres que les agents voient', 'Toujours cachés : gestionnaires de mots de passe, Sécurité Windows, fenêtres protégées, PixTray.');
+  const ch = el('div', 'choice');
+  for (const [v, t, d] of [['denylist', 'Tout sauf la liste', 'Les agents voient tout, sauf les apps et titres bloqués ci-dessous.'], ['allowlist', 'Seulement la liste', 'Les agents ne voient que les apps autorisées.']]) {
+    const o = el('button', 'opt'); o.setAttribute('aria-pressed', String(C.security.mode === v)); o.append(el('b', '', t), el('small', '', d));
+    o.addEventListener('click', () => { setCfg('security.mode', v); render(); }); ch.appendChild(o);
+  }
+  body(c).appendChild(ch);
+  if (C.security.mode === 'allowlist' && !(C.security.allow_processes || []).length) { const n = el('div', 'note'); n.appendChild(Badge('warn', 'liste vide')); n.append(' Les agents ne verront aucune fenêtre.'); body(c).appendChild(n); }
+  p.appendChild(c);
+  const lists = [
+    ['security.deny_processes', 'Apps bloquées', 'Nom du programme, ex. KeePassXC.exe', 'Discord.exe', 'Aucune app en plus des blocages intégrés.'],
+    ['security.deny_titles', 'Titres bloqués', 'Expression régulière sur le titre de la fenêtre.', '(?i)banque|impots', 'Aucun titre bloqué.'],
+    ['security.allow_processes', 'Apps autorisées (mode liste)', 'Utilisé seulement en mode « Seulement la liste ».', 'Code.exe', 'Aucune app autorisée.'],
+  ];
+  for (const [path, title, desc, ph, empty] of lists) {
+    const l = ListTable(path, ph, empty), card = Card(title, desc, Btn('Ajouter', 'outline sm', () => l.add(), 'plus'));
+    body(card, true).appendChild(l); p.appendChild(card);
+  }
+  const c2 = Card('Masquage automatique', 'Appliqué à la copie envoyée à l\u2019agent. L\u2019agent ne peut pas le désactiver.');
+  const t2 = el('div', 'tiles');
+  t2.append(Tile('security.redact.enabled', 'Masquer les secrets', 'Clés d\u2019API, jetons, cartes, IBAN…'), Tile('security.redact.ocr', 'Lire l\u2019image (OCR local)', 'Trouve les secrets écrits dans l\u2019image. Rien ne sort du PC.'),
+    Tile('security.redact.password_fields', 'Champs mot de passe', 'Masque les champs mot de passe des fenêtres.'), Tile('security.redact.emails', 'Adresses e-mail', ''));
+  body(c2).appendChild(t2); p.appendChild(c2);
+  for (const [path, title, desc, ph] of [['security.redact.patterns', 'Motifs en plus', 'Expressions régulières masquées en plus des règles intégrées.', 'PROJET-[0-9]+'], ['security.redact.exceptions', 'Exceptions', 'Textes jamais masqués.', 'exemple@public.fr']]) {
+    const l = ListTable(path, ph, 'Aucun.'), card = Card(title, desc, Btn('Ajouter', 'outline sm', () => l.add(), 'plus'));
+    body(card, true).appendChild(l); p.appendChild(card);
+  }
+  // zones
+  const zt = el('div', 'tbl');
+  const drawZones = () => {
+    zt.textContent = '';
+    const th = el('div', 'th c-zone'); ['App', 'x', 'y', 'largeur', 'hauteur', ''].forEach(h => th.appendChild(el('span', '', h))); zt.appendChild(th);
+    const zones = C.security.zones || [];
+    if (!zones.length) zt.appendChild(el('div', 'empty', 'Aucune zone. Exemple : la barre d\u2019adresse de chrome.exe.'));
+    zones.forEach((z, i) => {
+      const tr = el('div', 'tr c-zone');
+      const f = (k, num) => { const inp = el('input', 'in'); inp.value = z[k]; if (num) { inp.type = 'number'; inp.className += ' mono'; } inp.addEventListener('change', () => { const l = structuredClone(C.security.zones); l[i][k] = num ? Math.round(Number(inp.value) || 0) : inp.value.trim(); setCfg('security.zones', l); }); return inp; };
+      const x = el('button', 'x'); x.appendChild(I('x')); x.addEventListener('click', () => { const l = structuredClone(C.security.zones); l.splice(i, 1); setCfg('security.zones', l); drawZones(); });
+      tr.append(f('process'), f('x', 1), f('y', 1), f('w', 1), f('h', 1), x); zt.appendChild(tr);
+    });
+  };
+  drawZones();
+  const zc = Card('Zones toujours masquées', 'Relatives à la fenêtre, en pixels. Largeur 0 = toute la largeur.', Btn('Ajouter', 'outline sm', () => { setCfg('security.zones', [...(C.security.zones || []), { process: 'chrome.exe', x: 0, y: 40, w: 0, h: 40 }]); drawZones(); }, 'plus'));
+  body(zc, true).appendChild(zt); p.appendChild(zc);
+  // audit
+  const ac = Card('Journal des agents', 'Chaque appel d\u2019agent : heure, client, outil, cible, résultat. Jamais les images.', Btn('Rafraîchir', 'ghost sm', () => send({ type: 'refresh' })), Btn('Ouvrir le dossier', 'outline sm', () => send({ type: 'open_dir', which: 'audit' }), 'folder'));
+  const at = el('div', 'tbl'), ah = el('div', 'th c-audit'); ['Heure', 'Client', 'Outil', 'Cible', 'Résultat'].forEach(h => ah.appendChild(el('span', '', h))); at.appendChild(ah);
+  if (!S.audit.length) at.appendChild(el('div', 'empty', 'Aucun appel d\u2019agent enregistré.'));
+  for (const e of S.audit) {
+    const d = new Date(e.ts), tr = el('div', 'tr c-audit');
+    tr.append(el('span', 'mono', two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds())), el('span', '', e.client), el('span', 'mono', e.tool), el('span', '', e.target_resolved || ''));
+    const r = el('span'); r.appendChild(Badge(e.result === 'ok' ? 'ok' : 'bad', e.result)); if (e.redactions_count) r.appendChild(Badge('ice', e.redactions_count + ' masq.'));
+    tr.appendChild(r); at.appendChild(tr);
+  }
+  body(ac, true).appendChild(at); p.appendChild(ac);
+};
+RENDER.storage = main => {
+  const p = Panel(main);
+  const GiB = 1073741824;
+  const c = Card('Nettoyage automatique', 'Les captures épinglées ne sont jamais supprimées.'); const b = body(c, true);
+  b.append(Row('Garder les captures', '0 = toujours.', Num('storage.retention_days', 0, 3650, 'jours')),
+    Row('Taille maximale', '0 = illimité. Les plus anciennes partent d\u2019abord.', Num('storage.retention_max_bytes', 0, 500, 'Gio', v => Math.round(v / GiB), v => v * GiB)),
+    Row('Nettoyer maintenant', 'Applique les règles ci-dessus tout de suite.', Btn('Nettoyer', 'danger sm', () => Dialog({ title: 'Nettoyer maintenant ?', body: 'Les captures hors règles (non épinglées) sont supprimées du disque.', ok: 'Nettoyer', danger: true, onOk: () => send({ type: 'purge' }) }))));
+  p.appendChild(c);
+  const total = items().reduce((a, i) => a + i.size, 0);
+  const c2 = Card('Dossier PixTray', S.root, Btn('Ouvrir', 'outline sm', () => send({ type: 'open_dir', which: 'root' }), 'folder'));
+  const n = el('div', 'note'); n.style.marginTop = '0'; n.innerHTML = `<b>${items().length}</b> capture(s), <b>${fmtSize(total)}</b> · <b>${S.gallery.folders.length}</b> dossier(s) · <b>${S.bundles.length}</b> bundle(s)`;
+  body(c2).appendChild(n); p.appendChild(c2);
+  const c3 = Card('Réinitialiser', 'Remet tous les réglages par défaut. Le MCP repasse sur OFF. Tes captures ne bougent pas.', Btn('Réinitialiser', 'danger sm', () => Dialog({ title: 'Tout réinitialiser ?', body: 'Tous les réglages reviennent par défaut, <b>le MCP repasse sur OFF</b>. Les captures restent.', ok: 'Réinitialiser', danger: true, onOk: () => send({ type: 'reset' }) })));
+  $('.card-b', c3).remove(); p.appendChild(c3);
+};
+RENDER.about = main => {
+  const p = Panel(main);
+  const c = Card('PixTray ' + S.version); const a = el('div', 'about');
+  a.innerHTML = '<p>Capture d\u2019écran Windows et serveur MCP local pour agents IA : ils voient, ils ne touchent jamais.</p><p>Aucune télémétrie. Tes captures restent sur ce PC ; le seul accès réseau est la vérification des mises à jour sur GitHub (désactivable ci-dessous).</p><p>Licence GPL-3.0-or-later. Polices Figtree, Syne et JetBrains Mono sous SIL OFL 1.1.</p>';
+  const src = el('button', 'linkb', 'Code source'); src.addEventListener('click', () => send({ type: 'open_url', url: 'https://github.com/OhLasFar/pixtray' }));
+  const pp = el('p'); pp.appendChild(src); a.appendChild(pp);
+  body(c).appendChild(a); p.appendChild(c);
+  p.appendChild(UpdateCard());
+};
+function UpdateCard() {
+  const u = S.update || {}, rel = u.release;
+  const c = Card('Mises à jour', 'PixTray regarde une fois par jour sur GitHub s\u2019il existe une nouvelle version. C\u2019est son seul accès réseau ; rien sur toi n\u2019est envoyé.',
+    Btn('Vérifier maintenant', 'outline sm', () => { toast('Vérification…'); send({ type: 'update_check' }); }, 'check'));
+  const b = body(c, true);
+  const st = el('span');
+  st.appendChild(rel ? Badge('promo', 'v' + rel.version + ' disponible', true) : Badge(u.state === 'error' ? 'bad' : 'ok', u.state === 'error' ? 'erreur' : 'à jour', true));
+  const ctl = [st];
+  if (rel) ctl.push(Btn('Installer et redémarrer', 'primary sm', () => send({ type: 'update_install' }), 'check'));
+  b.append(Row('Version ' + S.version, u.message || (u.last_check ? 'Dernière vérification : ' + new Date(u.last_check).toLocaleString('fr-FR') : 'Pas encore vérifié.'), ...ctl),
+    Row('Vérifier automatiquement', 'Une fois par jour, en arrière-plan.', Switch('general.check_updates', 'Vérifier automatiquement')));
+  return c;
+}
+
+// ---------- host messages ----------
+function gotoTarget(g) {
+  if (!g) return;
+  if (g.page) go(g.page);
+  if (g.select) {
+    const it = items().find(i => i.path.toLowerCase() === String(g.select).toLowerCase());
+    if (it) {
+      if (view.folder !== '*' && it.folder !== view.folder) { view.folder = '*'; view.q = ''; }
+      if (page !== 'captures') go('captures'); else render();
+      sel.clear(); sel.add(it.id); anchor = it.id; syncSel();
+      const t = $(`.cap-t[data-id="${it.id}"]`);
+      if (t) { t.scrollIntoView({ block: 'center' }); t.classList.add('flash'); t.focus({ preventScroll: true }); }
+    }
+  }
+}
+if (wv) wv.addEventListener('message', ev => {
+  const m = ev.data;
+  switch (m.type) {
+    case 'state': S = m.state; C = structuredClone(S.config); render(); gotoTarget(m.goto); break;
+    case 'gallery': S.gallery = m.gallery; for (const id of [...sel]) if (!byId(id)) sel.delete(id); if (page === 'captures' || page === 'storage') render(); else renderNav(); break;
+    case 'thumbs': for (const id of m.ids) { thumbVer[id] = Date.now(); const img = $(`.cap-t[data-id="${id}"] img`); const it = byId(id); if (img && it) img.src = thumbUrl(it); } break;
+    case 'saved': S.config = m.config; C = structuredClone(m.config); renderMcp(); toast('Enregistré'); break;
+    case 'error': toast(m.message, false); if (m.config) { S.config = m.config; C = structuredClone(m.config); render(); } break;
+    case 'toast': toast(m.message, m.ok); break;
+    case 'goto': gotoTarget(m.goto); break;
+    case 'update': S.update = m.update; toast(m.update.message || 'OK', m.update.state !== 'error'); if (page === 'about') render(); break;
+    case 'plan': {
+      const pre = el('div', 'code'); pre.textContent = m.diff;
+      Dialog({ title: 'Écrire la config de ' + m.name, body: `Fichier : <b>${esc(m.path)}</b>` + (m.backup ? `<br>Sauvegarde d\u2019abord : ${esc(m.backup)}` : ''), extra: pre, wide: true, ok: 'Écrire', onOk: () => send({ type: 'write', client: m.client }) });
+      break;
+    }
+  }
+});
+$('#foot').textContent = 'Clic droit sur l\u2019icône du tray = menu';
+send({ type: 'ready' });
+})();
+</script>
+</body>
+</html>
