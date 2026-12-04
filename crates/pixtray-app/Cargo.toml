@@ -17,13 +17,14 @@ pixtray-bundle.workspace = true
 pixtray-capture.workspace = true
 pixtray-core.workspace = true
 pixtray-ipc.workspace = true
+pixtray-media.workspace = true
 pixtray-security.workspace = true
 pixtray-store.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 base64 = "0.23"
 toml = "0.9"
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
 tracing.workspace = true
 
 [target.'cfg(target_os = "windows")'.dependencies]

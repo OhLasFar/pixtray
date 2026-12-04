@@ -23,6 +23,7 @@ pixtray-bundle.workspace = true
 pixtray-capture.workspace = true
 pixtray-core.workspace = true
 pixtray-mcp.workspace = true
+pixtray-media.workspace = true
 pixtray-store.workspace = true
 serde_json.workspace = true
 tracing.workspace = true

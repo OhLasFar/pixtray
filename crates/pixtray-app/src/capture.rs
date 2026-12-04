@@ -61,27 +61,65 @@ pub fn capture(
     backend.capture(&target, &opts())
 }
 
-/// Interactive capture: delay, then the selection overlay, then the grab.
+/// What the overlay produced: a still image, or a recording to start.
+pub enum Picked {
+    /// Screenshot taken.
+    Image(CaptureTarget, Frame),
+    /// GIF or video of this screen area.
+    Record(pixtray_media::Area, pixtray_media::MediaKind),
+}
+
+/// Screen area of a target, for recordings.
+fn area_of(
+    target: &CaptureTarget,
+    displays: &[pixtray_capture::Display],
+    windows: &[pixtray_capture::WindowInfo],
+) -> Option<pixtray_media::Area> {
+    let r = match target {
+        CaptureTarget::Region(r) => *r,
+        CaptureTarget::Window(h) => windows.iter().find(|w| w.hwnd == *h)?.bounds,
+        CaptureTarget::Display(id) => displays.iter().find(|d| &d.id == id)?.bounds_physical,
+        CaptureTarget::VirtualDesktop => return None,
+    };
+    Some(pixtray_media::Area {
+        x: r.left,
+        y: r.top,
+        w: u32::try_from(r.width()).ok()?,
+        h: u32::try_from(r.height()).ok()?,
+    })
+}
+
+/// Interactive capture: delay, then the selection overlay (with its
+/// Screenshot / GIF / Video bar), then the grab.
 ///
 /// Returns `Ok(None)` when the user cancels the overlay.
 #[cfg(target_os = "windows")]
 pub fn interactive(
     backend: &dyn CaptureBackend,
     delay: Duration,
-) -> pixtray_capture::Result<Option<(CaptureTarget, Frame)>> {
+) -> pixtray_capture::Result<Option<Picked>> {
     if !delay.is_zero() {
         std::thread::sleep(delay);
     }
     let displays = backend.displays()?;
     let windows = backend.windows()?;
-    let Some(sel) =
-        crate::overlay::select(displays, windows).map_err(pixtray_capture::Error::Backend)?
+    let Some(sel) = crate::overlay::select(displays.clone(), windows.clone())
+        .map_err(pixtray_capture::Error::Backend)?
     else {
         return Ok(None);
     };
     tracing::info!(ready_ms = sel.ready_ms, "overlay ready");
-    let frame = backend.capture(&sel.target, &opts())?;
-    Ok(Some((sel.target, frame)))
+    let kind = match sel.output {
+        crate::overlay::Output::Shot => {
+            let frame = backend.capture(&sel.target, &opts())?;
+            return Ok(Some(Picked::Image(sel.target, frame)));
+        }
+        crate::overlay::Output::Gif => pixtray_media::MediaKind::Gif,
+        crate::overlay::Output::Video => pixtray_media::MediaKind::Mp4,
+    };
+    let area = area_of(&sel.target, &displays, &windows)
+        .ok_or_else(|| pixtray_capture::Error::NotFound("recording area".into()))?;
+    Ok(Some(Picked::Record(area, kind)))
 }
 
 /// Off-Windows the overlay is unimplemented: no interactive capture.
@@ -89,7 +127,7 @@ pub fn interactive(
 pub fn interactive(
     _backend: &dyn CaptureBackend,
     _delay: Duration,
-) -> pixtray_capture::Result<Option<(CaptureTarget, Frame)>> {
+) -> pixtray_capture::Result<Option<Picked>> {
     Err(pixtray_capture::Error::Unsupported(
         "interactive overlay is Windows-only for MVP".into(),
     ))

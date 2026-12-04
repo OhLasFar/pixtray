@@ -108,6 +108,20 @@ enum Command {
         #[arg(long)]
         test: bool,
     },
+    /// Record a GIF or an MP4 video of a screen area (the capture overlay
+    /// starts it when GIF or Video is picked in its bar).
+    Record {
+        /// `gif` or `video`.
+        #[arg(long, default_value = "gif")]
+        kind: String,
+        /// `x,y,w,h` in virtual-desktop physical pixels.
+        #[arg(long, allow_hyphen_values = true)]
+        area: String,
+        /// After-capture profile: the clipboard gets the file (`amis`) or
+        /// the file + its agent reference (`agent`).
+        #[arg(long)]
+        profile: Option<String>,
+    },
     /// Open the annotation editor on a PNG capture.
     Edit {
         /// Capture file.
@@ -199,6 +213,11 @@ fn main() -> Result<()> {
             write,
             test,
         }) => run_connect(client.as_deref(), write, test),
+        Some(Command::Record {
+            kind,
+            area,
+            profile,
+        }) => run_record(&kind, &area, profile.as_deref()),
         Some(Command::Edit { image, origin }) => {
             let mut it = origin
                 .split(',')
@@ -321,11 +340,16 @@ fn run_capture(args: CaptureArgs<'_>) -> Result<()> {
             pixtray_app::capture::capture(backend.as_ref(), kind, delay)?,
         ),
         CaptureKind::Region | CaptureKind::Window => {
-            let Some(pair) = pixtray_app::capture::interactive(backend.as_ref(), delay)? else {
-                eprintln!("capture cancelled");
-                return Ok(());
-            };
-            pair
+            match pixtray_app::capture::interactive(backend.as_ref(), delay)? {
+                None => {
+                    eprintln!("capture cancelled");
+                    return Ok(());
+                }
+                Some(pixtray_app::capture::Picked::Image(t, f)) => (t, f),
+                Some(pixtray_app::capture::Picked::Record(area, kind)) => {
+                    return record_in_child(area, kind, args.profile);
+                }
+            }
         }
         other => bail!("kind {other:?} is not supported yet"),
     };
@@ -390,6 +414,109 @@ fn run_capture(args: CaptureArgs<'_>) -> Result<()> {
     if let Some(name) = args.profile {
         run_profile_pipeline(&frame, &path, name);
     }
+    Ok(())
+}
+
+/// The overlay picked GIF / Video: record in a fresh process (this one
+/// already used its window loop for the overlay) and pass its output on.
+fn record_in_child(
+    area: pixtray_media::Area,
+    kind: pixtray_media::MediaKind,
+    profile: Option<&str>,
+) -> Result<()> {
+    let exe = std::env::current_exe()?;
+    let mut cmd = pixtray_app::child(&exe);
+    cmd.args([
+        "record",
+        "--kind",
+        if kind == pixtray_media::MediaKind::Gif {
+            "gif"
+        } else {
+            "video"
+        },
+        "--area",
+        &format!("{},{},{},{}", area.x, area.y, area.w, area.h),
+    ]);
+    if let Some(p) = profile {
+        cmd.args(["--profile", p]);
+    }
+    let out = cmd.output()?;
+    print!("{}", String::from_utf8_lossy(&out.stdout));
+    if !out.status.success() {
+        bail!("{}", String::from_utf8_lossy(&out.stderr).trim());
+    }
+    Ok(())
+}
+
+/// `pixtray record`: recording UI, then the file goes to the history and
+/// the clipboard like a screenshot; prints its path.
+#[allow(clippy::many_single_char_names)]
+fn run_record(kind: &str, area: &str, profile: Option<&str>) -> Result<()> {
+    let kind = match kind {
+        "gif" => pixtray_media::MediaKind::Gif,
+        "video" | "mp4" => pixtray_media::MediaKind::Mp4,
+        other => bail!("unknown recording kind {other:?}: gif|video"),
+    };
+    let n: Vec<i64> = area
+        .split(',')
+        .filter_map(|v| v.trim().parse().ok())
+        .collect();
+    let [x, y, w, h] = n[..] else {
+        bail!("--area takes x,y,w,h");
+    };
+    let area = pixtray_media::Area {
+        x: i32::try_from(x)?,
+        y: i32::try_from(y)?,
+        w: u32::try_from(w)?,
+        h: u32::try_from(h)?,
+    };
+    let store = pixtray_store::Store::open_default()?;
+    let path = store.captures_dir().join(format!(
+        "recording-{}.{}",
+        pixtray_store::Store::new_id(),
+        kind.ext()
+    ));
+    #[cfg(target_os = "windows")]
+    let rec = pixtray_app::recorder::run(area, kind, &path).map_err(anyhow::Error::msg)?;
+    #[cfg(not(target_os = "windows"))]
+    let rec: pixtray_media::Recording = {
+        let _ = (area, &path);
+        bail!("recording is Windows-only for now");
+    };
+    let _ = store.insert_capture(&pixtray_store::NewCapture {
+        kind: if kind == pixtray_media::MediaKind::Gif {
+            pixtray_store::CaptureKind::Gif
+        } else {
+            pixtray_store::CaptureKind::Video
+        },
+        path: rec.path.clone(),
+        w: Some(rec.w),
+        h: Some(rec.h),
+        size_bytes: std::fs::metadata(&rec.path).ok().map(|m| m.len()),
+        sha256: pixtray_store::Store::sha256_file(&rec.path).ok(),
+        ..Default::default()
+    });
+    #[cfg(target_os = "windows")]
+    {
+        let agent = profile.is_some_and(|p| p == "agent");
+        let fmt = pixtray_store::default_root()
+            .ok()
+            .and_then(|r| pixtray_core::ConfigHandle::open(r.join("config.toml")).ok())
+            .map(|(c, _)| pixtray_app::hotkeys::RefFormat::parse(&c.get().shortcuts.agent_ref))
+            .unwrap_or_default();
+        let files = [rec.path.as_path()];
+        let _ = if agent {
+            pixtray_app::clipboard_files::copy_file_and_text(
+                &files,
+                &pixtray_app::hotkeys::format_ref(&rec.path, fmt),
+            )
+        } else {
+            pixtray_app::clipboard_files::copy_files(&files)
+        };
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = profile;
+    println!("{}", rec.path.display());
     Ok(())
 }
 

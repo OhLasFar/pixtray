@@ -60,6 +60,12 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.fdeflate]
 opt-level = 3
+[profile.dev.package.gif]
+opt-level = 3
+[profile.dev.package.color_quant]
+opt-level = 3
+[profile.dev.package.weezl]
+opt-level = 3
 
 # The `windows` bindings crate is huge and gains nothing from heavy
 # optimization; a light level keeps release builds cheap on small laptops.

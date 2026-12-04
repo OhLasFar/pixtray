@@ -268,7 +268,8 @@ fn create_window(spec: &Spec) -> Option<HWND> {
             lpszClassName: PCWSTR(class.as_ptr()),
             hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
             // The exe's icon (resource 1, logo B), also in the taskbar.
-            hIcon: LoadIconW(Some(hinst.into()), PCWSTR(std::ptr::without_provenance(1))).unwrap_or_default(),
+            hIcon: LoadIconW(Some(hinst.into()), PCWSTR(std::ptr::without_provenance(1)))
+                .unwrap_or_default(),
             // Page background: no white flash before the first paint.
             hbrBackground: windows::Win32::Graphics::Gdi::CreateSolidBrush(
                 windows::Win32::Foundation::COLORREF(0x000b_0809),

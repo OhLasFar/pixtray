@@ -317,6 +317,23 @@ const FR: &[(&str, &str)] = &[
         "Click a screen · R region · W window · Esc cancel",
         "Clique un écran · R zone · W fenêtre · Échap annuler",
     ),
+    // overlay bar, recording
+    ("Screenshot", "Capture"),
+    ("Video", "Vidéo"),
+    ("Region", "Zone"),
+    ("Window", "Fenêtre"),
+    ("Screen", "Écran"),
+    ("Esc", "Échap"),
+    ("Stop", "Stop"),
+    ("Saving…", "Enregistrement…"),
+    (
+        "Recording saved, file copied",
+        "Enregistrement sauvé, fichier copié",
+    ),
+    (
+        "Recording saved, reference copied",
+        "Enregistrement sauvé, référence copiée",
+    ),
     // PixTray window (webui)
     ("Invalid setting: {}", "Réglage invalide : {}"),
     (

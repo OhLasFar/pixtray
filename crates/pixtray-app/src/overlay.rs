@@ -13,10 +13,25 @@
 
 use pixtray_capture::{CaptureTarget, Display, Rect, WindowInfo};
 
+/// What the capture produces (the overlay bar's first group, like the
+/// Snipping Tool): a screenshot (default), a GIF or a video.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Output {
+    /// Still image.
+    #[default]
+    Shot,
+    /// Animated GIF recording.
+    Gif,
+    /// MP4 video recording.
+    Video,
+}
+
 /// Outcome of an overlay session.
 pub struct Selection {
     /// What the user picked.
     pub target: CaptureTarget,
+    /// Screenshot, GIF or video.
+    pub output: Output,
     /// Trigger-to-visible latency (spec target: < 150 ms).
     pub ready_ms: f64,
 }
@@ -33,7 +48,7 @@ pub struct Selection {
     clippy::missing_panics_doc
 )]
 mod imp {
-    use super::{CaptureTarget, Display, Rect, Selection, WindowInfo};
+    use super::{CaptureTarget, Display, Output, Rect, Selection, WindowInfo};
     use std::collections::HashMap;
     use std::time::Instant;
     use winit::application::ApplicationHandler;
@@ -68,7 +83,7 @@ mod imp {
     }
 
     type Sel = Option<(f64, f64, f64, f64)>;
-    type Drawn = (Sel, Sel, u8);
+    type Drawn = (Sel, Sel, u8, Option<(u8, u8, u8)>);
 
     struct App {
         t0: Instant,
@@ -79,6 +94,89 @@ mod imp {
         drag_from: Option<(i32, i32)>, // virtual-desktop px
         result: Option<CaptureTarget>,
         ready_ms: Option<f64>,
+        /// Screenshot / GIF / video (bar, first group).
+        output: Output,
+        /// The overlay that shows the bar (screen under the cursor).
+        bar_on: Option<WindowId>,
+        /// Bar button under the cursor.
+        hover: Option<usize>,
+    }
+
+    /// One bar button.
+    #[derive(Clone, Copy, PartialEq)]
+    enum BarBtn {
+        Out(Output),
+        Shape(Mode),
+        Close,
+    }
+
+    /// What the bar shows (only on `bar_on`).
+    #[derive(Clone, Copy, PartialEq)]
+    struct Bar {
+        output: Output,
+        mode: Mode,
+        hover: Option<usize>,
+    }
+
+    const BAR_BTNS: [(BarBtn, &str); 7] = [
+        (BarBtn::Out(Output::Shot), "Screenshot"),
+        (BarBtn::Out(Output::Gif), "GIF"),
+        (BarBtn::Out(Output::Video), "Video"),
+        (BarBtn::Shape(Mode::Region), "Region"),
+        (BarBtn::Shape(Mode::Window), "Window"),
+        (BarBtn::Shape(Mode::Screen), "Screen"),
+        (BarBtn::Close, "Esc"),
+    ];
+
+    /// Button rects `(x0, y0, x1, y1)` in window pixels, centred at the
+    /// top; a wider gap between the groups.
+    fn bar_layout(sf: f32, win_w: i32) -> Vec<(BarBtn, (i32, i32, i32, i32))> {
+        let (pad, gap, group, h, top, size) = (
+            16.0 * sf,
+            4.0 * sf,
+            18.0 * sf,
+            38.0 * sf,
+            22.0 * sf,
+            14.0 * sf,
+        );
+        let widths: Vec<f32> = BAR_BTNS
+            .iter()
+            .map(|(_, l)| {
+                pixtray_annotate::text::measure(crate::i18n::t(l), size, true).0 + 2.0 * pad
+            })
+            .collect();
+        let total: f32 = widths.iter().sum::<f32>() + gap * 4.0 + group * 2.0;
+        let mut x = ((win_w as f32 - total) / 2.0).max(8.0);
+        let mut out = Vec::new();
+        for (i, (b, _)) in BAR_BTNS.iter().enumerate() {
+            if i == 3 || i == 6 {
+                x += group;
+            } else if i > 0 {
+                x += gap;
+            }
+            out.push((
+                *b,
+                (
+                    x as i32,
+                    top as i32,
+                    (x + widths[i]) as i32,
+                    (top + h) as i32,
+                ),
+            ));
+            x += widths[i];
+        }
+        out
+    }
+
+    fn bar_hit(sf: f32, win_w: i32, x: f64, y: f64) -> Option<usize> {
+        bar_layout(sf, win_w)
+            .iter()
+            .position(|(_, (x0, y0, x1, y1))| {
+                x >= f64::from(*x0)
+                    && x < f64::from(*x1)
+                    && y >= f64::from(*y0)
+                    && y < f64::from(*y1)
+            })
     }
 
     impl App {
@@ -127,7 +225,7 @@ mod imp {
                     .with_position(PhysicalPosition::new(b.left, b.top));
                 match el.create_window(attrs) {
                     Ok(w) => {
-                        let mut ow = OverlayWindow {
+                        let ow = OverlayWindow {
                             window: w,
                             disp: b,
                             selection: None,
@@ -136,11 +234,22 @@ mod imp {
                             surface: None,
                             drawn: None,
                         };
-                        let _ = present(&mut ow, self.mode);
                         self.ovls.insert(ow.window.id(), ow);
                     }
                     Err(e) => tracing::warn!("overlay window failed: {e}"),
                 }
+            }
+            if self.bar_on.is_none() {
+                let (cx, cy) = crate::win_focus::cursor().unwrap_or((0, 0));
+                self.bar_on = self
+                    .ovls
+                    .iter()
+                    .find(|(_, o)| o.disp.contains_point(cx, cy))
+                    .or_else(|| self.ovls.iter().next())
+                    .map(|(id, _)| *id);
+            }
+            for ow in self.ovls.values() {
+                ow.window.request_redraw();
             }
             if self.ready_ms.is_none() && !self.ovls.is_empty() {
                 self.ready_ms = Some(self.t0.elapsed().as_secs_f64() * 1000.0);
@@ -155,8 +264,13 @@ mod imp {
                 WindowEvent::CloseRequested => el.exit(),
                 WindowEvent::RedrawRequested => {
                     let mode = self.mode;
+                    let bar = (self.bar_on == Some(id)).then_some(Bar {
+                        output: self.output,
+                        mode: self.mode,
+                        hover: self.hover,
+                    });
                     if let Some(ow) = self.ovls.get_mut(&id) {
-                        let _ = present(ow, mode);
+                        let _ = present(ow, mode, bar);
                     }
                 }
                 WindowEvent::CursorMoved { position, .. } => {
@@ -164,6 +278,15 @@ mod imp {
                         return;
                     };
                     ow.cursor = (position.x, position.y);
+                    if self.bar_on == Some(id) {
+                        let sf = ow.window.scale_factor() as f32;
+                        let w = ow.window.inner_size().width as i32;
+                        let hv = bar_hit(sf, w, position.x, position.y);
+                        if hv != self.hover {
+                            self.hover = hv;
+                            ow.window.request_redraw();
+                        }
+                    }
                     let vx = ow.disp.left + position.x as i32;
                     let vy = ow.disp.top + position.y as i32;
                     match self.mode {
@@ -227,6 +350,25 @@ mod imp {
                             }
                         }
                         (MouseButton::Left, ElementState::Pressed) => {
+                            if self.bar_on == Some(id) {
+                                let sf = ow.window.scale_factor() as f32;
+                                let w = ow.window.inner_size().width as i32;
+                                if let Some(i) = bar_hit(sf, w, ow.cursor.0, ow.cursor.1) {
+                                    match BAR_BTNS[i].0 {
+                                        BarBtn::Out(o) => self.output = o,
+                                        BarBtn::Shape(m) => {
+                                            self.mode = m;
+                                            for o in self.ovls.values_mut() {
+                                                o.snap = None;
+                                                o.selection = None;
+                                            }
+                                        }
+                                        BarBtn::Close => el.exit(),
+                                    }
+                                    self.present_all();
+                                    return;
+                                }
+                            }
                             match self.mode {
                                 Mode::Region => {
                                     // Drag start in virtual-desktop px.
@@ -285,6 +427,9 @@ mod imp {
                     match event.logical_key.as_ref() {
                         Key::Named(NamedKey::Escape) => el.exit(),
                         Key::Character(c) => match c.to_lowercase().as_str() {
+                            "c" => self.output = Output::Shot,
+                            "g" => self.output = Output::Gif,
+                            "v" => self.output = Output::Video,
                             "r" => self.mode = Mode::Region,
                             "w" => self.mode = Mode::Window,
                             "s" => self.mode = Mode::Screen,
@@ -318,10 +463,15 @@ mod imp {
             drag_from: None,
             result: None,
             ready_ms: None,
+            output: Output::Shot,
+            bar_on: None,
+            hover: None,
         };
         el.run_app(&mut app).map_err(|e| e.to_string())?;
+        let output = app.output;
         Ok(app.result.map(|target| Selection {
             target,
+            output,
             ready_ms: app.ready_ms.unwrap_or(f64::NAN),
         }))
     }
@@ -435,7 +585,7 @@ mod imp {
     /// debug builds), and only repainted when what it shows changed.
     // SAFETY: the window handle is ours; GDI objects come from `Surface`.
     #[allow(unsafe_code)]
-    fn present(ow: &mut OverlayWindow, mode: Mode) -> Result<(), String> {
+    fn present(ow: &mut OverlayWindow, mode: Mode, bar: Option<Bar>) -> Result<(), String> {
         use std::ffi::c_void;
         use windows_sys::Win32::Foundation::{HWND, POINT};
         use windows_sys::Win32::Graphics::Gdi::{
@@ -451,7 +601,15 @@ mod imp {
             Mode::Window => 1,
             Mode::Screen => 2,
         };
-        let state: Drawn = (ow.selection, ow.snap, mode_tag);
+        let bar_tag = bar.map(|b| {
+            let o = match b.output {
+                Output::Shot => 0,
+                Output::Gif => 1,
+                Output::Video => 2,
+            };
+            (o, mode_tag, b.hover.map_or(255, |h| h as u8))
+        });
+        let state: Drawn = (ow.selection, ow.snap, mode_tag, bar_tag);
         if ow.drawn == Some(state) {
             return Ok(());
         }
@@ -527,15 +685,73 @@ mod imp {
                 Mode::Window => crate::i18n::t("Click a window · R region · S screen · Esc cancel"),
                 Mode::Screen => crate::i18n::t("Click a screen · R region · W window · Esc cancel"),
             };
-            let size = 14.0 * sf;
-            let (tw, _) = pixtray_annotate::text::measure(hint, size, true);
-            label(
-                surf,
-                ((w as f32 - tw) / 2.0 - 6.0 * sf).max(0.0),
-                24.0 * sf,
-                hint,
-                size,
-            );
+            if bar.is_some() {
+                let size = 12.5 * sf;
+                let (tw, _) = pixtray_annotate::text::measure(hint, size, false);
+                let bytes =
+                    unsafe { std::slice::from_raw_parts_mut(surf.bits.cast::<u8>(), bytes_len) };
+                pixtray_annotate::text::draw(
+                    bytes,
+                    w as u32,
+                    h as u32,
+                    (w as f32 - tw) / 2.0,
+                    72.0 * sf,
+                    hint,
+                    size,
+                    false,
+                    [255, 255, 255, 255],
+                );
+            }
+        }
+        // The bar: Screenshot | GIF | Video   Region | Window | Screen   Esc
+        if let Some(b) = bar {
+            let rects = bar_layout(sf, w);
+            if let (Some(first), Some(last)) = (rects.first(), rects.last()) {
+                let p = (6.0 * sf) as i32;
+                fill(
+                    surf.pixels(),
+                    w,
+                    h,
+                    (first.1.0 - p, first.1.1 - p, last.1.2 + p, last.1.3 + p),
+                    bgra(19, 16, 22, 240),
+                );
+            }
+            for (i, (btn, (x0, y0, x1, y1))) in rects.iter().enumerate() {
+                let active = match btn {
+                    BarBtn::Out(o) => *o == b.output,
+                    BarBtn::Shape(m) => *m == b.mode,
+                    BarBtn::Close => false,
+                };
+                let bg = if active {
+                    Some(bgra(255, 45, 149, 255))
+                } else if b.hover == Some(i) {
+                    Some(bgra(60, 52, 66, 255))
+                } else {
+                    None
+                };
+                if let Some(c) = bg {
+                    fill(surf.pixels(), w, h, (*x0, *y0, *x1, *y1), c);
+                }
+                let label = crate::i18n::t(BAR_BTNS[i].1);
+                let size = 14.0 * sf;
+                let (tw, th) = pixtray_annotate::text::measure(label, size, true);
+                let tx = *x0 as f32 + ((*x1 - *x0) as f32 - tw) / 2.0;
+                let ty = *y0 as f32 + ((*y1 - *y0) as f32 - th) / 2.0;
+                // SAFETY: the DIB is w*h*4 bytes; white text is channel-order independent.
+                let bytes =
+                    unsafe { std::slice::from_raw_parts_mut(surf.bits.cast::<u8>(), bytes_len) };
+                pixtray_annotate::text::draw(
+                    bytes,
+                    w as u32,
+                    h as u32,
+                    tx,
+                    ty,
+                    label,
+                    size,
+                    true,
+                    [255, 255, 255, 255],
+                );
+            }
         }
 
         let hwnd = match ow

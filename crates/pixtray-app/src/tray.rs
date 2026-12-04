@@ -447,7 +447,14 @@ pub fn cli_capture(kind: &'static str, profile: crate::hotkeys::Profile, bundle:
                 if printed.is_empty() {
                     return; // cancelled
                 }
+                let recording = std::path::Path::new(&printed).extension().is_some_and(|e| {
+                    e.eq_ignore_ascii_case("gif") || e.eq_ignore_ascii_case("mp4")
+                });
                 let what = match profile {
+                    _ if recording && profile == crate::hotkeys::Profile::Agent => {
+                        crate::i18n::t("Recording saved, reference copied")
+                    }
+                    _ if recording => crate::i18n::t("Recording saved, file copied"),
                     crate::hotkeys::Profile::Agent => crate::i18n::t("Reference copied"),
                     crate::hotkeys::Profile::Annoter => {
                         crate::i18n::t("Capture opened in the editor")

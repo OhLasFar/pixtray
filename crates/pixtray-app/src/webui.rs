@@ -762,7 +762,9 @@ fn apply_config(app: &App, value: Value) {
     match app.handle.save(&cfg) {
         Ok(()) => {
             crate::i18n::set(&cfg.general.language);
-            post(&json!({ "type": "saved", "config": config_for_page(&cfg), "lang": crate::i18n::code() }));
+            post(
+                &json!({ "type": "saved", "config": config_for_page(&cfg), "lang": crate::i18n::code() }),
+            );
         }
         Err(e) => refuse(crate::i18n::tf("Could not save: {}", &[&e])),
     }
