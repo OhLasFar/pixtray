@@ -335,71 +335,20 @@ pub fn open_editor(path: &std::path::Path, origin: (i32, i32)) -> Result<(), Str
         .map_err(|e| e.to_string())
 }
 
-/// Export a shortcut capture under `captures/` and record it in the
-/// history (U2), so every capture shows up in the gallery.
+/// What a shortcut press does: the overlay runs in a `pixtray capture`
+/// child process (the tray process already owns the window loop, so an
+/// overlay here could never open), which exports, records the capture in
+/// the history and fills the clipboard; the tray shows a clickable toast.
 #[cfg(target_os = "windows")]
-fn save_to_history(frame: &Frame) -> Result<std::path::PathBuf, String> {
-    let root = pixtray_store::default_root().map_err(|e| e.to_string())?;
-    let meta = pixtray_capture::ExportMeta {
-        id: pixtray_store::Store::new_id(),
-        kind: "region".into(),
-        created_ms: pixtray_store::Store::now_ms(),
-        ..Default::default()
+fn run_shortcut(mode: ClipMode, _ref_fmt: RefFormat) {
+    let profile = match mode {
+        ClipMode::Image => Profile::Amis,
+        ClipMode::Path => Profile::Agent,
     };
-    let p = pixtray_capture::export(
-        frame,
-        &crate::gallery::captures_dir(&root),
-        None,
-        &pixtray_capture::ExportOpts::default(),
-        &meta,
-    )
-    .map_err(|e| e.to_string())?;
-    if let Ok(store) = pixtray_store::Store::open(&root) {
-        let _ = store.insert_capture(&pixtray_store::NewCapture {
-            kind: pixtray_store::CaptureKind::Image,
-            path: p.clone(),
-            w: Some(frame.w),
-            h: Some(frame.h),
-            scale: Some(frame.scale),
-            sha256: pixtray_store::Store::sha256_file(&p).ok(),
-            ..Default::default()
-        });
-    }
-    Ok(p)
-}
-
-/// What a shortcut press does end to end (overlay -> capture -> clip).
-/// The capture is always kept in the history; the toast opens it there.
-#[cfg(target_os = "windows")]
-fn run_shortcut(mode: ClipMode, ref_fmt: RefFormat) {
-    let backend = crate::capture::default_backend();
-    let res = crate::capture::interactive(backend.as_ref(), std::time::Duration::ZERO);
-    let Ok(Some((_t, frame))) = res else {
-        tracing::warn!("hotkey capture cancelled/failed");
-        return;
-    };
-    let saved = save_to_history(&frame);
-    if let Err(e) = &saved {
-        tracing::warn!("history: {e}");
-    }
-    let path = saved.as_ref().ok();
-    let result = match mode {
-        ClipMode::Image => {
-            copy_image(&frame).map(|()| "Image copiée dans le presse-papiers".to_string())
-        }
-        ClipMode::Path => match path {
-            // H3+H4: CF_HDROP file *and* formatted text reference.
-            Some(p) => {
-                crate::clipboard_files::copy_file_and_text(&[p.as_path()], &format_ref(p, ref_fmt))
-                    .map(|()| format!("Référence copiée : {}", p.display()))
-            }
-            None => Err("export impossible".into()),
-        },
-    };
-    match result {
-        Ok(msg) => crate::tray::notify_capture(&msg, path.map(std::path::PathBuf::as_path)),
-        Err(e) => toast("PixTray", &format!("Clipboard : {e}")),
-    }
+    let bundle = pixtray_store::default_root()
+        .ok()
+        .is_some_and(|r| pixtray_bundle::active(&r).is_some() && mode == ClipMode::Path);
+    crate::tray::cli_capture("region", profile, bundle);
 }
 
 /// Register both shortcuts; on fire, the flow runs on a worker thread.
@@ -443,7 +392,7 @@ pub fn register(
             } else {
                 continue;
             };
-            std::thread::spawn(move || run_shortcut(mode, ref_fmt));
+            run_shortcut(mode, ref_fmt);
         }
     });
     Ok(mgr)

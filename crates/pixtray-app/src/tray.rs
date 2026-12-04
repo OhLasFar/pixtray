@@ -406,8 +406,6 @@ impl Tray {
     }
 
     fn spawn_capture(&self, kind: &'static str) {
-        USER_BUSY.fetch_add(1, Ordering::SeqCst);
-        let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("pixtray"));
         // Route into the active bundle session when one is running.
         let bundle = pixtray_bundle::active(&Self::root()).is_some();
         let came_from = self
@@ -420,37 +418,53 @@ impl Tray {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .resolve(came_from.as_deref(), &self.agent_apps);
-        // Reuse the CLI path: it does delay/overlay/capture/store/PNG.
-        std::thread::spawn(move || {
-            let mut args = vec!["capture", "--kind", kind, "--profile", profile.name()];
-            if bundle {
-                args.push("--bundle");
-            }
-            let out = std::process::Command::new(exe)
-                .args(&args)
-                .env("PIXTRAY_NO_TOAST", "1")
-                .output();
-            USER_BUSY.fetch_sub(1, Ordering::SeqCst);
-            match out {
-                Ok(o) if o.status.success() => {
-                    let path = PathBuf::from(String::from_utf8_lossy(&o.stdout).trim());
-                    let what = match profile {
-                        crate::hotkeys::Profile::Agent => "Référence copiée",
-                        crate::hotkeys::Profile::Annoter => "Capture ouverte dans l'éditeur",
-                        _ => "Image copiée",
-                    };
-                    notify_capture(&format!("{what} (profil {})", profile.name()), Some(&path));
-                }
-                Ok(o) => {
-                    let err = String::from_utf8_lossy(&o.stderr);
-                    if let Some(line) = err.lines().find(|l| !l.trim().is_empty()) {
-                        notify("PixTray", &format!("Capture : {line}"));
-                    }
-                }
-                Err(e) => notify("PixTray", &format!("Capture : {e}")),
-            }
-        });
+        cli_capture(kind, profile, bundle);
     }
+}
+
+/// Run one capture in a `pixtray capture` child process (the overlay
+/// needs its own window loop; this process already runs the tray's),
+/// then show a clickable toast. Used by the tray menu and the global
+/// shortcuts. A cancelled overlay (Esc) shows nothing.
+pub fn cli_capture(kind: &'static str, profile: crate::hotkeys::Profile, bundle: bool) {
+    USER_BUSY.fetch_add(1, Ordering::SeqCst);
+    let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("pixtray"));
+    std::thread::spawn(move || {
+        let mut args = vec!["capture", "--kind", kind, "--profile", profile.name()];
+        if bundle {
+            args.push("--bundle");
+        }
+        let out = std::process::Command::new(exe)
+            .args(&args)
+            .env("PIXTRAY_NO_TOAST", "1")
+            .output();
+        USER_BUSY.fetch_sub(1, Ordering::SeqCst);
+        match out {
+            Ok(o) if o.status.success() => {
+                let printed = String::from_utf8_lossy(&o.stdout).trim().to_string();
+                if printed.is_empty() {
+                    return; // cancelled
+                }
+                let what = match profile {
+                    crate::hotkeys::Profile::Agent => "Référence copiée",
+                    crate::hotkeys::Profile::Annoter => "Capture ouverte dans l'éditeur",
+                    _ => "Image copiée",
+                };
+                notify_capture(
+                    &format!("{what} (profil {})", profile.name()),
+                    Some(&PathBuf::from(printed)),
+                );
+            }
+            Ok(o) => {
+                let err = String::from_utf8_lossy(&o.stderr);
+                if let Some(line) = err.lines().find(|l| !l.trim().is_empty()) {
+                    tracing::warn!("capture failed: {err}");
+                    notify("PixTray", &format!("Capture : {line}"));
+                }
+            }
+            Err(e) => notify("PixTray", &format!("Capture : {e}")),
+        }
+    });
 }
 
 impl Tray {
