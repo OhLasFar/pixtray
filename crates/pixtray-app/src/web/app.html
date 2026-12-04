@@ -156,7 +156,8 @@ select.in{color-scheme:dark;cursor:pointer;appearance:auto;min-width:200px}
 .x:hover{color:var(--dp-danger);background:color-mix(in srgb,var(--dp-danger) 10%,transparent)}
 .c-one{grid-template-columns:1fr 36px}
 .c-zone{grid-template-columns:1fr 70px 70px 70px 70px 36px}
-.c-client{grid-template-columns:1fr auto auto auto}
+.c-client{grid-template-columns:1fr 190px 175px 40px}
+.c-client .btn{justify-self:start}
 .c-audit{grid-template-columns:70px 1fr 1fr 1.4fr 1fr}
 .c-bundle{grid-template-columns:1fr 70px 130px auto}
 .chips{display:flex;gap:8px;flex-wrap:wrap}
@@ -199,8 +200,10 @@ select.in{color-scheme:dark;cursor:pointer;appearance:auto;min-width:200px}
 .cap-t .meta{padding:9px 12px 11px;min-width:0}
 .cap-t .nm{font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cap-t .sub{display:flex;gap:6px;align-items:center;font:11px var(--mono);color:var(--dp-muted);margin-top:3px;white-space:nowrap;overflow:hidden}
-.cap-t .sub span{overflow:hidden;text-overflow:ellipsis}
+.cap-t .sub span{flex:none}
+.cap-t .sub span.sh{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .cap-t .badges{position:absolute;left:8px;bottom:8px;display:flex;gap:4px}
+.cap-t .badges .b{background:rgb(19 16 22 / .92);box-shadow:var(--ring)}
 .cap-t .ck{position:absolute;top:8px;left:8px;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:rgb(5 4 7 / .7);box-shadow:0 0 0 1.5px rgb(255 255 255 / .55);opacity:0;transition:opacity 120ms;color:transparent}
 .cap-t:hover .ck,.selecting .cap-t .ck{opacity:1}
 .cap-t[aria-selected=true] .ck{opacity:1;background:var(--dp-primary);box-shadow:0 0 0 1.5px var(--dp-primary);color:var(--dp-primary-fg)}
@@ -702,8 +705,8 @@ function Tile2(it) {
   const sub = el('div', 'sub');
   sub.appendChild(el('span', '', `${it.w}×${it.h}`));
   sub.appendChild(el('span', '', '·')); sub.appendChild(el('span', '', when(it.created_at)));
-  if (it.app) { sub.appendChild(el('span', '', '·')); sub.appendChild(el('span', '', it.app.replace(/\.exe$/i, ''))); }
-  if (view.folder === '*' && it.folder) { sub.appendChild(el('span', '', '·')); sub.appendChild(el('span', '', it.folder)); }
+  if (it.app) { sub.appendChild(el('span', '', '·')); sub.appendChild(el('span', 'sh', it.app.replace(/\.exe$/i, ''))); }
+  if (view.folder === '*' && it.folder) { sub.appendChild(el('span', '', '·')); sub.appendChild(el('span', 'sh', it.folder)); }
   meta.appendChild(sub);
   t.append(th, meta);
   t.addEventListener('click', e => {

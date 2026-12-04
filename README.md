@@ -1,62 +1,197 @@
+<div align="center">
+
+<img src="docs/images/logo.svg" width="88" alt="">
+
 # PixTray
 
-Windows-first screenshot app in Rust with a built-in MCP server for AI agents.
+**Capture d'écran Windows pour humains et agents IA.**
+Capture, annote, range, et laisse ton agent (Claude Code, Codex, Cursor...) voir ton écran par MCP.
+**Il voit, il ne touche jamais** : aucun clic, aucune frappe.
 
-Capture, annotate, and bundle screenshots so CLI agents (Claude Code, Codex,
-Cursor CLI, Grok Build, Gemini CLI) can *see* your screen through MCP tools,
-without ever clicking or typing. The MCP server is **disabled by default** and
-everything stays local: no network calls, no telemetry.
+[![CI](https://github.com/OhLasFar/pixtray/actions/workflows/ci.yml/badge.svg)](https://github.com/OhLasFar/pixtray/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/OhLasFar/pixtray?include_prereleases&label=release&color=ff2d95)](https://github.com/OhLasFar/pixtray/releases)
+[![Downloads](https://img.shields.io/github/downloads/OhLasFar/pixtray/total?color=ff2d95)](https://github.com/OhLasFar/pixtray/releases)
+[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
+![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows)
+![Rust](https://img.shields.io/badge/Rust-1.93-000000?logo=rust)
+![MCP](https://img.shields.io/badge/MCP-14%20outils-ff2d95)
+![Zéro télémétrie](https://img.shields.io/badge/t%C3%A9l%C3%A9m%C3%A9trie-aucune-34d399)
 
-## Status
+[Télécharger](https://github.com/OhLasFar/pixtray/releases) ·
+[Fonctionnalités](#fonctionnalités) ·
+[Agents IA](#agents-ia-mcp) ·
+[Sécurité](#sécurité-et-vie-privée) ·
+[Compiler](#compiler)
 
-Early development (Phase 0: foundations). Windows 10 22H2+ / Windows 11 only;
-macOS and Linux are planned for v2.
+<img src="docs/images/gallery.png" width="860" alt="La galerie Mes captures : miniatures, dossiers, sélection multiple et actions rapides">
 
-## Workspace layout
+</div>
 
-| Crate | Role |
+## Pourquoi
+
+Quand on travaille avec un agent IA, on passe son temps à faire une capture,
+la retrouver, copier son chemin, l'expliquer. PixTray règle ça :
+
+- **`Impr écran`** : l'image va dans le presse-papiers, pour un humain (Discord, mail, chat).
+- **`Ctrl+Impr écran`** : le fichier **et** sa référence (`@C:\...\capture.png`) vont dans le presse-papiers, pour un agent.
+- **Profil Auto** : PixTray devine tout seul. Si tu viens d'un terminal ou d'un IDE, il colle la référence ; sinon, l'image.
+- **MCP** : ton agent peut lui-même lister les fenêtres, capturer celle qu'il faut, lire tes annotations, et même annoter une capture pour te montrer quelque chose.
+
+## Fonctionnalités
+
+<table>
+<tr>
+<td width="50%">
+
+### Mes captures
+Clic gauche sur l'icône du tray.
+
+- Miniatures groupées par jour, recherche, tri
+- Sélection multiple : Ctrl, Maj, rectangle, Ctrl+A
+- Actions rapides : copier l'image, copier la référence agent, annoter, supprimer
+- **Dossiers** (de vrais dossiers), glisser-déposer, renommer, épingler
+- **Bundles** : plusieurs captures, un seul chemin pour l'agent
+- Visionneuse plein écran
+
+</td>
+<td width="50%">
+
+### Éditeur
+Stylo (pression du stylet), surligneur, formes, flèches, texte et bulles,
+**étapes numérotées avec commentaires**, flou / pixelisation / masque,
+recadrage, rotation, annuler / rétablir. Coordonnées `x, y` en direct.
+
+Clic droit sur l'icône > **Annoter le presse-papiers** : ouvre l'éditeur
+sur l'image copiée, un fichier, une référence ou un bundle entier.
+
+</td>
+</tr>
+</table>
+
+<div align="center">
+<img src="docs/images/editor.png" width="860" alt="L'éditeur d'annotation avec des étapes numérotées, un flou et une bulle">
+</div>
+
+## Agents IA (MCP)
+
+PixTray embarque un serveur [MCP](https://modelcontextprotocol.io) local.
+**Il est désactivé par défaut** : tu l'actives dans la fenêtre PixTray
+(interrupteur « Agents IA ») ou depuis le menu du tray.
+
+```powershell
+claude mcp add --scope user pixtray -- "C:\chemin\vers\pixtray.exe" mcp
+```
+
+La page **Agents** donne la commande prête à copier pour Claude Code, Codex,
+Gemini CLI, VS Code et Grok Build, et sait écrire la config de Claude
+Desktop, Cursor, Codex, Gemini et Grok (avec sauvegarde et aperçu avant).
+Détails par client : [docs/clients](docs/clients/README.md).
+
+| Outil | Ce que fait l'agent |
 |---|---|
-| `pixtray-core` | Shared types, errors, config model |
-| `pixtray-capture` | `CaptureBackend` trait + platform backends (WGC, DXGI/GDI) |
-| `pixtray-annotate` | Annotation document model + tiny-skia rendering |
-| `pixtray-bundle` | Multi-capture bundle format (`manifest.json`) |
-| `pixtray-mcp` | MCP server (rmcp), off by default |
-| `pixtray-ipc` | Local IPC between app, CLI and MCP helper |
-| `pixtray-media` | GIF / video pipeline (Media Foundation) |
-| `pixtray-security` | Allow/deny lists, audit log, redaction policy |
-| `pixtray-app` | Tray app + GUI shell |
-| `pixtray-cli` | Single `pixtray` binary: `mcp`, `capture`, `bundle`, `watch` |
+| `list_displays`, `list_windows` | Voir quels écrans et fenêtres existent |
+| `capture` | Capturer un écran, une fenêtre ou une zone (avec grille de coordonnées en option) |
+| `focus_window`, `restore_focus` | Mettre une fenêtre au premier plan, avec ta confirmation |
+| `get_latest`, `get_capture` | Lire tes dernières captures |
+| `bundle_create`, `bundle_add`, `bundle_finalize`, `bundle_get`, `bundle_list` | Travailler avec des bundles |
+| `get_annotations` | Lire tes étapes numérotées (« 1 = ce bouton, 2 = ce message ») |
+| `annotate_capture` | **Annoter une capture** dans les mêmes coordonnées que toi |
 
-## Dev
+<table>
+<tr>
+<td width="50%"><img src="docs/images/agent-annotated.png" alt="Capture annotée par un agent avec annotate_capture"></td>
+<td width="50%">
 
-### Prerequisites
+L'agent a encadré l'erreur, numéroté les étapes, ajouté une bulle et
+**flouté l'e-mail**, en un appel `annotate_capture`. Le résultat est un
+document normal : tu le rouvres dans l'éditeur et tu le modifies.
 
-- Rust, pinned by `rust-toolchain.toml` (rustup installs it automatically).
-- Windows 10 22H2+ or Windows 11.
+Aucun outil ne clique, ne tape ou ne lance quoi que ce soit, et un test
+vérifie qu'il n'en existera jamais.
 
-### Build, test, lint
+</td>
+</tr>
+</table>
+
+<div align="center">
+<img src="docs/images/agents.png" width="860" alt="La page Agents : activer le MCP et connecter Claude Code, Codex, Cursor...">
+</div>
+
+## Sécurité et vie privée
+
+- **Les fenêtres sensibles ne sont jamais montrées aux agents** :
+  gestionnaires de mots de passe, Sécurité Windows, fenêtres protégées,
+  PixTray lui-même, plus ta propre liste (apps, titres, ou liste blanche
+  stricte).
+- **Masquage automatique** de la copie envoyée à l'agent : clés d'API,
+  jetons, cartes bancaires (Luhn), IBAN, champs mot de passe, e-mails en
+  option. L'OCR tourne en local (OCR de Windows).
+- Confirmations (nouveau client, mise au premier plan, écran entier),
+  quotas par client, **journal d'audit** de chaque appel, et
+  `Ctrl+Alt+Shift+K` pour couper les agents d'un coup.
+- **Zéro télémétrie.** Tes captures ne quittent jamais le PC. Le seul accès
+  réseau est la vérification des mises à jour sur GitHub, une fois par jour,
+  désactivable, sans aucune donnée envoyée.
+
+Modèle de menace : [docs/security/threat-model.md](docs/security/threat-model.md) ·
+Signaler une faille : [SECURITY.md](SECURITY.md).
+
+## Installer
+
+1. Télécharger `pixtray.exe` (ou le zip) depuis les
+   [releases](https://github.com/OhLasFar/pixtray/releases).
+2. Le lancer : l'icône rose apparaît dans le tray (sous « ^ » si Windows la
+   cache, glisse-la à côté de l'horloge).
+3. Clic gauche = tes captures et les réglages. Clic droit = le menu.
+
+Windows 10 22H2 ou 11, 64 bits. Les mises à jour s'installent ensuite
+toutes seules (vérification de la somme SHA-256 avant de remplacer l'exe).
+Le binaire n'est pas encore signé : SmartScreen peut demander « Exécuter
+quand même ».
+
+<div align="center">
+<img src="docs/images/profile.png" width="860" alt="Réglages : profil après capture Auto, Amis, Agent ou Annoter">
+</div>
+
+## Compiler
 
 ```powershell
-cargo build --workspace
-cargo nextest run --workspace    # or: cargo test --workspace
+cargo build --release -p pixtray-cli     # target\release\pixtray.exe
+cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
-cargo fmt --all -- --check
-cargo deny check                 # licenses + advisories (cargo install cargo-deny)
+cargo deny check
 ```
 
-### Run
+Rust est fixé par `rust-toolchain.toml`. Une release se publie en poussant
+un tag `v*` : GitHub Actions teste, compile et publie l'exe, le zip et
+`SHA256SUMS.txt` ([release.yml](.github/workflows/release.yml)).
 
-```powershell
-cargo run -p pixtray-cli --            # tray app (stub until the GUI spike lands)
-cargo run -p pixtray-cli -- --help     # CLI subcommands
-```
+| Crate | Rôle |
+|---|---|
+| `pixtray-cli` | Le binaire `pixtray` : tray, `ui`, `edit`, `capture`, `mcp`, `connect`... |
+| `pixtray-app` | Tray, fenêtre PixTray (WebView2), éditeur, agents, mises à jour |
+| `pixtray-capture` | Captures (Windows Graphics Capture, repli GDI) et export |
+| `pixtray-annotate` | Modèle d'annotation et rendu (tiny-skia, cosmic-text) |
+| `pixtray-mcp` | Serveur MCP ([rmcp](https://github.com/modelcontextprotocol/rust-sdk)), contrat des outils |
+| `pixtray-security` | Listes de fenêtres, masquage, OCR, audit, quotas |
+| `pixtray-store` | Historique (SQLite + FTS5) et rétention |
+| `pixtray-bundle` | Format bundle (`manifest.json`) |
+| `pixtray-ipc` | Tube nommé local entre le tray, la CLI et le MCP |
+| `pixtray-core` | Config et types partagés |
 
-## Contributing
+Architecture : [docs/architecture.md](docs/architecture.md) ·
+Interface : [docs/UI.md](docs/UI.md) · Contribuer : [CONTRIBUTING.md](CONTRIBUTING.md).
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+## In English
 
-## License
+PixTray is a Windows screenshot tool with a local MCP server: humans get
+image / reference hotkeys, a gallery and an annotation editor; AI agents get
+read-only eyes on the screen (list, capture, focus, read and draw
+annotations), never hands. MCP is off by default, sensitive windows and
+secrets are hidden from agents, nothing is sent anywhere except a daily,
+optional GitHub update check. The UI is in French for now.
 
-[GPL-3.0-or-later](LICENSE). Dependencies keep their own permissive
-licenses; `cargo-deny` rejects *dependency* copyleft (GPL/AGPL) so no
-third-party copyleft code gets linked in - see `deny.toml`.
+## Licence
+
+[GPL-3.0-or-later](LICENSE). Les dépendances gardent leurs licences ;
+`cargo-deny` vérifie qu'aucune n'est incompatible ([deny.toml](deny.toml)).
