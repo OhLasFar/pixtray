@@ -542,6 +542,7 @@ fn state_json(app: &App) -> Value {
         "clients": clients,
         "audit": audit,
         "root": app.root.display().to_string(),
+        "update": crate::update::load(),
         "version": env!("CARGO_PKG_VERSION"),
         "default_agent_apps": pixtray_core::DEFAULT_AGENT_APPS,
         "default_name_pattern": pixtray_capture::DEFAULT_NAME_PATTERN,
@@ -660,6 +661,11 @@ enum Msg {
         url: String,
     },
     Purge,
+    UpdateCheck,
+    UpdateInstall,
+    AnnotateBundle {
+        path: String,
+    },
 }
 
 fn on_message(json: &str) {
@@ -943,6 +949,36 @@ fn handle(app: &App, msg: Msg) {
                 let _ = std::process::Command::new("explorer").arg(&url).spawn();
             }
         }
+        Msg::UpdateCheck => {
+            // Asked through the tray (one place does the network call).
+            let s = ipc_call("update.check")
+                .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
+                .unwrap_or_else(|_| crate::update::check_now());
+            post(&json!({ "type": "update", "update": s }));
+        }
+        Msg::UpdateInstall => match ipc_call("update.install") {
+            Ok(_) => toast(
+                true,
+                "Téléchargement et installation… PixTray redémarre tout seul.",
+            ),
+            Err(e) => toast(false, &format!("PixTray (tray) ne répond pas : {e}")),
+        },
+        Msg::AnnotateBundle { path } => {
+            let p = PathBuf::from(path);
+            if p.starts_with(&app.root) {
+                let imgs = crate::clip_annotate::expand(&[p]);
+                for i in &imgs {
+                    let _ = ok_or_toast(crate::hotkeys::open_editor(i, (0, 0)));
+                }
+                toast(
+                    true,
+                    &format!(
+                        "{} ouverte(s) dans l'éditeur",
+                        plural(imgs.len(), "image", "images")
+                    ),
+                );
+            }
+        }
         Msg::Purge => {
             let st = app.handle.get().storage;
             let policy = pixtray_store::RetentionPolicy {
@@ -963,6 +999,14 @@ fn handle(app: &App, msg: Msg) {
             }
         }
     }
+}
+
+/// One request to the tray app over the local IPC pipe.
+fn ipc_call(method: &str) -> Result<Value, String> {
+    let mut conn =
+        pixtray_ipc::connect(&pixtray_ipc::endpoint_name()).map_err(|e| e.to_string())?;
+    let resp = pixtray_ipc::call(&mut conn, method, json!({})).map_err(|e| e.to_string())?;
+    resp.result.ok_or_else(|| "réponse vide".to_string())
 }
 
 fn reveal(p: &Path) {

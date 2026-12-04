@@ -43,3 +43,25 @@ missing_errors_doc = "allow"
 missing_panics_doc = "allow"
 module_name_repetitions = "allow"
 must_use_candidate = "allow"
+
+# Debug builds: the pixel and text crates are optimized so the editor
+# stays fluid while developing (they compile once and are cached).
+[profile.dev.package.tiny-skia]
+opt-level = 3
+[profile.dev.package.tiny-skia-path]
+opt-level = 3
+[profile.dev.package.cosmic-text]
+opt-level = 3
+[profile.dev.package.swash]
+opt-level = 3
+[profile.dev.package.image]
+opt-level = 3
+[profile.dev.package.png]
+opt-level = 3
+[profile.dev.package.fdeflate]
+opt-level = 3
+
+# The `windows` bindings crate is huge and gains nothing from heavy
+# optimization; a light level keeps release builds cheap on small laptops.
+[profile.release.package.windows]
+opt-level = 1

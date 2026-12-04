@@ -270,6 +270,20 @@ mod imp {
         canvas: [24, 24, 24],
     };
 
+    /// Copy `src` rows into `dst` at row `y0` (both opaque, same width or
+    /// narrower): a plain memcpy instead of a tiny-skia blend.
+    fn blit(dst: &mut Pixmap, src: &Pixmap, y0: u32) {
+        let dw = dst.width() as usize * 4;
+        let sw = src.width() as usize * 4;
+        let n = dw.min(sw);
+        let rows = (src.height()).min(dst.height().saturating_sub(y0)) as usize;
+        let (d, s) = (dst.data_mut(), src.data());
+        for r in 0..rows {
+            let di = (y0 as usize + r) * dw;
+            d[di..di + n].copy_from_slice(&s[r * sw..r * sw + n]);
+        }
+    }
+
     struct Ui {
         window: Rc<Window>,
         surface: softbuffer::Surface<Rc<Window>, Rc<Window>>,
@@ -285,6 +299,15 @@ mod imp {
         ui: Option<Ui>,
         layers: Option<Pixmap>,
         layers_key: (u64, Option<u64>),
+        /// Layers scaled to the current zoom / pan / canvas size (+ crop
+        /// dim): rebuilt only when one of those changes, so a mouse move
+        /// costs one copy plus the live preview.
+        view: Option<Pixmap>,
+        view_key: [u64; 6],
+        /// Toolbar and status bar rendered once per change: text shaping
+        /// is the expensive part, not the pixels.
+        bar_cache: Option<(u64, Pixmap)>,
+        status_cache: Option<(u64, Pixmap)>,
         prefs: Prefs,
         tool: Tool,
         style: Style,
@@ -340,6 +363,10 @@ mod imp {
             ui: None,
             layers: None,
             layers_key: (u64::MAX, None),
+            view: None,
+            view_key: [u64::MAX; 6],
+            bar_cache: None,
+            status_cache: None,
             prefs,
             tool,
             style,
@@ -643,13 +670,69 @@ mod imp {
             }
         }
 
-        fn draw_status(&self, pm: &mut Pixmap) {
+        /// Toolbar and status bar from their caches (re-rendered only when
+        /// what they show changes).
+        fn draw_chrome(&mut self, pm: &mut Pixmap) {
+            use std::hash::{Hash, Hasher};
+            let w = pm.width();
+            let bar_h = self.bar_h().max(1.0) as u32;
+            let mut hs = std::collections::hash_map::DefaultHasher::new();
+            w.hash(&mut hs);
+            self.sf.to_bits().hash(&mut hs);
+            self.prefs.custom.hash(&mut hs);
+            for b in self.buttons() {
+                (b.x.to_bits(), b.y.to_bits(), b.w.to_bits(), b.h.to_bits()).hash(&mut hs);
+                b.label.hash(&mut hs);
+                self.button_active(b.action).hash(&mut hs);
+            }
+            let key = hs.finish();
+            if self.bar_cache.as_ref().is_none_or(|(k, _)| *k != key) {
+                self.bar_cache = Pixmap::new(w, bar_h).map(|mut p| {
+                    self.draw_bar(&mut p);
+                    (key, p)
+                });
+            }
+            if let Some((_, p)) = &self.bar_cache {
+                blit(pm, p, 0);
+            }
+            let st_h = self.status_h().max(1.0) as u32;
+            let msg = self.status_text();
+            let mut hs = std::collections::hash_map::DefaultHasher::new();
+            (w, st_h, &msg).hash(&mut hs);
+            let key = hs.finish();
+            if self.status_cache.as_ref().is_none_or(|(k, _)| *k != key) {
+                self.status_cache = Pixmap::new(w, st_h).map(|mut p| {
+                    self.draw_status(&mut p, &msg);
+                    (key, p)
+                });
+            }
+            if let Some((_, p)) = &self.status_cache {
+                blit(pm, p, pm.height().saturating_sub(st_h));
+            }
+        }
+
+        fn draw_status(&self, pm: &mut Pixmap, msg: &str) {
             let th = self.theme;
             let (w, h) = (pm.width() as f32, pm.height() as f32);
             let top = h - self.status_h();
             if let Some(r) = tiny_skia::Rect::from_xywh(0.0, top, w, self.status_h()) {
                 pm.fill_rect(r, &sk(th.bar), Tf::identity(), None);
             }
+            let (pw, ph) = (pm.width(), pm.height());
+            pixtray_annotate::text::draw(
+                pm.data_mut(),
+                pw,
+                ph,
+                8.0 * self.sf,
+                top + 5.0 * self.sf,
+                msg,
+                12.0 * self.sf,
+                false,
+                th.text,
+            );
+        }
+
+        fn status_text(&self) -> String {
             let (ow, oh) = self.ed.doc().output_size();
             let t = &self.ed.doc().transform;
             let mut msg = format!(
@@ -697,18 +780,7 @@ mod imp {
             if self.ed.revision() != self.saved_rev {
                 msg.push_str(" · modifié");
             }
-            let (pw, ph) = (pm.width(), pm.height());
-            pixtray_annotate::text::draw(
-                pm.data_mut(),
-                pw,
-                ph,
-                8.0 * self.sf,
-                top + 5.0 * self.sf,
-                &msg,
-                12.0 * self.sf,
-                false,
-                th.text,
-            );
+            msg
         }
 
         /// Object geometry mapped to view (canvas) pixels for previews.
@@ -729,12 +801,28 @@ mod imp {
             o
         }
 
-        fn draw_canvas(&mut self, pm: &mut Pixmap) {
+        /// Zoomed layers + crop frame, cached until zoom, pan, size or the
+        /// document change.
+        fn view_pixmap(&mut self) -> Option<Pixmap> {
             self.ensure_layers();
             let (cw, ch) = self.canvas_size();
-            let Some(mut canvas) = Pixmap::new(cw.max(1.0) as u32, ch.max(1.0) as u32) else {
-                return;
-            };
+            let key = [
+                self.layers_key.0,
+                self.layers_key.1.unwrap_or(u64::MAX),
+                u64::from(self.zoom.to_bits()),
+                (u64::from(self.pan.0.to_bits()) << 32) | u64::from(self.pan.1.to_bits()),
+                ((cw.max(1.0) as u64) << 32) | (ch.max(1.0) as u64),
+                u64::from(self.theme.canvas[0]),
+            ];
+            if self.view.is_none() || self.view_key != key {
+                self.view = self.build_view(cw, ch);
+                self.view_key = key;
+            }
+            self.view.clone()
+        }
+
+        fn build_view(&self, cw: f32, ch: f32) -> Option<Pixmap> {
+            let mut canvas = Pixmap::new(cw.max(1.0) as u32, ch.max(1.0) as u32)?;
             canvas.fill(tiny_skia::Color::from_rgba8(
                 self.theme.canvas[0],
                 self.theme.canvas[1],
@@ -773,6 +861,13 @@ mod imp {
                 }
                 self.outline(&mut canvas, &v, [255, 255, 255]);
             }
+            Some(canvas)
+        }
+
+        fn draw_canvas(&mut self, pm: &mut Pixmap) {
+            let Some(mut canvas) = self.view_pixmap() else {
+                return;
+            };
             // Live previews.
             if let Some(preview) = self.preview_object() {
                 let v = self.to_view(&preview);
@@ -836,14 +931,7 @@ mod imp {
                     }
                 }
             }
-            pm.draw_pixmap(
-                0,
-                self.bar_h() as i32,
-                canvas.as_ref(),
-                &PixmapPaint::default(),
-                Tf::identity(),
-                None,
-            );
+            blit(pm, &canvas, self.bar_h() as u32);
         }
 
         fn view_rect(&self, r: &RectF) -> RectF {
@@ -879,8 +967,7 @@ mod imp {
                 return;
             };
             self.draw_canvas(&mut pm);
-            self.draw_bar(&mut pm);
-            self.draw_status(&mut pm);
+            self.draw_chrome(&mut pm);
             let Some(ui) = self.ui.as_mut() else {
                 return;
             };
@@ -1513,6 +1600,31 @@ mod imp {
             }
             if let Ok(json) = self.ed.doc().to_json() {
                 let _ = std::fs::write(doc_path(&self.args.image), json);
+            }
+            // Image of a bundle: the manifest now points at the annotated
+            // copy and carries the steps, so the agent sees both.
+            if let Some(dir) = self
+                .args
+                .image
+                .parent()
+                .filter(|d| d.join("manifest.json").is_file())
+                && let Ok(mut b) = pixtray_bundle::Bundle::open(dir)
+            {
+                let name = |p: &std::path::Path| {
+                    p.file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default()
+                };
+                match b.set_annotated(
+                    &name(&self.args.image),
+                    &name(&out),
+                    &png,
+                    pixtray_annotate::steps::annotations(self.ed.doc()),
+                ) {
+                    Ok(true) => self.say("Bundle mis à jour"),
+                    Ok(false) => {}
+                    Err(e) => self.say(format!("Bundle : {e}")),
+                }
             }
             catalog(&out, &img);
             self.saved_rev = self.ed.revision();

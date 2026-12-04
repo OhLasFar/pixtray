@@ -73,7 +73,9 @@ Skills Asana à lire par tout agent (Devin, Claude Code, Cursor, Grok) :
   jamais, ne tape jamais**.
 - Sécurité MVP : allowlist fenêtres, indicateur visible pendant capture,
   confirmation pour focus, journal d'audit, masquage auto zones sensibles,
-  **zéro réseau par défaut**.
+  **zéro réseau par défaut** sauf la vérification des mises à jour
+  GitHub (`update.rs` : api.github.com / github.com seulement, une fois
+  par jour, désactivable, aucune donnée utilisateur, SHA-256 vérifié).
 - Bundle = dossier + `manifest.json`, un seul chemin/ressource MCP.
 - Deux raccourcis globaux distincts : (a) capture → image dans le
   presse-papiers, (b) capture → chemin/bundle pour l'agent.

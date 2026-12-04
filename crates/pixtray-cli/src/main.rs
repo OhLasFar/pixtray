@@ -16,6 +16,10 @@ use std::path::Path;
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
+    /// Internal: started by an update; waits for the old process (pid)
+    /// to exit, removes the old exe, then runs the tray app.
+    #[arg(long, value_name = "PID", hide = true)]
+    after_update: Option<u32>,
 }
 
 #[derive(Subcommand)]
@@ -122,6 +126,10 @@ fn main() -> Result<()> {
     // data root). Subcommands log to stderr: stdout is reserved for the
     // MCP protocol and scriptable output.
     if cli.command.is_none() {
+        #[cfg(target_os = "windows")]
+        if let Some(pid) = cli.after_update {
+            pixtray_app::update::after_update(pid);
+        }
         return pixtray_app::run().context("app failed");
     }
     tracing_subscriber::fmt()

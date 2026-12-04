@@ -30,6 +30,8 @@ mod ids {
     pub const HISTORY: &str = "history";
     pub const SETTINGS: &str = "settings";
     pub const CONNECT: &str = "connect";
+    pub const UPDATE: &str = "update";
+    pub const ANNOTATE_CLIPBOARD: &str = "annotate.clipboard";
     pub const MCP_STATUS: &str = "mcp.status";
     pub const MCP_TOGGLE: &str = "mcp.toggle";
     pub const QUIT: &str = "quit";
@@ -37,6 +39,49 @@ mod ids {
 
 /// Tray-started captures still running (they own the red badge too).
 static USER_BUSY: AtomicUsize = AtomicUsize::new(0);
+/// Set once a new exe is in place: the pump quits, the new version runs.
+static QUIT_FOR_UPDATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Install the update found by the last check, on a worker thread; the
+/// tray quits when the new version is started.
+pub fn install_update() {
+    std::thread::spawn(|| match crate::update::install_now() {
+        Ok(v) => {
+            notify("PixTray", &format!("Mise à jour vers {v} : redémarrage…"));
+            QUIT_FOR_UPDATE.store(true, Ordering::SeqCst);
+        }
+        Err(e) => notify("PixTray", &format!("Mise à jour échouée : {e}")),
+    });
+}
+
+/// Toast for a newly found version, once per version; clicking installs.
+pub fn announce_update(state: &crate::update::UpdateState) {
+    let Some(rel) = &state.release else {
+        return;
+    };
+    if state.announced == rel.version {
+        return;
+    }
+    let mut s = state.clone();
+    s.announced.clone_from(&rel.version);
+    if let (Ok(root), Ok(t)) = (
+        pixtray_store::default_root(),
+        serde_json::to_string_pretty(&s),
+    ) {
+        let _ = std::fs::write(root.join("update.json"), t);
+    }
+    let res = tauri_winrt_notification::Toast::new("PixTray")
+        .title(&format!("PixTray {} est disponible", rel.version))
+        .text1("Clique pour l'installer (PixTray redémarre tout seul).")
+        .on_activated(|_| {
+            install_update();
+            Ok(())
+        })
+        .show();
+    if let Err(e) = res {
+        tracing::warn!("update toast failed: {e}");
+    }
+}
 
 const PROFILES: [(crate::hotkeys::Profile, &str); 4] = [
     (
@@ -141,11 +186,19 @@ impl Tray {
         let mcp = MenuItem::with_id(ids::MCP_STATUS, mcp_label(ctx.mcp_enabled, 0), false, None);
         let mcp_toggle =
             MenuItem::with_id(ids::MCP_TOGGLE, toggle_label(ctx.mcp_enabled), true, None);
+        let annotate = MenuItem::with_id(
+            ids::ANNOTATE_CLIPBOARD,
+            "Annoter le presse-papiers",
+            true,
+            None,
+        );
+        let update = MenuItem::with_id(ids::UPDATE, "Rechercher une mise à jour", true, None);
         let quit = MenuItem::with_id(ids::QUIT, "Quitter", true, None);
-        let items: [&dyn tray_icon::menu::IsMenuItem; 14] = [
+        let items: [&dyn tray_icon::menu::IsMenuItem; 17] = [
             &region,
             &window,
             &display,
+            &annotate,
             &PredefinedMenuItem::separator(),
             &bundle,
             &profile_menu,
@@ -156,6 +209,8 @@ impl Tray {
             &mcp,
             &mcp_toggle,
             &connect,
+            &PredefinedMenuItem::separator(),
+            &update,
             &quit,
         ];
         for item in items {
@@ -230,6 +285,26 @@ impl Tray {
                 ids::HISTORY => open_ui("captures", None),
                 ids::SETTINGS => open_ui("general", None),
                 ids::CONNECT => open_ui("agents", None),
+                ids::ANNOTATE_CLIPBOARD => {
+                    std::thread::spawn(|| {
+                        if let Err(e) = crate::clip_annotate::annotate_clipboard() {
+                            notify("PixTray", &e);
+                        }
+                    });
+                }
+                ids::UPDATE => {
+                    std::thread::spawn(|| {
+                        let s = crate::update::check_now();
+                        if s.release.is_some() {
+                            announce_update(&crate::update::UpdateState {
+                                announced: String::new(),
+                                ..s
+                            });
+                        } else {
+                            notify("PixTray", &s.message);
+                        }
+                    });
+                }
                 ids::MCP_TOGGLE => Self::toggle_agents(),
                 ids::QUIT => *quit_flag = true,
                 _ => {}
@@ -240,6 +315,9 @@ impl Tray {
         self.refresh_profile_labels();
         self.refresh_agents();
 
+        if QUIT_FOR_UPDATE.load(Ordering::SeqCst) {
+            *quit_flag = true;
+        }
         // Left click (released) opens the gallery; the menu is on the
         // right button only.
         while let Ok(ev) = TrayIconEvent::receiver().try_recv() {

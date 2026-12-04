@@ -44,6 +44,10 @@ pub struct Item {
     /// Numbered step markers the human placed in the editor (A6).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub annotations: Vec<Annotation>,
+    /// Unannotated capture kept next to `file` once the item was
+    /// annotated in the editor (`file` then points at the annotated copy).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original: Option<String>,
 }
 
 /// Integer point.
@@ -170,6 +174,47 @@ impl Bundle {
         &self.manifest
     }
 
+    /// The editor annotated `original` (an item's file, or its original
+    /// after an earlier annotation): point the item at `annotated`
+    /// (already written next to it), refresh its checksum and steps.
+    /// Returns `false` when no item matches.
+    pub fn set_annotated(
+        &mut self,
+        original: &str,
+        annotated: &str,
+        bytes: &[u8],
+        annotations: Vec<Annotation>,
+    ) -> Result<bool, String> {
+        let Some(item) = self.manifest.items.iter_mut().find(|i| {
+            i.file.eq_ignore_ascii_case(original)
+                || i.original
+                    .as_deref()
+                    .is_some_and(|o| o.eq_ignore_ascii_case(original))
+        }) else {
+            return Ok(false);
+        };
+        if item.original.is_none() {
+            item.original = Some(item.file.clone());
+        }
+        item.file = annotated.to_string();
+        item.sha256 = Some(sha256_hex(bytes));
+        item.annotations = annotations;
+        self.write_manifest()?;
+        Ok(true)
+    }
+
+    /// Images to open in the editor: each item's original capture (so a
+    /// second pass edits the same document), in bundle order.
+    #[must_use]
+    pub fn editable_images(&self) -> Vec<PathBuf> {
+        self.manifest
+            .items
+            .iter()
+            .map(|i| self.dir.join(i.original.as_deref().unwrap_or(&i.file)))
+            .filter(|p| p.is_file())
+            .collect()
+    }
+
     /// Append a capture: writes `cap-NNNN.png` + refreshes the manifest.
     /// `png` must already be encoded bytes (export pipeline upstream).
     pub fn add_item(&mut self, png: &[u8], mut item: Item) -> Result<(), String> {
@@ -271,6 +316,33 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn annotating_an_item_keeps_the_original() {
+        let root = tempfile::tempdir().expect("tmp");
+        let mut b = Bundle::create(root.path(), "B2", None).expect("create");
+        b.add_item(b"png", Item::default()).expect("add");
+        std::fs::write(b.dir().join("cap-0001-annot.png"), b"annot").expect("write");
+        assert!(
+            b.set_annotated("cap-0001.png", "cap-0001-annot.png", b"annot", vec![])
+                .expect("set")
+        );
+        let item = &b.manifest().items[0];
+        assert_eq!(item.file, "cap-0001-annot.png");
+        assert_eq!(item.original.as_deref(), Some("cap-0001.png"));
+        assert_eq!(item.sha256.as_deref(), Some(sha256_hex(b"annot").as_str()));
+        // A second pass from the original updates the same item.
+        assert!(
+            b.set_annotated("cap-0001.png", "cap-0001-annot.png", b"annot2", vec![])
+                .expect("again")
+        );
+        assert_eq!(b.manifest().items.len(), 1);
+        assert_eq!(b.editable_images(), vec![b.dir().join("cap-0001.png")]);
+        assert!(
+            !b.set_annotated("nope.png", "x.png", b"", vec![])
+                .expect("none")
+        );
+    }
 
     #[test]
     fn session_lifecycle() {

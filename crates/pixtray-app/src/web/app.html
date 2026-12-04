@@ -158,7 +158,7 @@ select.in{color-scheme:dark;cursor:pointer;appearance:auto;min-width:200px}
 .c-zone{grid-template-columns:1fr 70px 70px 70px 70px 36px}
 .c-client{grid-template-columns:1fr auto auto auto}
 .c-audit{grid-template-columns:70px 1fr 1fr 1.4fr 1fr}
-.c-bundle{grid-template-columns:1fr 90px 130px auto}
+.c-bundle{grid-template-columns:1fr 70px 130px auto}
 .chips{display:flex;gap:8px;flex-wrap:wrap}
 .chip{height:36px;padding:0 12px;border-radius:var(--r-md);box-shadow:var(--ring);background:rgb(255 255 255 / .015);display:inline-flex;align-items:center;gap:8px;font-weight:600;font-size:13px;color:var(--dp-muted)}
 .chip:hover{box-shadow:var(--ring-hi);color:var(--dp-fg)}
@@ -872,7 +872,7 @@ RENDER.bundles = main => {
   for (const b of S.bundles) {
     const tr = el('div', 'tr c-bundle'), d = new Date(b.created_at);
     const nm = el('div'); nm.appendChild(el('div', '', b.name || b.path.split('\\').pop())); const sm = el('small', 'mono', b.path); sm.style.cssText = 'display:block;color:var(--dp-muted);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'; nm.appendChild(sm); nm.style.minWidth = '0';
-    const acts = el('div', 'chips'); acts.append(Btn('Copier le chemin', 'primary sm', () => send({ type: 'copy_bundle', path: b.path }), 'at'), Btn('', 'ghost sm', () => send({ type: 'reveal_path', path: b.path }), 'folder'));
+    const acts = el('div', 'chips'); acts.append(Btn('Copier le chemin', 'primary sm', () => send({ type: 'copy_bundle', path: b.path }), 'at'), Btn('Annoter', 'outline sm', () => send({ type: 'annotate_bundle', path: b.path }), 'pen'), Btn('', 'ghost sm', () => send({ type: 'reveal_path', path: b.path }), 'folder'));
     tr.append(nm, el('span', 'mono', String(b.count)), el('span', 'mono', d.toLocaleDateString('fr-FR') + ' ' + two(d.getHours()) + ':' + two(d.getMinutes())), acts);
     if (!b.sealed) tr.children[1].appendChild(Badge('warn', 'en cours'));
     t.appendChild(tr);
@@ -1060,11 +1060,25 @@ RENDER.storage = main => {
 RENDER.about = main => {
   const p = Panel(main);
   const c = Card('PixTray ' + S.version); const a = el('div', 'about');
-  a.innerHTML = '<p>Capture d\u2019écran Windows et serveur MCP local pour agents IA : ils voient, ils ne touchent jamais.</p><p>Aucune télémétrie, aucun appel réseau. Tout reste sur ce PC.</p><p>Licence GPL-3.0-or-later. Polices Figtree, Syne et JetBrains Mono sous SIL OFL 1.1.</p>';
+  a.innerHTML = '<p>Capture d\u2019écran Windows et serveur MCP local pour agents IA : ils voient, ils ne touchent jamais.</p><p>Aucune télémétrie. Tes captures restent sur ce PC ; le seul accès réseau est la vérification des mises à jour sur GitHub (désactivable ci-dessous).</p><p>Licence GPL-3.0-or-later. Polices Figtree, Syne et JetBrains Mono sous SIL OFL 1.1.</p>';
   const src = el('button', 'linkb', 'Code source'); src.addEventListener('click', () => send({ type: 'open_url', url: 'https://github.com/OhLasFar/pixtray' }));
   const pp = el('p'); pp.appendChild(src); a.appendChild(pp);
   body(c).appendChild(a); p.appendChild(c);
+  p.appendChild(UpdateCard());
 };
+function UpdateCard() {
+  const u = S.update || {}, rel = u.release;
+  const c = Card('Mises à jour', 'PixTray regarde une fois par jour sur GitHub s\u2019il existe une nouvelle version. C\u2019est son seul accès réseau ; rien sur toi n\u2019est envoyé.',
+    Btn('Vérifier maintenant', 'outline sm', () => { toast('Vérification…'); send({ type: 'update_check' }); }, 'check'));
+  const b = body(c, true);
+  const st = el('span');
+  st.appendChild(rel ? Badge('promo', 'v' + rel.version + ' disponible', true) : Badge(u.state === 'error' ? 'bad' : 'ok', u.state === 'error' ? 'erreur' : 'à jour', true));
+  const ctl = [st];
+  if (rel) ctl.push(Btn('Installer et redémarrer', 'primary sm', () => send({ type: 'update_install' }), 'check'));
+  b.append(Row('Version ' + S.version, u.message || (u.last_check ? 'Dernière vérification : ' + new Date(u.last_check).toLocaleString('fr-FR') : 'Pas encore vérifié.'), ...ctl),
+    Row('Vérifier automatiquement', 'Une fois par jour, en arrière-plan.', Switch('general.check_updates', 'Vérifier automatiquement')));
+  return c;
+}
 
 // ---------- host messages ----------
 function gotoTarget(g) {
@@ -1091,6 +1105,7 @@ if (wv) wv.addEventListener('message', ev => {
     case 'error': toast(m.message, false); if (m.config) { S.config = m.config; C = structuredClone(m.config); render(); } break;
     case 'toast': toast(m.message, m.ok); break;
     case 'goto': gotoTarget(m.goto); break;
+    case 'update': S.update = m.update; toast(m.update.message || 'OK', m.update.state !== 'error'); if (page === 'about') render(); break;
     case 'plan': {
       const pre = el('div', 'code'); pre.textContent = m.diff;
       Dialog({ title: 'Écrire la config de ' + m.name, body: `Fichier : <b>${esc(m.path)}</b>` + (m.backup ? `<br>Sauvegarde d\u2019abord : ${esc(m.backup)}` : ''), extra: pre, wide: true, ok: 'Écrire', onOk: () => send({ type: 'write', client: m.client }) });

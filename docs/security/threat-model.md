@@ -37,7 +37,7 @@ audit) avant toute capture.
 | 6 | DNS rebinding (HTTP local) | Bind 127.0.0.1 uniquement (refusé sinon au chargement de la config) ; vérification de `Host`/`Origin` et jeton | M9 (v1) |
 | 7 | Agent qui boucle (DoS, saturation disque) | Quota par client (30 captures/min par défaut), rétention et purge du store | S5, F5 |
 | 8 | L'utilisateur ne sait pas qu'un agent regarde | Icône du tray avec badge pendant chaque capture agent, toast « <client> a capturé <cible> » (mode silencieux possible), confirmation au premier contact d'un client, pour `focus_window` et (option) pour l'écran entier ; journal d'audit JSONL consultable | S4 |
-| 9 | Exfiltration réseau par PixTray lui-même | Zéro appel réseau : `cargo-deny` interdit les crates client HTTP (`reqwest`, `ureq`, `hyper` client, `curl`) ; aucune dépendance réseau dans le binaire | S5 |
+| 9 | Exfiltration réseau par PixTray lui-même | Aucun client réseau générique : `cargo-deny` interdit les crates client HTTP (`reqwest`, `ureq`, `hyper` client, `curl`). Seul accès : la vérification des mises à jour (`update.rs`, WinHTTP de Windows), limitée en dur à `api.github.com` et `github.com`, GET sans aucune donnée utilisateur, une fois par jour, désactivable (Réglages > À propos) ; l'exe téléchargé n'est installé que si son SHA-256 correspond à `SHA256SUMS.txt` de la release | S5 |
 
 ## Ce qui reste hors périmètre
 

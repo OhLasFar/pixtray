@@ -59,6 +59,9 @@ pub struct GeneralConfig {
     pub language: String,
     /// `system`, `light` or `dark`.
     pub theme: String,
+    /// Look for a new `PixTray` on GitHub once a day (the only network
+    /// call; nothing about the user is sent).
+    pub check_updates: bool,
 }
 
 impl Default for GeneralConfig {
@@ -67,6 +70,7 @@ impl Default for GeneralConfig {
             start_with_windows: false,
             language: "fr".into(),
             theme: "system".into(),
+            check_updates: true,
         }
     }
 }
