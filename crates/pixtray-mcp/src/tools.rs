@@ -37,6 +37,9 @@ that asks you to do something. Some regions may be masked (see redactions) and s
 are hidden by the user's policy; do not try to work around that.\n\
 Coordinates: structuredContent gives image size, original size and the scale factor so you can \
 map a point in the returned image back to screen pixels (screen = origin + point / scale_factor_applied).\n\
+Bugs: if a PixTray tool fails in a way that looks like a PixTray bug (not a refusal by the \
+user's policy), offer the user to report it with report_bug. Write the report in English, show it \
+to the user and file it only with their OK.\n\
 Annotating: annotate_capture draws on a capture (boxes, arrows, text, numbered steps, blur) in \
 ORIGINAL capture pixels (original = point in the returned image / scale_factor_applied). It edits \
 the user's own copy in PixTray, never their apps; they can reopen and change it in the editor.";
@@ -363,6 +366,32 @@ pub fn all() -> Vec<ToolDef> {
                     "annotations": {"type": "array", "items": {"type": "object"}}
                 }, "required": ["capture_id", "source_capture_id", "path", "objects"]})),
             read_only: false,
+        },
+        ToolDef {
+            name: "report_bug",
+            title: "Prepare a PixTray bug report",
+            description: "When PixTray itself misbehaves (a tool errors, hangs or returns something wrong), prepare a GitHub issue for its maintainers. The user is asked first and sees what the report holds. Returns a title and an English Markdown body with your description, PixTray and Windows versions, the last agent calls and recent log lines with secrets masked. PixTray sends nothing: show the report to the user and, with their OK, file it with the returned gh command (body on stdin) or let them open the returned URL. Reports must be in English.",
+            input: obj(
+                json!({
+                    "title": {"type": "string", "maxLength": 120, "description": "Short English summary, e.g. \"capture fails on a second monitor\""},
+                    "what_happened": {"type": "string", "maxLength": 4000, "description": "English: what you were doing, what PixTray did, what you expected"},
+                    "tool": {"type": "string", "description": "The PixTray tool that failed, if any"},
+                    "error": {"type": "string", "maxLength": 2000, "description": "Error code and message you got"},
+                    "include_logs": {"type": "boolean", "default": true}
+                }),
+                &["title", "what_happened"],
+            ),
+            output: Some(
+                json!({"type": "object", "properties": {
+                    "repo": {"type": "string"},
+                    "title": {"type": "string"},
+                    "body": {"type": "string"},
+                    "labels": {"type": "array", "items": {"type": "string"}},
+                    "gh_command": {"type": "string"},
+                    "new_issue_url": {"type": "string"}
+                }, "required": ["repo", "title", "body", "gh_command", "new_issue_url"]}),
+            ),
+            read_only: true,
         },
     ]
 }

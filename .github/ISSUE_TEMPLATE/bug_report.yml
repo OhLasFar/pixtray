@@ -1,0 +1,42 @@
+name: Bug report
+description: Something in PixTray does not work. English only.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please write in **English**; reports in other languages are closed.
+        Do not attach screenshots that show real secrets or personal data.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what PixTray did, what you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Press Print Screen
+        2. ...
+  - type: input
+    id: version
+    attributes:
+      label: PixTray version
+      description: Settings > About.
+      placeholder: 0.1.0-beta.1
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: Windows 11 24H2
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log lines
+      description: From the logs folder (Settings > General > Open). Check them for private data first.
+      render: text

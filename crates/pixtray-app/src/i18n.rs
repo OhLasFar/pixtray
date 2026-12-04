@@ -334,6 +334,13 @@ const FR: &[(&str, &str)] = &[
         "Recording saved, reference copied",
         "Enregistrement sauvé, référence copiée",
     ),
+    // bug reports
+    ("PixTray: bug report", "PixTray : rapport de bug"),
+    (
+        "“{}” wants to prepare a PixTray bug report for GitHub: its description, PixTray and Windows versions, its last calls{}. Secrets are masked. PixTray sends nothing; the agent will ask before filing it.",
+        "« {} » veut préparer un rapport de bug PixTray pour GitHub : sa description, les versions de PixTray et de Windows, ses derniers appels{}. Les secrets sont masqués. PixTray n'envoie rien ; l'agent te demandera avant de le publier.",
+    ),
+    (" and the last 200 log lines", " et les 200 dernières lignes du journal"),
     // PixTray window (webui)
     ("Invalid setting: {}", "Réglage invalide : {}"),
     (

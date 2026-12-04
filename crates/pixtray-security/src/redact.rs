@@ -181,7 +181,7 @@ impl Redactor {
         merged
     }
 
-    /// Replace secrets with `[masqué:<kind>]`; returns the kinds found.
+    /// Replace secrets with `[redacted:<kind>]`; returns the kinds found.
     pub fn redact_text(&self, text: &str) -> (String, Vec<String>) {
         let hits = self.find(text);
         if hits.is_empty() {
@@ -192,7 +192,7 @@ impl Redactor {
         let mut kinds = Vec::new();
         for h in hits {
             out.push_str(&text[last..h.range.start]);
-            out.push_str("[masqué:");
+            out.push_str("[redacted:");
             out.push_str(&h.kind);
             out.push(']');
             last = h.range.end;
