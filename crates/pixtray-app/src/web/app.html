@@ -278,6 +278,7 @@ select.in{color-scheme:dark;cursor:pointer;appearance:auto;min-width:200px}
 </div>
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
+<script>/*@I18N@*/</script>
 <script>
 (() => {
 'use strict';
@@ -482,7 +483,7 @@ function Dialog({ title, body, ok, danger, input, value, wide, onOk, extra, opti
   closeMenu();
   const scrim = el('div', 'scrim'), d = el('div', 'dlg' + (wide ? ' wide' : ''));
   d.setAttribute('role', 'dialog'); d.appendChild(el('h2', '', title));
-  if (body) { const p = el('p'); if (body instanceof Node) p.appendChild(body); else p.innerHTML = body; d.appendChild(p); }
+  if (body) { const p = el('p'); if (body instanceof Node) p.appendChild(body); else p.innerHTML = I18N.html(body); d.appendChild(p); }
   if (extra) d.appendChild(extra);
   let inp = null;
   if (input) { inp = el('input', 'in'); inp.value = value || ''; inp.placeholder = input; inp.spellcheck = false; d.appendChild(inp); }
@@ -589,7 +590,7 @@ function dayLabel(ms) {
   const diff = Math.round((t - day) / 86400000);
   if (diff === 0) return 'Aujourd\u2019hui';
   if (diff === 1) return 'Hier';
-  return d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: d.getFullYear() === t.getFullYear() ? undefined : 'numeric' });
+  return d.toLocaleDateString(I18N.locale(), { weekday: 'long', day: 'numeric', month: 'long', year: d.getFullYear() === t.getFullYear() ? undefined : 'numeric' });
 }
 const items = () => S.gallery.items;
 const byId = id => items().find(i => i.id === id);
@@ -876,7 +877,7 @@ RENDER.bundles = main => {
     const tr = el('div', 'tr c-bundle'), d = new Date(b.created_at);
     const nm = el('div'); nm.appendChild(el('div', '', b.name || b.path.split('\\').pop())); const sm = el('small', 'mono', b.path); sm.style.cssText = 'display:block;color:var(--dp-muted);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'; nm.appendChild(sm); nm.style.minWidth = '0';
     const acts = el('div', 'chips'); acts.append(Btn('Copier le chemin', 'primary sm', () => send({ type: 'copy_bundle', path: b.path }), 'at'), Btn('Annoter', 'outline sm', () => send({ type: 'annotate_bundle', path: b.path }), 'pen'), Btn('', 'ghost sm', () => send({ type: 'reveal_path', path: b.path }), 'folder'));
-    tr.append(nm, el('span', 'mono', String(b.count)), el('span', 'mono', d.toLocaleDateString('fr-FR') + ' ' + two(d.getHours()) + ':' + two(d.getMinutes())), acts);
+    tr.append(nm, el('span', 'mono', String(b.count)), el('span', 'mono', d.toLocaleDateString(I18N.locale()) + ' ' + two(d.getHours()) + ':' + two(d.getMinutes())), acts);
     if (!b.sealed) tr.children[1].appendChild(Badge('warn', 'en cours'));
     t.appendChild(tr);
   }
@@ -891,7 +892,7 @@ RENDER.general = main => {
   tiles.append(Tile('general.start_with_windows', 'Démarrer avec Windows', 'PixTray se lance à l\u2019ouverture de session, discrètement dans le tray.'));
   body(c).appendChild(tiles); p.appendChild(c);
   const c2 = Card('Langue et journal'); const b = body(c2, true);
-  b.append(Row('Langue', 'Traduction anglaise complète : v1.', Select('general.language', [['fr', 'Français'], ['en', 'English']])),
+  b.append(Row('Langue', 'Suit Windows par défaut. Le menu du tray change au prochain démarrage.', Select('general.language', [['system', 'Selon Windows'], ['en', 'English'], ['fr', 'Français']])),
     Row('Thème de l\u2019éditeur', 'Cette fenêtre reste sombre.', Select('general.theme', [['system', 'Selon Windows'], ['dark', 'Sombre'], ['light', 'Clair']])),
     Row('Niveau du journal', 'Fichiers dans le dossier logs, jamais envoyés.', Select('logging.level', [['error', 'Erreurs'], ['warn', 'Avertissements'], ['info', 'Normal'], ['debug', 'Détaillé']]), Btn('Ouvrir', 'ghost sm', () => send({ type: 'open_dir', which: 'logs' }), 'folder')));
   p.appendChild(c2);
@@ -918,7 +919,7 @@ RENDER.shortcuts = main => {
     Row('Couper l\u2019accès des agents', 'Coupe le MCP tout de suite, où que tu sois.', KeyBox('shortcuts.agent_kill_switch')));
   p.appendChild(c);
   const c2 = Card('Dans « Mes captures »'); const k = el('div', 'note');
-  k.innerHTML = '<span class="kbd">Ctrl+A</span> tout · <span class="kbd">Ctrl+C</span> copier · <span class="kbd">Ctrl+Maj+C</span> références · <span class="kbd">F2</span> renommer · <span class="kbd">E</span> annoter · <span class="kbd">Entrée</span> voir · <span class="kbd">Suppr</span> supprimer · <span class="kbd">Échap</span> désélectionner';
+  k.innerHTML = I18N.html('<span class="kbd">Ctrl+A</span> tout · <span class="kbd">Ctrl+C</span> copier · <span class="kbd">Ctrl+Maj+C</span> références · <span class="kbd">F2</span> renommer · <span class="kbd">E</span> annoter · <span class="kbd">Entrée</span> voir · <span class="kbd">Suppr</span> supprimer · <span class="kbd">Échap</span> désélectionner');
   k.style.marginTop = '0'; body(c2).appendChild(k); p.appendChild(c2);
 };
 RENDER.profile = main => {
@@ -1055,7 +1056,7 @@ RENDER.storage = main => {
   p.appendChild(c);
   const total = items().reduce((a, i) => a + i.size, 0);
   const c2 = Card('Dossier PixTray', S.root, Btn('Ouvrir', 'outline sm', () => send({ type: 'open_dir', which: 'root' }), 'folder'));
-  const n = el('div', 'note'); n.style.marginTop = '0'; n.innerHTML = `<b>${items().length}</b> capture(s), <b>${fmtSize(total)}</b> · <b>${S.gallery.folders.length}</b> dossier(s) · <b>${S.bundles.length}</b> bundle(s)`;
+  const n = el('div', 'note'); n.style.marginTop = '0'; n.innerHTML = I18N.html(`<b>${items().length}</b> capture(s), <b>${fmtSize(total)}</b> · <b>${S.gallery.folders.length}</b> dossier(s) · <b>${S.bundles.length}</b> bundle(s)`);
   body(c2).appendChild(n); p.appendChild(c2);
   const c3 = Card('Réinitialiser', 'Remet tous les réglages par défaut. Le MCP repasse sur OFF. Tes captures ne bougent pas.', Btn('Réinitialiser', 'danger sm', () => Dialog({ title: 'Tout réinitialiser ?', body: 'Tous les réglages reviennent par défaut, <b>le MCP repasse sur OFF</b>. Les captures restent.', ok: 'Réinitialiser', danger: true, onOk: () => send({ type: 'reset' }) })));
   $('.card-b', c3).remove(); p.appendChild(c3);
@@ -1063,7 +1064,7 @@ RENDER.storage = main => {
 RENDER.about = main => {
   const p = Panel(main);
   const c = Card('PixTray ' + S.version); const a = el('div', 'about');
-  a.innerHTML = '<p>Capture d\u2019écran Windows et serveur MCP local pour agents IA : ils voient, ils ne touchent jamais.</p><p>Aucune télémétrie. Tes captures restent sur ce PC ; le seul accès réseau est la vérification des mises à jour sur GitHub (désactivable ci-dessous).</p><p>Licence GPL-3.0-or-later. Polices Figtree, Syne et JetBrains Mono sous SIL OFL 1.1.</p>';
+  a.innerHTML = I18N.html('<p>Capture d\u2019écran Windows et serveur MCP local pour agents IA : ils voient, ils ne touchent jamais.</p><p>Aucune télémétrie. Tes captures restent sur ce PC ; le seul accès réseau est la vérification des mises à jour sur GitHub (désactivable ci-dessous).</p><p>Licence GPL-3.0-or-later. Polices Figtree, Syne et JetBrains Mono sous SIL OFL 1.1.</p>');
   const src = el('button', 'linkb', 'Code source'); src.addEventListener('click', () => send({ type: 'open_url', url: 'https://github.com/OhLasFar/pixtray' }));
   const pp = el('p'); pp.appendChild(src); a.appendChild(pp);
   body(c).appendChild(a); p.appendChild(c);
@@ -1078,7 +1079,7 @@ function UpdateCard() {
   st.appendChild(rel ? Badge('promo', 'v' + rel.version + ' disponible', true) : Badge(u.state === 'error' ? 'bad' : 'ok', u.state === 'error' ? 'erreur' : 'à jour', true));
   const ctl = [st];
   if (rel) ctl.push(Btn('Installer et redémarrer', 'primary sm', () => send({ type: 'update_install' }), 'check'));
-  b.append(Row('Version ' + S.version, u.message || (u.last_check ? 'Dernière vérification : ' + new Date(u.last_check).toLocaleString('fr-FR') : 'Pas encore vérifié.'), ...ctl),
+  b.append(Row('Version ' + S.version, u.message || (u.last_check ? 'Dernière vérification : ' + new Date(u.last_check).toLocaleString(I18N.locale()) : 'Pas encore vérifié.'), ...ctl),
     Row('Vérifier automatiquement', 'Une fois par jour, en arrière-plan.', Switch('general.check_updates', 'Vérifier automatiquement')));
   return c;
 }
@@ -1101,10 +1102,10 @@ function gotoTarget(g) {
 if (wv) wv.addEventListener('message', ev => {
   const m = ev.data;
   switch (m.type) {
-    case 'state': S = m.state; C = structuredClone(S.config); render(); gotoTarget(m.goto); break;
+    case 'state': S = m.state; C = structuredClone(S.config); I18N.set(S.lang); render(); gotoTarget(m.goto); break;
     case 'gallery': S.gallery = m.gallery; for (const id of [...sel]) if (!byId(id)) sel.delete(id); if (page === 'captures' || page === 'storage') render(); else renderNav(); break;
     case 'thumbs': for (const id of m.ids) { thumbVer[id] = Date.now(); const img = $(`.cap-t[data-id="${id}"] img`); const it = byId(id); if (img && it) img.src = thumbUrl(it); } break;
-    case 'saved': S.config = m.config; C = structuredClone(m.config); renderMcp(); toast('Enregistré'); break;
+    case 'saved': { S.config = m.config; C = structuredClone(m.config); const relang = m.lang && m.lang !== I18N.lang; if (relang) { S.lang = m.lang; I18N.set(m.lang); render(); } renderMcp(); toast('Enregistré'); break; }
     case 'error': toast(m.message, false); if (m.config) { S.config = m.config; C = structuredClone(m.config); render(); } break;
     case 'toast': toast(m.message, m.ok); break;
     case 'goto': gotoTarget(m.goto); break;

@@ -225,6 +225,7 @@ fn state_json(app: &App) -> Value {
         "clients": clients,
         "audit": audit,
         "root": app.root.display().to_string(),
+        "lang": crate::i18n::code(),
         "update": crate::update::load(),
         "version": env!("CARGO_PKG_VERSION"),
         "default_agent_apps": pixtray_core::DEFAULT_AGENT_APPS,
@@ -759,7 +760,10 @@ fn apply_config(app: &App, value: Value) {
         return refuse(crate::i18n::tf("Start with Windows: {}", &[&e]));
     }
     match app.handle.save(&cfg) {
-        Ok(()) => post(&json!({ "type": "saved", "config": config_for_page(&cfg) })),
+        Ok(()) => {
+            crate::i18n::set(&cfg.general.language);
+            post(&json!({ "type": "saved", "config": config_for_page(&cfg), "lang": crate::i18n::code() }));
+        }
         Err(e) => refuse(crate::i18n::tf("Could not save: {}", &[&e])),
     }
 }

@@ -142,6 +142,7 @@ input[type=color]{width:26px;height:22px;border:0;background:none;padding:0;curs
 </div>
 <div class="toasts" id="toasts"></div>
 
+<script>/*@I18N@*/</script>
 <script>
 (() => {
 'use strict';
@@ -728,15 +729,15 @@ function zmove(id, dir) {
 
 // ---------- status, dirty, actions ----------
 function status() {
-  $('#s-pos').innerHTML = pos ? `x <b>${Math.round(pos.x)}</b>, y <b>${Math.round(pos.y)}</b>` : 'x –, y –';
+  $('#s-pos').innerHTML = I18N.html(pos ? `x <b>${Math.round(pos.x)}</b>, y <b>${Math.round(pos.y)}</b>` : 'x –, y –');
   let s = '';
   if (drag && drag.cur && ['draw', 'crop', 'marquee'].includes(drag.kind)) { const r = rectOf(drag.start, drag.cur); s = `zone <b>${Math.round(r.x)},${Math.round(r.y)}</b> · <b>${Math.round(r.w)}×${Math.round(r.h)}</b>`; }
   else if (sel.length === 1) { const o = doc.objects.find(o => o.id === sel[0]); if (o) { const b = bounds(o); s = `sélection <b>${Math.round(b.x)},${Math.round(b.y)}</b> · <b>${Math.round(b.w)}×${Math.round(b.h)}</b>`; } }
   else if (sel.length > 1) s = `<b>${sel.length}</b> objets sélectionnés`;
-  $('#s-sel').innerHTML = s;
+  $('#s-sel').innerHTML = I18N.html(s);
   const t = doc.transform, cw = t.crop ? Math.round(t.crop.w) : src.width, ch = t.crop ? Math.round(t.crop.h) : src.height;
   const [ow, oh] = t.resize || ((t.rotate || 0) % 2 ? [ch, cw] : [cw, ch]);
-  $('#s-size').innerHTML = `image <b>${src.width}×${src.height}</b> → export <b>${ow}×${oh}</b>`;
+  $('#s-size').innerHTML = I18N.html(`image <b>${src.width}×${src.height}</b> → export <b>${ow}×${oh}</b>`);
   $('#zval').textContent = Math.round(Z * 100) + ' %';
 }
 function changed() {
@@ -822,7 +823,7 @@ new ResizeObserver(resizeView).observe(stage);
 if (wv) wv.addEventListener('message', ev => {
   const m = ev.data;
   if (m.type === 'init') {
-    info = m; $('#fname').textContent = m.name; document.title = m.name + ' · PixTray Studio';
+    info = m; I18N.set(m.lang); $('#fname').textContent = m.name; document.title = m.name + ' · PixTray Studio';
     doc = m.doc; doc.transform = doc.transform || {}; doc.objects = doc.objects || [];
     const im = new Image();
     im.onload = () => {

@@ -1,0 +1,223 @@
+// PixTray pages: French source strings, English table. The host sends the
+// resolved language (`en` or `fr`); in English every text node and the
+// title / placeholder / aria-label attributes the page shows are
+// translated as they appear (a MutationObserver), so page code keeps
+// writing plain strings. Markup strings go through I18N.html().
+(() => {
+'use strict';
+const EN = {
+  // navigation, page heads
+  'Bibliothèque': 'Library', 'Mes captures': 'My captures', 'Bundles': 'Bundles', 'Réglages': 'Settings',
+  'Général': 'General', 'Capture': 'Capture', 'Raccourcis': 'Shortcuts', 'Profil après capture': 'After-capture profile',
+  'Agents (MCP)': 'Agents (MCP)', 'Agents': 'Agents', 'Agents IA (MCP)': 'AI agents (MCP)', 'Sécurité': 'Security',
+  'Sécurité et vie privée': 'Security and privacy', 'Stockage': 'Storage', 'À propos': 'About',
+  'Clic pour sélectionner, Ctrl/Maj pour en prendre plusieurs, glisse sur un dossier pour ranger. Double-clic pour voir en grand.': 'Click to select, Ctrl/Shift to pick several, drag onto a folder to file them. Double-click to view large.',
+  'Un bundle = un dossier + manifest.json : un seul chemin pour donner plusieurs captures à un agent.': 'A bundle = a folder + manifest.json: one path to hand several captures to an agent.',
+  'Démarrage, langue et journal.': 'Startup, language and log.', 'Format, minuteur, curseur et nommage des fichiers.': 'Format, timer, cursor and file naming.',
+  'Deux raccourcis : image pour les humains, référence pour les agents.': 'Two shortcuts: an image for humans, a reference for agents.',
+  'Ce qui arrive après une capture lancée depuis le tray.': 'What happens after a capture started from the tray.',
+  'Les agents voient l’écran et peuvent mettre une fenêtre au premier plan. Jamais de clic, jamais de frappe.': 'Agents see the screen and can bring a window to the front. Never a click, never a keystroke.',
+  'Ce que les agents ne voient jamais, et la trace de tout ce qu’ils ont vu.': 'What agents never see, and a record of everything they saw.',
+  'Combien de temps garder les captures.': 'How long to keep captures.',
+  'Clic droit sur l’icône du tray = menu': 'Right click on the tray icon = menu',
+  'Autoriser les agents IA': 'Allow AI agents', 'Autoriser les agents IA ?': 'Allow AI agents?', 'Autoriser': 'Allow',
+  // common
+  'Annuler': 'Cancel', 'Supprimer': 'Delete', 'Renommer': 'Rename', 'Créer': 'Create', 'Copier': 'Copy', 'Ajouter': 'Add',
+  'Ouvrir': 'Open', 'Retirer': 'Remove', 'Aucun': 'None', 'Aucun.': 'None.', 'Nom': 'Name', 'Enregistré': 'Saved',
+  'Écrire': 'Write', 'Tester': 'Test', 'Test en cours…': 'Testing…', 'Par défaut': 'Default', 'Plus': 'More',
+  'Appuie sur la combinaison…': 'Press the combination…', 'Appuie sur la combinaison… (Échap = annuler)': 'Press the combination… (Esc = cancel)',
+  'Ajoute Ctrl, Alt, Shift ou Win : une touche seule serait prise dans toutes les apps.': 'Add Ctrl, Alt, Shift or Win: a single key would be taken in every app.',
+  // gallery
+  'à l’instant': 'just now', 'Aujourd’hui': 'Today', 'Hier': 'Yesterday',
+  'Supprimer cette capture ?': 'Delete this capture?', 'Nouveau nom': 'New name', 'Nouveau dossier': 'New folder',
+  'Nom du dossier': 'Folder name', 'Nom (facultatif, ex. bug-login)': 'Name (optional, e.g. bug-login)', 'Créer le bundle': 'Create the bundle',
+  'Les images sont copiées dans un dossier avec un manifest.json. Son chemin est copié : colle-le à ton agent.': 'The images are copied into a folder with a manifest.json. Its path is copied: paste it to your agent.',
+  'Déplacer vers': 'Move to', 'Sans dossier': 'No folder', 'Nouveau dossier…': 'New folder…', 'Copier l’image': 'Copy the image',
+  'Copier la référence agent': 'Copy the agent reference', 'Annoter': 'Annotate', 'Créer un bundle pour l’agent': 'Create a bundle for the agent',
+  'Voir en grand': 'View large', 'Entrée': 'Enter', 'Ouvrir avec Windows': 'Open with Windows', 'Afficher dans l’Explorateur': 'Show in Explorer',
+  'Déplacer vers…': 'Move to…', 'Ne plus épingler': 'Unpin', 'Épingler (jamais nettoyée)': 'Pin (never cleaned up)', 'Suppr': 'Del',
+  'Renommer le dossier': 'Rename the folder', 'Tout sélectionner': 'Select all', 'Supprimer le dossier': 'Delete the folder',
+  '1 sélectionnée': '1 selected', 'Références': 'References', 'Référence': 'Reference', 'Bundle': 'Bundle', 'Déplacer': 'Move',
+  'Tout désélectionner (Échap)': 'Deselect all (Esc)', 'aperçu…': 'preview…', 'Sélectionner': 'Select', 'Plus d’actions': 'More actions',
+  'épinglée': 'pinned', 'annotée': 'annotated', 'agent': 'agent',
+  'Rechercher (nom, app, titre de fenêtre, dossier)': 'Search (name, app, window title, folder)',
+  'Plus récentes': 'Newest', 'Plus anciennes': 'Oldest', 'Taille': 'Size', 'Toutes': 'All', 'Rien ici': 'Nothing here',
+  'Pas encore de capture': 'No capture yet', 'Change de dossier ou de recherche, ou glisse des captures ici depuis « Toutes ».': 'Pick another folder or search, or drag captures here from “All”.',
+  'sélectionner le jour': 'select the day', 'Fermer (Échap)': 'Close (Esc)', 'Copier la référence': 'Copy the reference', 'Explorateur': 'Explorer',
+  // bundles
+  'Tes bundles': 'Your bundles', 'Sélectionne plusieurs captures puis « Bundle » pour en créer un.': 'Select several captures, then “Bundle” to create one.',
+  'Ouvrir le dossier': 'Open the folder', 'Images': 'Images', 'Créé': 'Created', 'Aucun bundle pour l’instant.': 'No bundle yet.',
+  'Copier le chemin': 'Copy the path', 'en cours': 'open',
+  // general
+  'Démarrage': 'Startup', 'Démarrer avec Windows': 'Start with Windows', 'PixTray se lance à l’ouverture de session, discrètement dans le tray.': 'PixTray starts when you sign in, quietly in the tray.',
+  'Langue et journal': 'Language and log', 'Langue': 'Language', 'Suit Windows par défaut. Le menu du tray change au prochain démarrage.': 'Follows Windows by default. The tray menu changes at the next start.',
+  'Selon Windows': 'Same as Windows', 'Thème de l’éditeur': 'Editor theme', 'Cette fenêtre reste sombre.': 'This window stays dark.',
+  'Sombre': 'Dark', 'Clair': 'Light', 'Niveau du journal': 'Log level', 'Fichiers dans le dossier logs, jamais envoyés.': 'Files in the logs folder, never sent.',
+  'Erreurs': 'Errors', 'Avertissements': 'Warnings', 'Normal': 'Normal', 'Détaillé': 'Detailed',
+  // capture
+  'Image': 'Image', 'Format': 'Format', 'PNG = net et sans perte. JPEG/WebP = plus léger.': 'PNG = sharp and lossless. JPEG/WebP = lighter.',
+  'Qualité JPEG / WebP': 'JPEG / WebP quality', 'Minuteur par défaut': 'Default timer', 'Délai avant la capture (menu du tray).': 'Delay before the capture (tray menu).',
+  'Inclure le curseur': 'Include the cursor', 'Fichiers': 'Files', 'Dossier': 'Folder',
+  'Vide = dossier PixTray (captures). Un autre dossier sort de la galerie.': 'Empty = PixTray folder (captures). Another folder leaves the gallery.',
+  'dossier PixTray\\captures': 'PixTray folder\\captures', 'Nommage': 'Naming',
+  // shortcuts
+  'Raccourcis globaux': 'Global shortcuts', 'Clique une case puis appuie sur la combinaison. Pris en compte au prochain démarrage de PixTray.': 'Click a box, then press the combination. Applied the next time PixTray starts.',
+  'Capture → image': 'Capture → image', 'Pour coller dans Discord, WhatsApp, un mail…': 'To paste into Discord, WhatsApp, an email…',
+  'Capture → référence agent': 'Capture → agent reference', 'Fichier + chemin dans le presse-papiers, pour Claude Code, Codex…': 'File + path on the clipboard, for Claude Code, Codex…',
+  'Couper l’accès des agents': 'Cut agent access', 'Coupe le MCP tout de suite, où que tu sois.': 'Turns MCP off right away, wherever you are.',
+  'Dans « Mes captures »': 'In “My captures”',
+  // profile
+  'Profil par défaut': 'Default profile', 'Choisi aussi dans le menu du tray (clic droit > Profil).': 'Also set from the tray menu (right click > Profile).',
+  'Auto': 'Auto', 'Amis': 'Friends', 'Agent': 'Agent',
+  'Si tu viens d’un terminal, d’un IDE ou d’une app d’agent : référence. Sinon : image.': 'Coming from a terminal, an IDE or an agent app: reference. Otherwise: image.',
+  'L’image dans le presse-papiers, prête à coller dans un chat.': 'The image on the clipboard, ready to paste into a chat.',
+  'Le fichier + sa référence (chemin) pour un agent IA.': 'The file + its reference (path) for an AI agent.',
+  'Ouvre l’éditeur : dessine, floute, numérote, puis envoie.': 'Opens the editor: draw, blur, number, then send.',
+  'Aucune app : Auto copiera toujours l’image.': 'No app: Auto will always copy the image.',
+  'Apps « agent » pour le profil Auto': '“Agent” apps for the Auto profile',
+  'Nom du programme (.exe). Le profil Auto regarde la fenêtre où tu étais avant la capture.': 'Program name (.exe). The Auto profile looks at the window you were in before the capture.',
+  'MonTerminal.exe': 'MyTerminal.exe', 'Référence copiée pour l’agent': 'Reference copied for the agent', 'Chemin Windows': 'Windows path',
+  '@chemin (Claude Code, Cursor)': '@path (Claude Code, Cursor)', 'Plusieurs captures = une référence par ligne.': 'Several captures = one reference per line.',
+  // agents
+  'Accès des agents': 'Agent access', 'OFF par défaut. Tant que c’est OFF, chaque outil répond MCP_DISABLED.': 'OFF by default. While it is OFF, every tool answers MCP_DISABLED.',
+  'Autoriser les agents IA (MCP)': 'Allow AI agents (MCP)', 'Voir l’écran, lister les fenêtres, focus. Jamais de clic ni de frappe.': 'See the screen, list windows, focus. Never a click or a keystroke.',
+  'Notifier chaque capture d’agent': 'Notify every agent capture', 'Une notification Windows à chaque image prise par un agent.': 'A Windows notification for every image an agent takes.',
+  'Connecter un agent': 'Connect an agent', 'Copie la commande dans ton terminal, ou laisse PixTray écrire la config (sauvegarde + aperçu avant).': 'Copy the command into your terminal, or let PixTray write the config (backup + preview first).',
+  'Copier la commande': 'Copy the command', 'Écrire la config…': 'Write the config…', 'doc': 'docs',
+  'Confirmations et limites': 'Confirmations and limits', 'Nouveau client': 'New client', 'Demander la première fois qu’un agent se connecte.': 'Ask the first time an agent connects.',
+  'Mise au premier plan': 'Bring to front', 'Demander avant qu’un agent change de fenêtre.': 'Ask before an agent switches windows.',
+  'Écran entier': 'Whole screen', 'Demander avant une capture de tout l’écran.': 'Ask before a capture of the whole screen.',
+  'Captures par minute et par client': 'Captures per minute and per client', '0 = illimité.': '0 = unlimited.',
+  'Autorisations permanentes': 'Permanent permissions', 'Données avec « Toujours » dans une confirmation.': 'Given with “Always” in a confirmation.', 'Aucune pour l’instant.': 'None yet.',
+  // security
+  'Fenêtres que les agents voient': 'Windows agents can see',
+  'Toujours cachés : gestionnaires de mots de passe, Sécurité Windows, fenêtres protégées, PixTray.': 'Always hidden: password managers, Windows Security, protected windows, PixTray.',
+  'Tout sauf la liste': 'Everything but the list', 'Les agents voient tout, sauf les apps et titres bloqués ci-dessous.': 'Agents see everything except the apps and titles blocked below.',
+  'Seulement la liste': 'Only the list', 'Les agents ne voient que les apps autorisées.': 'Agents only see the allowed apps.', 'liste vide': 'empty list',
+  'Les agents ne verront aucune fenêtre.': 'Agents will not see any window.', 'Apps bloquées': 'Blocked apps', 'Nom du programme, ex. KeePassXC.exe': 'Program name, e.g. KeePassXC.exe',
+  'Aucune app en plus des blocages intégrés.': 'No app beyond the built-in blocks.', 'Titres bloqués': 'Blocked titles', 'Expression régulière sur le titre de la fenêtre.': 'Regular expression on the window title.',
+  'Aucun titre bloqué.': 'No blocked title.', 'Apps autorisées (mode liste)': 'Allowed apps (list mode)', 'Utilisé seulement en mode « Seulement la liste ».': 'Used only in “Only the list” mode.',
+  'Aucune app autorisée.': 'No allowed app.', 'Masquage automatique': 'Automatic redaction', 'Appliqué à la copie envoyée à l’agent. L’agent ne peut pas le désactiver.': 'Applied to the copy sent to the agent. The agent cannot turn it off.',
+  'Masquer les secrets': 'Hide secrets', 'Clés d’API, jetons, cartes, IBAN…': 'API keys, tokens, cards, IBANs…', 'Lire l’image (OCR local)': 'Read the image (local OCR)',
+  'Trouve les secrets écrits dans l’image. Rien ne sort du PC.': 'Finds secrets written in the image. Nothing leaves the PC.', 'Champs mot de passe': 'Password fields',
+  'Masque les champs mot de passe des fenêtres.': 'Masks password fields in windows.', 'Adresses e-mail': 'Email addresses', 'Motifs en plus': 'Extra patterns',
+  'Expressions régulières masquées en plus des règles intégrées.': 'Regular expressions masked on top of the built-in rules.', 'Exceptions': 'Exceptions', 'Textes jamais masqués.': 'Text never masked.',
+  'App': 'App', 'largeur': 'width', 'hauteur': 'height', 'Aucune zone. Exemple : la barre d’adresse de chrome.exe.': 'No zone. Example: the address bar of chrome.exe.',
+  'Zones toujours masquées': 'Always-masked zones', 'Relatives à la fenêtre, en pixels. Largeur 0 = toute la largeur.': 'Relative to the window, in pixels. Width 0 = the full width.',
+  'Journal des agents': 'Agent log', 'Chaque appel d’agent : heure, client, outil, cible, résultat. Jamais les images.': 'Every agent call: time, client, tool, target, result. Never the images.',
+  'Rafraîchir': 'Refresh', 'Heure': 'Time', 'Client': 'Client', 'Outil': 'Tool', 'Cible': 'Target', 'Résultat': 'Result', 'Aucun appel d’agent enregistré.': 'No agent call recorded.',
+  // storage, about, updates
+  'Nettoyage automatique': 'Automatic cleanup', 'Les captures épinglées ne sont jamais supprimées.': 'Pinned captures are never deleted.', 'Garder les captures': 'Keep captures',
+  '0 = toujours.': '0 = forever.', 'jours': 'days', 'Taille maximale': 'Maximum size', '0 = illimité. Les plus anciennes partent d’abord.': '0 = unlimited. The oldest go first.',
+  'Gio': 'GiB', 'Nettoyer maintenant': 'Clean up now', 'Applique les règles ci-dessus tout de suite.': 'Applies the rules above right away.', 'Nettoyer': 'Clean up',
+  'Nettoyer maintenant ?': 'Clean up now?', 'Les captures hors règles (non épinglées) sont supprimées du disque.': 'Captures outside the rules (not pinned) are deleted from the disk.',
+  'Dossier PixTray': 'PixTray folder', 'Réinitialiser': 'Reset', 'Remet tous les réglages par défaut. Le MCP repasse sur OFF. Tes captures ne bougent pas.': 'Puts every setting back to default. MCP goes back to OFF. Your captures stay.',
+  'Tout réinitialiser ?': 'Reset everything?', 'Code source': 'Source code', 'Mises à jour': 'Updates',
+  'PixTray regarde une fois par jour sur GitHub s’il existe une nouvelle version. C’est son seul accès réseau ; rien sur toi n’est envoyé.': 'PixTray checks GitHub once a day for a new version. It is its only network access; nothing about you is sent.',
+  'Vérifier maintenant': 'Check now', 'Vérification…': 'Checking…', 'à jour': 'up to date', 'erreur': 'error', 'Installer et redémarrer': 'Install and restart',
+  'Pas encore vérifié.': 'Not checked yet.', 'Vérifier automatiquement': 'Check automatically', 'Une fois par jour, en arrière-plan.': 'Once a day, in the background.',
+  // studio
+  'Sélection': 'Select', 'Stylo': 'Pen', 'Surligneur': 'Highlighter', 'Gomme': 'Eraser', 'Rectangle': 'Rectangle', 'Ellipse': 'Ellipse', 'Ligne': 'Line',
+  'Flèche': 'Arrow', 'Texte': 'Text', 'Étape numérotée': 'Numbered step', 'Flou': 'Blur', 'Pixeliser': 'Pixelate', 'Masquer': 'Redact', 'Recadrer': 'Crop',
+  'Autre couleur': 'Other colour', 'Épaisseur': 'Width', 'Opacité': 'Opacity', 'Remplir': 'Fill', 'Coins': 'Corners', 'Pointe pleine': 'Solid head',
+  'Pointe ouverte': 'Open head', 'Courbure': 'Curve', 'Gras': 'Bold', 'Bulle': 'Bubble', 'Contour': 'Outline', 'Intensité': 'Strength',
+  'Taille des blocs': 'Block size', 'Couleur du masque': 'Mask colour', 'Clique ou glisse sur un objet pour l’effacer': 'Click or drag over an object to erase it',
+  'Glisse pour recadrer · Entrée ou relâcher = appliquer · « Plein cadre » pour annuler': 'Drag to crop · Enter or release = apply · “Full frame” to undo',
+  'Glisser = déplacer · poignées = redimensionner (Maj = proportions) · Ctrl+D dupliquer · flèches = 1 px': 'Drag = move · handles = resize (Shift = keep ratio) · Ctrl+D duplicate · arrows = 1 px',
+  'Trait': 'Stroke', 'Surlignage': 'Highlight', 'Pixelisation': 'Pixelation', 'Masque': 'Mask', 'Étape': 'Step',
+  'Rien encore. Choisis un outil à gauche et dessine sur l’image.': 'Nothing yet. Pick a tool on the left and draw on the image.',
+  'Monter': 'Move up', 'Descendre': 'Move down', 'Étapes pour l’agent': 'Steps for the agent', 'Commentaire (ex. « clique ici »)': 'Comment (e.g. “click here”)',
+  'Enregistrer sous…': 'Save as…', 'Ajouter au bundle': 'Add to the bundle', 'Envoyer à l’agent (bundle + chemin)': 'Send to the agent (bundle + path)',
+  'Ctrl+Entrée': 'Ctrl+Enter', 'Copier les étapes (Markdown)': 'Copy the steps (Markdown)', 'Enregistrer': 'Save', 'Calques': 'Layers',
+  'Taille d\'export 100 %': 'Export size 100 %', '75 %': '75 %', 'Plein cadre': 'Full frame', 'Annuler (Ctrl+Z)': 'Undo (Ctrl+Z)', 'Rétablir (Ctrl+Y)': 'Redo (Ctrl+Y)',
+  'Zoom arrière (Ctrl+-)': 'Zoom out (Ctrl+-)', 'Ajuster à la fenêtre (Ctrl+0)': 'Fit to window (Ctrl+0)', 'Zoom avant (Ctrl++)': 'Zoom in (Ctrl++)',
+  'Taille réelle (Ctrl+1)': 'Actual size (Ctrl+1)', 'Copier l\'image (Ctrl+C)': 'Copy the image (Ctrl+C)',
+  'Enregistrer et copier la référence agent (Ctrl+Maj+C)': 'Save and copy the agent reference (Ctrl+Shift+C)', 'Enregistrer (Ctrl+S)': 'Save (Ctrl+S)',
+  'Pivoter à gauche': 'Rotate left', 'Pivoter à droite': 'Rotate right', 'Miroir horizontal': 'Mirror horizontally', 'Miroir vertical': 'Mirror vertically',
+  'Taille à l\'export': 'Export size', 'Annuler le recadrage': 'Undo the crop',
+};
+const RX = [
+  [/^il y a (\d+) min$/, '$1 min ago'], [/^(\d+) sélectionnées$/, '$1 selected'],
+  [/^Supprimer (\d+) captures \?$/, 'Delete $1 captures?'], [/^Supprimer (\d+) captures$/, 'Delete $1 captures'],
+  [/^Nouveau dossier avec (\d+) capture\(s\)$/, 'New folder with $1 capture(s)'], [/^Bundle de (\d+) capture\(s\)$/, 'Bundle of $1 capture(s)'],
+  [/^Copier (\d+) images$/, 'Copy $1 images'], [/^Copier (\d+) références$/, 'Copy $1 references'],
+  [/^Supprimer le dossier (.+) \?$/, 'Delete the folder $1?'], [/^Écrire la config de (.+)$/, 'Write the config of $1'],
+  [/^Appuie sur (.+) \(image\) ou (.+) \(référence agent\)\.$/, 'Press $1 (image) or $2 (agent reference).'],
+  [/^Dernière vérification : (.+)$/, 'Last check: $1'], [/^v(.+) disponible$/, 'v$1 available'], [/^(\d+) masq\.$/, '$1 masked'],
+  [/^Image illisible : (.+)$/, 'Unreadable image: $1'], [/^Étape (\d+)(.*)$/, 'Step $1$2'],
+  [/^Prochaine étape : (\d+) · clic = badge, glisser = badge \+ cadre, double-clic = commentaire$/, 'Next step: $1 · click = badge, drag = badge + box, double-click = comment'],
+  [/^Étape (\d+) : ce que l'agent doit savoir \(Entrée = valider\)$/, 'Step $1: what the agent should know (Enter = confirm)'],
+  [/^(\d+) %$/, '$1 %'], [/^Texte « (.*) »$/, 'Text “$1”'],
+];
+const HTML_EN = {
+  'Ils pourront <b>capturer l’écran et lister les fenêtres</b>, et mettre une fenêtre au premier plan (avec ta confirmation). <b>Jamais cliquer ni taper.</b> Les fenêtres de la denylist restent cachées et les secrets sont masqués.':
+    'They can <b>capture the screen and list windows</b>, and bring a window to the front (with your confirmation). <b>Never click or type.</b> Windows on the denylist stay hidden and secrets are masked.',
+  'Le fichier est supprimé du disque, avec son document d’annotation. <b>Pas de corbeille.</b>': 'The file is deleted from the disk, with its annotation document. <b>No recycle bin.</b>',
+  'Tous les réglages reviennent par défaut, <b>le MCP repasse sur OFF</b>. Les captures restent.': 'Every setting goes back to default, <b>MCP goes back to OFF</b>. Captures stay.',
+  '<span class="kbd">Ctrl+A</span> tout · <span class="kbd">Ctrl+C</span> copier · <span class="kbd">Ctrl+Maj+C</span> références · <span class="kbd">F2</span> renommer · <span class="kbd">E</span> annoter · <span class="kbd">Entrée</span> voir · <span class="kbd">Suppr</span> supprimer · <span class="kbd">Échap</span> désélectionner':
+    '<span class="kbd">Ctrl+A</span> all · <span class="kbd">Ctrl+C</span> copy · <span class="kbd">Ctrl+Shift+C</span> references · <span class="kbd">F2</span> rename · <span class="kbd">E</span> annotate · <span class="kbd">Enter</span> view · <span class="kbd">Del</span> delete · <span class="kbd">Esc</span> deselect',
+  '<p>Capture d’écran Windows et serveur MCP local pour agents IA : ils voient, ils ne touchent jamais.</p><p>Aucune télémétrie. Tes captures restent sur ce PC ; le seul accès réseau est la vérification des mises à jour sur GitHub (désactivable ci-dessous).</p><p>Licence GPL-3.0-or-later. Polices Figtree, Syne et JetBrains Mono sous SIL OFL 1.1.</p>':
+    '<p>Windows screenshots and a local MCP server for AI agents: they see, they never touch.</p><p>No telemetry. Your captures stay on this PC; the only network access is the update check on GitHub (can be turned off below).</p><p>License GPL-3.0-or-later. Figtree, Syne and JetBrains Mono fonts under SIL OFL 1.1.</p>',
+};
+const HTML_RX = [
+  [/^Le dossier et <b>ses (\d+) capture\(s\)<\/b> sont supprimés du disque\.$/, 'The folder and <b>its $1 capture(s)</b> are deleted from the disk.'],
+  [/^<b>(\d+)<\/b> capture\(s\), <b>(.+?)<\/b> · <b>(\d+)<\/b> dossier\(s\) · <b>(\d+)<\/b> bundle\(s\)$/, '<b>$1</b> capture(s), <b>$2</b> · <b>$3</b> folder(s) · <b>$4</b> bundle(s)'],
+  [/^Fichier : <b>(.+?)<\/b>(?:<br>Sauvegarde d’abord : (.+))?$/, (m, a, b) => `File: <b>${a}</b>` + (b ? `<br>Backup first: ${b}` : '')],
+  [/^zone <b>(.+?)<\/b> · <b>(.+?)<\/b>$/, 'area <b>$1</b> · <b>$2</b>'], [/^sélection <b>(.+?)<\/b> · <b>(.+?)<\/b>$/, 'selection <b>$1</b> · <b>$2</b>'],
+  [/^<b>(\d+)<\/b> objets sélectionnés$/, '<b>$1</b> objects selected'], [/^image <b>(.+?)<\/b> → export <b>(.+?)<\/b>$/, 'image <b>$1</b> → export <b>$2</b>'],
+];
+let lang = 'fr';
+function tr(s) {
+  if (lang !== 'en' || !s) return s;
+  const k = s.trim();
+  if (!k) return s;
+  if (Object.prototype.hasOwnProperty.call(EN, k)) return s.replace(k, EN[k]);
+  for (const [re, rep] of RX) if (re.test(k)) return s.replace(k, k.replace(re, rep));
+  return s;
+}
+function html(h) {
+  if (lang !== 'en' || !h) return h;
+  if (Object.prototype.hasOwnProperty.call(HTML_EN, h)) return HTML_EN[h];
+  for (const [re, rep] of HTML_RX) if (re.test(h)) return h.replace(re, rep);
+  return h;
+}
+const ATTRS = ['title', 'placeholder', 'aria-label'];
+function walk(node) {
+  if (lang !== 'en') return;
+  if (node.nodeType === 3) {
+    const t = tr(node.nodeValue);
+    if (t !== node.nodeValue) node.nodeValue = t;
+    return;
+  }
+  if (node.nodeType !== 1 || node.closest?.('textarea,[contenteditable]') && node.tagName !== 'TEXTAREA') return;
+  for (const a of ATTRS) {
+    if (node.hasAttribute(a)) {
+      const v = node.getAttribute(a), t = tr(v);
+      if (t !== v) node.setAttribute(a, t);
+    }
+  }
+  if (node.tagName === 'TEXTAREA' || node.tagName === 'INPUT' || node.tagName === 'SCRIPT' || node.tagName === 'STYLE') return;
+  for (const c of node.childNodes) walk(c);
+}
+const obs = new MutationObserver(list => {
+  for (const m of list) {
+    if (m.type === 'childList') m.addedNodes.forEach(walk);
+    else if (m.type === 'attributes') walk(m.target);
+    else if (m.type === 'characterData') walk(m.target);
+  }
+});
+window.I18N = {
+  get lang() { return lang; },
+  locale() { return lang === 'en' ? 'en-US' : 'fr-FR'; },
+  html,
+  tr,
+  set(l) {
+    lang = l === 'en' ? 'en' : 'fr';
+    document.documentElement.lang = lang;
+    if (lang === 'en') {
+      walk(document.body);
+      obs.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ATTRS });
+    } else obs.disconnect();
+  },
+};
+})();

@@ -72,7 +72,8 @@ const FONTS: [(&str, &[u8]); 3] = [
     ),
 ];
 
-/// `page` with its `/*@FONTS@*/` marker replaced by the embedded fonts.
+/// `page` with its `/*@FONTS@*/` marker replaced by the embedded fonts
+/// and `/*@I18N@*/` by the shared translation table (`web/i18n.js`).
 #[must_use]
 pub fn with_fonts(page: &str) -> String {
     use base64::Engine as _;
@@ -87,6 +88,7 @@ pub fn with_fonts(page: &str) -> String {
         })
         .collect();
     page.replacen("/*@FONTS@*/", &faces, 1)
+        .replacen("/*@I18N@*/", include_str!("web/i18n.js"), 1)
 }
 
 /// Handler for raw bytes (`WM_COPYDATA`).

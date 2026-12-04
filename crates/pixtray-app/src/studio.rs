@@ -144,6 +144,7 @@ fn on_message(json: &str) {
                     "path": s.args.image.display().to_string(),
                     "image_url": format!("https://{HOST}/{}", url_escape(&name)),
                     "doc": s.doc,
+                    "lang": crate::i18n::code(),
                 }));
             }
         }),
