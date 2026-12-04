@@ -89,7 +89,13 @@ Skills Asana à lire par tout agent (Devin, Claude Code, Cursor, Grok) :
 
 ## État du projet
 
-- Repo : https://github.com/OhLasFar/pixtray (privé, public à la v1).
+- Repo : https://github.com/OhLasFar/pixtray (**public** depuis le
+  2026-12-04, une seule branche `main`, historique réécrit sans em dash
+  ni e-mail perso). Ancien dépôt avec les PRs #1-#24 :
+  `OhLasFar/pixtray-archive` (privé, ne pas y pousser).
+- Releases : tag `vX.Y.Z[-beta.N]` = version de `Cargo.toml` ;
+  `.github/workflows/release.yml` teste, compile et publie `pixtray.exe`,
+  le zip et `SHA256SUMS.txt` (lus par la mise à jour auto).
 - `main` contient F1-F7, C1-C5, C9, H1-H5, B1, B2 (PR #19).
 - PRs empilées : #20 annotation A1-A10 (sauf A8 v1) → #21 sécurité S1-S5
   → #22 MCP M1-M4, M7, M12 + S4 runtime → #23 M11 connecter un agent,
