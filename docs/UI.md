@@ -52,6 +52,25 @@ grille 48 px), pas d'animation de fond.
   changement s'applique tout de suite (toast « Enregistré ») ; une
   règle refusée est annulée avec un toast rouge.
 
+## PixTray Studio (éditeur)
+
+`pixtray edit <image>` (Annoter, menu du tray, galerie). Même jetons.
+
+- Barre du haut : fichier (point rose = non enregistré), annuler /
+  rétablir, zoom (ajusté tant qu'on ne zoome pas soi-même), Copier,
+  Référence, **Enregistrer** (primaire), menu « … » (enregistrer sous,
+  bundle, envoyer à l'agent, étapes en Markdown).
+- Palette d'outils à gauche (raccourci affiché sur chaque bouton),
+  barre d'options contextuelle (couleurs, épaisseur, opacité, remplir,
+  coins, pointe et courbure, taille / gras / bulle / contour du texte,
+  intensité du flou, taille des blocs, couleur du masque).
+- Panneau à droite : calques (sélection, monter / descendre,
+  supprimer), étapes pour l'agent (commentaires éditables), image
+  (rotation, miroir, taille d'export, plein cadre).
+- Barre d'état : x, y en pixels de l'image, zone en cours, sélection,
+  taille d'export. Ce sont les coordonnées d'`annotate_capture`.
+- Tout s'affiche en direct pendant le geste, effets compris.
+
 ## Comportement
 
 - Les dossiers sont de vrais dossiers sous `captures/`. Renommer ou

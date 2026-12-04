@@ -195,8 +195,15 @@ fn main() -> Result<()> {
                 .split(',')
                 .map(|v| v.trim().parse::<i32>().unwrap_or(0));
             let origin = (it.next().unwrap_or(0), it.next().unwrap_or(0));
-            pixtray_app::editor::run(pixtray_app::editor::EditorArgs { image, origin })
-                .map_err(anyhow::Error::msg)
+            {
+                let args = pixtray_app::editor::EditorArgs { image, origin };
+                #[cfg(target_os = "windows")]
+                let r = pixtray_app::studio::run(args);
+                #[cfg(not(target_os = "windows"))]
+                let r = pixtray_app::editor::run(args);
+                r
+            }
+            .map_err(anyhow::Error::msg)
         }
         Some(Command::Watch { .. }) => bail!("watch mode not implemented yet (task M13)"),
     }

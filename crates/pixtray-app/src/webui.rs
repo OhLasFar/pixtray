@@ -1,35 +1,22 @@
 //! The `PixTray` window (U1 + U2): capture gallery and settings in one
-//! WebView2 page (`web/app.html`, compiled in, loaded with
-//! `NavigateToString`). Same visual system as `ZoneLock`, in electric
-//! pink (`docs/UI.md`).
+//! WebView2 page (`web/app.html`, compiled in). Same visual system as
+//! `ZoneLock`, in electric pink (`docs/UI.md`). The window itself
+//! (no-network rules, folder mappings) is [`crate::webhost`].
 //!
 //! Runs in its own process (`pixtray ui`), like the editor, so the tray
 //! loop never blocks. A second launch forwards its page to the open
 //! window (`WM_COPYDATA`) and exits. The page talks JSON through
 //! `postMessage`; every action is handled in [`on_message`] and the pure
 //! logic lives in [`crate::gallery`]. Thumbnails are written by a worker
-//! thread and served from `https://thumbs.pixtray/` (a folder mapping, no
-//! network); full images from `https://captures.pixtray/`.
-//!
-//! No network: the only document is ours, navigation away is cancelled,
-//! the browser runs with background networking off. Without the WebView2
-//! runtime the egui Settings window (ADR-001) is the fallback.
-//!
-//! SAFETY (whole module): Win32/WebView2 calls run on the single STA UI
-//! thread that created the window; pointers passed are stack-owned or
-//! live until the call returns; `lparam` casts follow the documented
-//! layout of each message.
+//! thread and served from `https://thumbs.pixtray/`; full images from
+//! `https://captures.pixtray/`. Without the WebView2 runtime the egui
+//! Settings window (ADR-001) is the fallback.
 
 #![cfg(target_os = "windows")]
 #![allow(
-    unsafe_code,
-    clippy::cast_possible_truncation,
-    clippy::cast_possible_wrap,
-    clippy::cast_sign_loss,
     clippy::too_many_lines,
     clippy::needless_pass_by_value,
-    clippy::doc_markdown,
-    clippy::format_collect
+    clippy::doc_markdown
 )]
 
 use std::cell::RefCell;
@@ -40,75 +27,17 @@ use pixtray_core::{Config, ConfigHandle};
 use pixtray_store::Store;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use webview2_com::Microsoft::Web::WebView2::Win32::{
-    COREWEBVIEW2_COLOR, COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY_CORS,
-    COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC, CreateCoreWebView2EnvironmentWithOptions,
-    GetAvailableCoreWebView2BrowserVersionString, ICoreWebView2, ICoreWebView2_3,
-    ICoreWebView2Controller, ICoreWebView2Controller2, ICoreWebView2Environment,
-    ICoreWebView2EnvironmentOptions, ICoreWebView2Settings3,
-};
-use webview2_com::{
-    CoreWebView2EnvironmentOptions, CreateCoreWebView2ControllerCompletedHandler,
-    CreateCoreWebView2EnvironmentCompletedHandler, NavigationStartingEventHandler,
-    NewWindowRequestedEventHandler, WebMessageReceivedEventHandler, take_pwstr,
-};
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
-use windows::Win32::System::DataExchange::COPYDATASTRUCT;
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::WindowsAndMessaging::{
-    CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowW,
-    GetClientRect, GetMessageW, IDC_ARROW, IsIconic, LoadCursorW, MINMAXINFO, MSG, PostMessageW,
-    PostQuitMessage, RegisterClassExW, SW_RESTORE, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER,
-    SendMessageW, SetForegroundWindow, SetWindowPos, ShowWindow, TranslateMessage, WINDOW_EX_STYLE,
-    WM_APP, WM_CLOSE, WM_COPYDATA, WM_DESTROY, WM_DPICHANGED, WM_GETMINMAXINFO, WM_MOVE,
-    WM_SETFOCUS, WM_SIZE, WNDCLASSEXW, WS_OVERLAPPEDWINDOW,
-};
-use windows::core::{Interface, PCWSTR, PWSTR, w};
 
-const CLASS: PCWSTR = w!("PixTrayWindow");
+use crate::webhost;
+
+const CLASS: &str = "PixTrayWindow";
 const PAGE: &str = include_str!("web/app.html");
 const THUMB_HOST: &str = "thumbs.pixtray";
 const CAPTURE_HOST: &str = "captures.pixtray";
-/// Posted by the thumbnail worker when new thumbnails are on disk.
-const WM_THUMBS: u32 = WM_APP + 1;
 
-// Same type stack as ZoneLock, embedded (no network). Licences:
-// web/fonts/OFL.txt.
-const FONTS: [(&str, &[u8]); 3] = [
-    (
-        "Figtree",
-        include_bytes!("web/fonts/figtree-latin-wght-normal.woff2"),
-    ),
-    (
-        "Syne",
-        include_bytes!("web/fonts/syne-latin-wght-normal.woff2"),
-    ),
-    (
-        "JetBrains Mono",
-        include_bytes!("web/fonts/jetbrains-mono-latin-wght-normal.woff2"),
-    ),
-];
-
-/// The page with its `@font-face` rules filled in.
+/// The page with its fonts embedded.
 fn page_html() -> String {
-    use base64::Engine as _;
-    let faces: String = FONTS
-        .iter()
-        .map(|(name, bytes)| {
-            format!(
-                "@font-face{{font-family:\"{name}\";font-weight:100 900;font-display:block;\
-                 src:url(data:font/woff2;base64,{}) format(\"woff2\")}}\n",
-                base64::engine::general_purpose::STANDARD.encode(bytes)
-            )
-        })
-        .collect();
-    PAGE.replacen("/*@FONTS@*/", &faces, 1)
-}
-
-struct Host {
-    controller: ICoreWebView2Controller,
-    webview: ICoreWebView2,
+    webhost::with_fonts(PAGE)
 }
 
 struct App {
@@ -125,25 +54,12 @@ struct App {
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
-    static HOST: RefCell<Option<Host>> = const { RefCell::new(None) };
-}
-
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(Some(0)).collect()
 }
 
 /// Is a usable WebView2 runtime installed?
 #[must_use]
 pub fn runtime_available() -> bool {
-    let mut ver = PWSTR::null();
-    // SAFETY: out pointer to a stack PWSTR, freed by take_pwstr.
-    let ok = unsafe { GetAvailableCoreWebView2BrowserVersionString(PCWSTR::null(), &raw mut ver) }
-        .is_ok()
-        && !ver.is_null();
-    if !ver.is_null() {
-        let _ = take_pwstr(ver);
-    }
-    ok
+    webhost::runtime_available()
 }
 
 /// Open the window on `page` (and select the capture at `select`), or
@@ -153,11 +69,8 @@ pub fn run(page: &str, select: Option<&Path>) -> Result<(), String> {
         "page": page,
         "select": select.map(|p| p.display().to_string()),
     });
-    // SAFETY: class name is a static wide string.
-    if let Ok(existing) = unsafe { FindWindowW(CLASS, PCWSTR::null()) }
-        && !existing.is_invalid()
-    {
-        forward(existing, &pending);
+    if let Some(h) = webhost::find(CLASS) {
+        webhost::forward(h, pending.to_string().as_bytes());
         return Ok(());
     }
     if !runtime_available() {
@@ -166,14 +79,30 @@ pub fn run(page: &str, select: Option<&Path>) -> Result<(), String> {
     let root = pixtray_store::default_root().map_err(|e| e.to_string())?;
     let (handle, _) = ConfigHandle::open(root.join("config.toml")).map_err(|e| e.to_string())?;
     let store = Store::open(&root).map_err(|e| e.to_string())?;
-    // SAFETY: COM init for this (UI) thread; WebView2 requires an STA.
-    unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-    }
-    let hwnd = create_window().ok_or("cannot create the PixTray window")?;
+    let fallback_page = page.to_string();
+    let hwnd = webhost::open(webhost::Spec {
+        class: CLASS,
+        title: "PixTray".into(),
+        size: (1180, 780),
+        min: (760, 520),
+        maximized: false,
+        page: page_html(),
+        mappings: vec![
+            (THUMB_HOST.into(), crate::gallery::thumbs_dir(&root)),
+            (CAPTURE_HOST.into(), crate::gallery::captures_dir(&root)),
+        ],
+        data_dir: root.join("WebView2"),
+        on_message: Box::new(on_message),
+        on_copydata: Box::new(on_copydata),
+        on_app: Box::new(on_thumbs),
+        on_close: Box::new(|| true),
+        on_fail: Box::new(move || {
+            let _ = fallback(&fallback_page);
+        }),
+    })?;
     APP.with(|a| {
         *a.borrow_mut() = Some(App {
-            hwnd: hwnd.0 as isize,
+            hwnd,
             root,
             exe: std::env::current_exe().unwrap_or_else(|_| PathBuf::from("pixtray")),
             handle,
@@ -182,22 +111,7 @@ pub fn run(page: &str, select: Option<&Path>) -> Result<(), String> {
             thumbs_done: Arc::new(Mutex::new(Vec::new())),
         });
     });
-    if let Err(e) = start_webview(hwnd) {
-        tracing::warn!("webview2 failed ({e:?}), using the classic settings");
-        // SAFETY: our own window, created above.
-        unsafe {
-            let _ = DestroyWindow(hwnd);
-        }
-        return fallback(page);
-    }
-    let mut msg = MSG::default();
-    // SAFETY: standard message loop on the thread owning the window.
-    unsafe {
-        while GetMessageW(&raw mut msg, None, 0, 0).as_bool() {
-            let _ = TranslateMessage(&raw const msg);
-            DispatchMessageW(&raw const msg);
-        }
-    }
+    webhost::run_loop();
     Ok(())
 }
 
@@ -213,272 +127,41 @@ fn fallback(page: &str) -> Result<(), String> {
     crate::settings::run(Some(page))
 }
 
-/// Hand `pending` to the open window and bring it forward.
-fn forward(hwnd: HWND, pending: &Value) {
-    let data = pending.to_string().into_bytes();
-    let cds = COPYDATASTRUCT {
-        dwData: 1,
-        cbData: u32::try_from(data.len()).unwrap_or(0),
-        lpData: data.as_ptr() as *mut _,
-    };
-    // SAFETY: `cds` and `data` outlive the synchronous SendMessage.
-    unsafe {
-        SendMessageW(
-            hwnd,
-            WM_COPYDATA,
-            Some(WPARAM(0)),
-            Some(LPARAM(&raw const cds as isize)),
-        );
-        if IsIconic(hwnd).as_bool() {
-            let _ = ShowWindow(hwnd, SW_RESTORE);
-        }
-        let _ = SetForegroundWindow(hwnd);
-    }
-}
-
-fn create_window() -> Option<HWND> {
-    // SAFETY: see module docs.
-    unsafe {
-        let hinst = GetModuleHandleW(None).ok()?;
-        let wc = WNDCLASSEXW {
-            cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
-            lpfnWndProc: Some(wndproc),
-            hInstance: hinst.into(),
-            lpszClassName: CLASS,
-            hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
-            // Page background: no white flash before the first paint.
-            hbrBackground: windows::Win32::Graphics::Gdi::CreateSolidBrush(
-                windows::Win32::Foundation::COLORREF(0x000c_0908),
-            ),
-            ..Default::default()
-        };
-        RegisterClassExW(&raw const wc);
-        let dpi = windows::Win32::UI::HiDpi::GetDpiForSystem().max(96) as i32;
-        let scale = |v: i32| v * dpi / 96;
-        let hwnd = CreateWindowExW(
-            WINDOW_EX_STYLE(0),
-            CLASS,
-            w!("PixTray"),
-            WS_OVERLAPPEDWINDOW,
-            CW_USEDEFAULT,
-            CW_USEDEFAULT,
-            scale(1180),
-            scale(780),
-            None,
-            None,
-            Some(hinst.into()),
-            None,
-        )
-        .ok()?;
-        let dark: i32 = 1;
-        let _ = windows::Win32::Graphics::Dwm::DwmSetWindowAttribute(
-            hwnd,
-            windows::Win32::Graphics::Dwm::DWMWA_USE_IMMERSIVE_DARK_MODE,
-            (&raw const dark).cast(),
-            4,
-        );
-        let _ = ShowWindow(hwnd, SW_SHOW);
-        let _ = SetForegroundWindow(hwnd);
-        Some(hwnd)
-    }
-}
-
-fn hwnd_of() -> Option<HWND> {
-    APP.with(|a| a.borrow().as_ref().map(|a| HWND(a.hwnd as *mut _)))
-}
-
-fn start_webview(hwnd: HWND) -> windows::core::Result<()> {
-    let options = CoreWebView2EnvironmentOptions::default();
-    // Local page only: keep the browser from phoning home, and composite
-    // in software (one static page needs no GPU process).
-    // SAFETY: plain setter on an options object we own.
-    unsafe {
-        options.set_additional_browser_arguments(
-            "--disable-background-networking --disable-component-update --disable-sync \
-             --no-first-run --disable-features=msSmartScreenProtection --disable-gpu \
-             --disable-software-rasterizer"
-                .to_string(),
-        );
-    }
-    let options: ICoreWebView2EnvironmentOptions = options.into();
-    let dir = APP.with(|a| {
-        a.borrow()
-            .as_ref()
-            .map(|a| wide(&a.root.join("WebView2").to_string_lossy()))
-            .unwrap_or_default()
-    });
-    let handler = CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(
-        move |hr: windows::core::Result<()>, env: Option<ICoreWebView2Environment>| {
-            let (Ok(()), Some(env)) = (hr, env) else {
-                fail("WebView2 environment");
-                return Ok(());
-            };
-            let ch = CreateCoreWebView2ControllerCompletedHandler::create(Box::new(
-                move |hr: windows::core::Result<()>, ctl: Option<ICoreWebView2Controller>| {
-                    match (hr, ctl) {
-                        (Ok(()), Some(ctl)) => {
-                            if let Err(e) = attach(hwnd, ctl) {
-                                tracing::warn!("webview attach: {e:?}");
-                                fail("WebView2 controller");
-                            }
-                        }
-                        _ => fail("WebView2 controller"),
-                    }
-                    Ok(())
-                },
-            ));
-            // SAFETY: `hwnd` is our live window on this thread.
-            if unsafe { env.CreateCoreWebView2Controller(hwnd, &ch) }.is_err() {
-                fail("WebView2 controller");
-            }
-            Ok(())
-        },
-    ));
-    // SAFETY: `dir` lives until the call returns (the API copies it).
-    unsafe {
-        CreateCoreWebView2EnvironmentWithOptions(
-            PCWSTR::null(),
-            PCWSTR(dir.as_ptr()),
-            &options,
-            &handler,
-        )
-    }
-}
-
-/// Async WebView2 start failed: close and open the classic settings.
-fn fail(what: &str) {
-    tracing::warn!("{what} failed, falling back to the classic settings");
-    let page = APP.with(|a| {
-        a.borrow()
-            .as_ref()
-            .and_then(|a| a.pending["page"].as_str().map(str::to_string))
-    });
-    if let Some(h) = hwnd_of() {
-        // SAFETY: our own window.
-        unsafe {
-            let _ = DestroyWindow(h);
-        }
-    }
-    let _ = fallback(page.as_deref().unwrap_or("general"));
-}
-
-fn attach(hwnd: HWND, controller: ICoreWebView2Controller) -> windows::core::Result<()> {
-    // SAFETY: see module docs; every interface is used on this thread.
-    unsafe {
-        if let Ok(c2) = controller.cast::<ICoreWebView2Controller2>() {
-            let _ = c2.SetDefaultBackgroundColor(COREWEBVIEW2_COLOR {
-                A: 255,
-                R: 0x08,
-                G: 0x09,
-                B: 0x0c,
-            });
-        }
-        let webview = controller.CoreWebView2()?;
-        let settings = webview.Settings()?;
-        let _ = settings.SetIsStatusBarEnabled(false);
-        let _ = settings.SetIsZoomControlEnabled(false);
-        let _ = settings.SetAreDefaultContextMenusEnabled(false);
-        let _ = settings.SetAreDevToolsEnabled(cfg!(debug_assertions));
-        let _ = settings.SetIsBuiltInErrorPageEnabled(false);
-        if let Ok(s3) = settings.cast::<ICoreWebView2Settings3>() {
-            let _ = s3.SetAreBrowserAcceleratorKeysEnabled(false);
-        }
-        if let Ok(w3) = webview.cast::<ICoreWebView2_3>() {
-            let (thumbs, captures) = APP.with(|a| {
-                a.borrow().as_ref().map_or_else(Default::default, |a| {
-                    (
-                        crate::gallery::thumbs_dir(&a.root),
-                        crate::gallery::captures_dir(&a.root),
-                    )
-                })
-            });
-            let _ = std::fs::create_dir_all(&thumbs);
-            for (host, dir) in [(THUMB_HOST, thumbs), (CAPTURE_HOST, captures)] {
-                let h = wide(host);
-                let d = wide(&dir.to_string_lossy());
-                let _ = w3.SetVirtualHostNameToFolderMapping(
-                    PCWSTR(h.as_ptr()),
-                    PCWSTR(d.as_ptr()),
-                    COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY_CORS,
-                );
-            }
-        }
-
-        let mut token = 0i64;
-        // The only document ever shown is ours: block every navigation.
-        webview.add_NavigationStarting(
-            &NavigationStartingEventHandler::create(Box::new(|_, args| {
-                if let Some(args) = args {
-                    let mut uri = PWSTR::null();
-                    args.Uri(&raw mut uri)?;
-                    let uri = take_pwstr(uri);
-                    if !(uri.starts_with("data:") || uri.starts_with("about:")) {
-                        args.SetCancel(true)?;
-                    }
-                }
-                Ok(())
-            })),
-            &raw mut token,
-        )?;
-        webview.add_NewWindowRequested(
-            &NewWindowRequestedEventHandler::create(Box::new(|_, args| {
-                if let Some(args) = args {
-                    args.SetHandled(true)?;
-                }
-                Ok(())
-            })),
-            &raw mut token,
-        )?;
-        webview.add_WebMessageReceived(
-            &WebMessageReceivedEventHandler::create(Box::new(|_, args| {
-                if let Some(args) = args {
-                    let mut json = PWSTR::null();
-                    args.WebMessageAsJson(&raw mut json)?;
-                    on_message(&take_pwstr(json));
-                }
-                Ok(())
-            })),
-            &raw mut token,
-        )?;
-
-        resize(hwnd, &controller);
-        controller.SetIsVisible(true)?;
-        let page = wide(&page_html());
-        webview.NavigateToString(PCWSTR(page.as_ptr()))?;
-        let _ = controller.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
-        HOST.with(|h| {
-            *h.borrow_mut() = Some(Host {
-                controller,
-                webview,
-            });
-        });
-    }
-    Ok(())
-}
-
-fn resize(hwnd: HWND, controller: &ICoreWebView2Controller) {
-    let mut rc = RECT::default();
-    // SAFETY: out pointer to a stack RECT.
-    unsafe {
-        let _ = GetClientRect(hwnd, &raw mut rc);
-        let _ = controller.SetBounds(rc);
-    }
-}
-
 fn post(v: &Value) {
-    let s = wide(&v.to_string());
-    HOST.with(|h| {
-        if let Some(h) = h.borrow().as_ref() {
-            // SAFETY: `s` outlives the call; the webview is ours.
-            unsafe {
-                let _ = h.webview.PostWebMessageAsJson(PCWSTR(s.as_ptr()));
-            }
-        }
-    });
+    webhost::post(v);
 }
 
 fn toast(ok: bool, message: &str) {
     post(&json!({ "type": "toast", "ok": ok, "message": message }));
+}
+
+/// A second launch asked for a page / capture: refresh, then go there.
+fn on_copydata(bytes: &[u8]) {
+    if let Ok(goto) = serde_json::from_slice::<Value>(bytes) {
+        APP.with(|a| {
+            if let Some(app) = a.borrow().as_ref() {
+                post(&json!({ "type": "gallery", "gallery": gallery_json(app) }));
+            }
+        });
+        post(&json!({ "type": "goto", "goto": goto }));
+    }
+}
+
+/// The thumbnail worker wrote new files.
+fn on_thumbs() {
+    let ids: Vec<String> = APP.with(|a| {
+        a.borrow().as_ref().map_or_else(Vec::new, |a| {
+            std::mem::take(
+                &mut *a
+                    .thumbs_done
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner),
+            )
+        })
+    });
+    if !ids.is_empty() {
+        post(&json!({ "type": "thumbs", "ids": ids }));
+    }
 }
 
 // ---------------------------------------------------------------- state
@@ -572,11 +255,7 @@ fn start_thumbs(app: &App, items: &[crate::gallery::Item]) {
                         .push(id.clone());
                 }
             }
-            // SAFETY: posting to a window handle is thread-safe; a stale
-            // handle just fails.
-            unsafe {
-                let _ = PostMessageW(Some(HWND(hwnd as *mut _)), WM_THUMBS, WPARAM(0), LPARAM(0));
-            }
+            webhost::post_app(hwnd);
         }
     });
 }
@@ -1066,105 +745,6 @@ fn apply_config(app: &App, value: Value) {
     match app.handle.save(&cfg) {
         Ok(()) => post(&json!({ "type": "saved", "config": config_for_page(&cfg) })),
         Err(e) => refuse(format!("Enregistrement impossible : {e}")),
-    }
-}
-
-// --------------------------------------------------------------- window
-
-unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    let with_host = |f: &dyn Fn(&Host)| {
-        HOST.with(|h| {
-            if let Some(h) = h.borrow().as_ref() {
-                f(h);
-            }
-        });
-    };
-    // SAFETY: see module docs.
-    unsafe {
-        match msg {
-            WM_SIZE => {
-                with_host(&|h| resize(hwnd, &h.controller));
-                LRESULT(0)
-            }
-            WM_GETMINMAXINFO => {
-                let mmi = &mut *(lparam.0 as *mut MINMAXINFO);
-                let dpi = windows::Win32::UI::HiDpi::GetDpiForWindow(hwnd).max(96) as i32;
-                mmi.ptMinTrackSize.x = 760 * dpi / 96;
-                mmi.ptMinTrackSize.y = 520 * dpi / 96;
-                LRESULT(0)
-            }
-            WM_DPICHANGED => {
-                let r = &*(lparam.0 as *const RECT);
-                let _ = SetWindowPos(
-                    hwnd,
-                    None,
-                    r.left,
-                    r.top,
-                    r.right - r.left,
-                    r.bottom - r.top,
-                    SWP_NOZORDER | SWP_NOACTIVATE,
-                );
-                LRESULT(0)
-            }
-            WM_MOVE => {
-                with_host(&|h| {
-                    let _ = h.controller.NotifyParentWindowPositionChanged();
-                });
-                DefWindowProcW(hwnd, msg, wparam, lparam)
-            }
-            WM_SETFOCUS => {
-                with_host(&|h| {
-                    let _ = h
-                        .controller
-                        .MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
-                });
-                LRESULT(0)
-            }
-            WM_COPYDATA => {
-                let cds = &*(lparam.0 as *const COPYDATASTRUCT);
-                let bytes =
-                    std::slice::from_raw_parts(cds.lpData as *const u8, cds.cbData as usize);
-                if let Ok(goto) = serde_json::from_slice::<Value>(bytes) {
-                    // A new capture may be the target: refresh first.
-                    APP.with(|a| {
-                        if let Some(app) = a.borrow().as_ref() {
-                            post(&json!({ "type": "gallery", "gallery": gallery_json(app) }));
-                        }
-                    });
-                    post(&json!({ "type": "goto", "goto": goto }));
-                }
-                LRESULT(1)
-            }
-            WM_THUMBS => {
-                let ids: Vec<String> = APP.with(|a| {
-                    a.borrow().as_ref().map_or_else(Vec::new, |a| {
-                        std::mem::take(
-                            &mut *a
-                                .thumbs_done
-                                .lock()
-                                .unwrap_or_else(std::sync::PoisonError::into_inner),
-                        )
-                    })
-                });
-                if !ids.is_empty() {
-                    post(&json!({ "type": "thumbs", "ids": ids }));
-                }
-                LRESULT(0)
-            }
-            WM_CLOSE => {
-                let _ = DestroyWindow(hwnd);
-                LRESULT(0)
-            }
-            WM_DESTROY => {
-                // Tear WebView2 down: browser processes exit with us.
-                if let Some(h) = HOST.with(|h| h.borrow_mut().take()) {
-                    let _ = h.controller.Close();
-                }
-                PostQuitMessage(0);
-                LRESULT(0)
-            }
-            _ => DefWindowProcW(hwnd, msg, wparam, lparam),
-        }
     }
 }
 

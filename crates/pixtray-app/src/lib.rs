@@ -15,8 +15,10 @@ pub mod gallery;
 pub mod hotkeys;
 pub mod overlay;
 pub mod settings;
+pub mod studio;
 pub mod tray;
 pub mod update;
+pub mod webhost;
 pub mod webui;
 #[cfg(target_os = "windows")]
 pub mod win_focus;

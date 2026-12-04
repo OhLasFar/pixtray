@@ -56,10 +56,12 @@ Clic gauche sur l'icône du tray.
 </td>
 <td width="50%">
 
-### Éditeur
-Stylo (pression du stylet), surligneur, formes, flèches, texte et bulles,
-**étapes numérotées avec commentaires**, flou / pixelisation / masque,
-recadrage, rotation, annuler / rétablir. Coordonnées `x, y` en direct.
+### PixTray Studio
+L'éditeur : palette d'outils, options, **calques**, aperçu en direct
+(le flou s'affiche pendant que tu traces), zoom fluide, poignées.
+Stylo (pression du stylet), surligneur, formes, flèches courbes, texte
+et bulles, **étapes numérotées avec commentaires**, flou / pixelisation /
+masque, recadrage, rotation, miroir. Coordonnées `x, y` en direct.
 
 Clic droit sur l'icône > **Annoter le presse-papiers** : ouvre l'éditeur
 sur l'image copiée, un fichier, une référence ou un bundle entier.

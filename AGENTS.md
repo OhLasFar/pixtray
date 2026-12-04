@@ -64,9 +64,11 @@ Skills Asana à lire par tout agent (Devin, Claude Code, Cursor, Grok) :
   `global-hotkey`, `arboard`, `gif`, Media Foundation (vidéo), OCR Windows,
   `rusqlite` bundled + FTS5. GUI : fenêtre PixTray (galerie + réglages)
   en **WebView2** (`pixtray ui`, `web/app.html`, style ZoneLock en rose
-  électrique, `docs/UI.md`, amendement ADR-001) ; egui/eframe 0.35 en
-  repli sans WebView2 ; overlay et éditeur en winit + tiny-skia
-  (+ softbuffer).
+  électrique, `docs/UI.md`, amendement ADR-001), hôte commun
+  `webhost.rs` ; éditeur = PixTray Studio en WebView2 (`studio.rs`,
+  export toujours par `pixtray-annotate`) ; replis sans WebView2 :
+  egui/eframe 0.35 (réglages), éditeur winit + tiny-skia ; overlay de
+  sélection en winit + tiny-skia (+ softbuffer).
 - Pas de gifski dans le binaire (AGPL), pas de ffmpeg embarqué.
 - **MCP désactivé par défaut.** Stdio + HTTP local optionnel 127.0.0.1
   avec token. Le MCP voit l'écran, met au premier plan, **ne clique

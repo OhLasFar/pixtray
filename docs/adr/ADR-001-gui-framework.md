@@ -109,3 +109,16 @@ sélection multiple, dossiers, renommage). La fenêtre « PixTray »
   fond du navigateur coupé (`--disable-background-networking`...).
 - Sans runtime WebView2 (certains LTSC) : les réglages egui de cet ADR
   restent le repli, la galerie ouvre l'Explorateur.
+
+## Amendement 2026-12-04 : éditeur en WebView2 (PixTray Studio)
+
+Retour de LasFar : l'éditeur natif n'était pas assez fluide ni assez
+complet (le flou n'apparaissait qu'au relâchement, barre de boutons
+texte). L'éditeur devient une page WebView2 (`studio.rs`,
+`web/studio.html`) : canvas accéléré, aperçu en direct de tous les
+objets y compris flou / pixelisation / masque, palette d'outils,
+barre d'options, calques, étapes, poignées, zoom et déplacement fluides,
+pression du stylet (Pointer Events). Le document reste le même
+`.pixtray.json` ; **l'export passe toujours par `pixtray-annotate`**
+(Rust), donc l'image enregistrée est celle que voient les agents.
+L'éditeur winit + tiny-skia reste le repli sans WebView2.
