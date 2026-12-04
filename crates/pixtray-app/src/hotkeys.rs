@@ -325,7 +325,7 @@ pub fn run_profile(profile: Profile, frame: &Frame, path: &std::path::Path, ref_
 /// Launch `pixtray edit <path> --origin x,y` as its own process.
 pub fn open_editor(path: &std::path::Path, origin: (i32, i32)) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    std::process::Command::new(exe)
+    crate::child(&exe)
         .arg("edit")
         .arg(path)
         .arg("--origin")

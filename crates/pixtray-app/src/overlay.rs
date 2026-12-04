@@ -36,7 +36,6 @@ mod imp {
     use super::{CaptureTarget, Display, Rect, Selection, WindowInfo};
     use std::collections::HashMap;
     use std::time::Instant;
-    use tiny_skia::{Paint, PathBuilder, Pixmap, Rect as SkRect, Stroke, Transform};
     use winit::application::ApplicationHandler;
     use winit::dpi::{PhysicalPosition, PhysicalSize};
     use winit::event::{ElementState, MouseButton, WindowEvent};
@@ -62,7 +61,14 @@ mod imp {
         snap: Option<(f64, f64, f64, f64)>,
         /// Last cursor position, window-local pixels.
         cursor: (f64, f64),
+        /// Persistent layered-window bitmap (reused every frame).
+        surface: Option<Surface>,
+        /// What the bitmap shows now: skip redraws that change nothing.
+        drawn: Option<Drawn>,
     }
+
+    type Sel = Option<(f64, f64, f64, f64)>;
+    type Drawn = (Sel, Sel, u8);
 
     struct App {
         t0: Instant,
@@ -96,9 +102,11 @@ mod imp {
             )
         }
 
+        /// Ask every overlay to repaint (coalesced by Windows per frame;
+        /// unchanged ones skip the work in `present`).
         fn present_all(&self) {
             for ow in self.ovls.values() {
-                let _ = present(&ow.window, ow.selection, ow.snap);
+                ow.window.request_redraw();
             }
         }
     }
@@ -119,17 +127,17 @@ mod imp {
                     .with_position(PhysicalPosition::new(b.left, b.top));
                 match el.create_window(attrs) {
                     Ok(w) => {
-                        let _ = present(&w, None, None);
-                        self.ovls.insert(
-                            w.id(),
-                            OverlayWindow {
-                                window: w,
-                                disp: b,
-                                selection: None,
-                                snap: None,
-                                cursor: (0.0, 0.0),
-                            },
-                        );
+                        let mut ow = OverlayWindow {
+                            window: w,
+                            disp: b,
+                            selection: None,
+                            snap: None,
+                            cursor: (0.0, 0.0),
+                            surface: None,
+                            drawn: None,
+                        };
+                        let _ = present(&mut ow, self.mode);
+                        self.ovls.insert(ow.window.id(), ow);
                     }
                     Err(e) => tracing::warn!("overlay window failed: {e}"),
                 }
@@ -145,6 +153,12 @@ mod imp {
         fn window_event(&mut self, el: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
             match event {
                 WindowEvent::CloseRequested => el.exit(),
+                WindowEvent::RedrawRequested => {
+                    let mode = self.mode;
+                    if let Some(ow) = self.ovls.get_mut(&id) {
+                        let _ = present(ow, mode);
+                    }
+                }
                 WindowEvent::CursorMoved { position, .. } => {
                     let Some(ow) = self.ovls.get_mut(&id) else {
                         return;
@@ -184,7 +198,16 @@ mod imp {
                             ));
                         }
                     }
-                    self.present_all();
+                    ow.window.request_redraw();
+                    // Hover highlights live on one screen: clear the others.
+                    if self.mode != Mode::Region {
+                        for (oid, other) in &mut self.ovls {
+                            if *oid != id && other.snap.is_some() {
+                                other.snap = None;
+                                other.window.request_redraw();
+                            }
+                        }
+                    }
                 }
                 WindowEvent::MouseInput { state, button, .. } => {
                     let Some(ow) = self.ovls.get(&id) else {
@@ -303,114 +326,234 @@ mod imp {
         }))
     }
 
-    /// Paint dim + selection + snap highlight into the layered window.
-    // SAFETY: all handles are owned/borrowed for this call only; the DIB is
-    // deleted before return; `bits` points at `w*h*4` allocated bytes.
+    /// A memory DC + 32-bit DIB kept for the whole overlay session.
+    struct Surface {
+        dc: *mut std::ffi::c_void,
+        bmp: *mut std::ffi::c_void,
+        old: *mut std::ffi::c_void,
+        bits: *mut u32,
+        w: i32,
+        h: i32,
+    }
+
+    impl Surface {
+        // SAFETY: plain GDI object creation; every failure path frees what
+        // was created; the bits pointer lives as long as `bmp`.
+        #[allow(unsafe_code)]
+        fn new(w: i32, h: i32) -> Option<Self> {
+            use windows_sys::Win32::Graphics::Gdi::{
+                BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection,
+                DIB_RGB_COLORS, DeleteDC, GetDC, ReleaseDC, SelectObject,
+            };
+            unsafe {
+                let screen = GetDC(std::ptr::null_mut());
+                let dc = CreateCompatibleDC(screen);
+                ReleaseDC(std::ptr::null_mut(), screen);
+                if dc.is_null() {
+                    return None;
+                }
+                let mut bmi: BITMAPINFO = std::mem::zeroed();
+                bmi.bmiHeader.biSize =
+                    u32::try_from(std::mem::size_of::<BITMAPINFOHEADER>()).unwrap_or(0);
+                bmi.bmiHeader.biWidth = w;
+                bmi.bmiHeader.biHeight = -h;
+                bmi.bmiHeader.biPlanes = 1;
+                bmi.bmiHeader.biBitCount = 32;
+                bmi.bmiHeader.biCompression = BI_RGB;
+                let mut bits: *mut std::ffi::c_void = std::ptr::null_mut();
+                let bmp =
+                    CreateDIBSection(dc, &bmi, DIB_RGB_COLORS, &mut bits, std::ptr::null_mut(), 0);
+                if bmp.is_null() || bits.is_null() {
+                    DeleteDC(dc);
+                    return None;
+                }
+                let old = SelectObject(dc, bmp);
+                Some(Self {
+                    dc,
+                    bmp,
+                    old,
+                    bits: bits.cast(),
+                    w,
+                    h,
+                })
+            }
+        }
+
+        fn pixels(&mut self) -> &mut [u32] {
+            // SAFETY: the DIB holds exactly w*h 32-bit pixels for our lifetime.
+            #[allow(unsafe_code)]
+            unsafe {
+                std::slice::from_raw_parts_mut(self.bits, (self.w * self.h) as usize)
+            }
+        }
+    }
+
+    impl Drop for Surface {
+        // SAFETY: objects created in `new`, released exactly once.
+        #[allow(unsafe_code)]
+        fn drop(&mut self) {
+            use windows_sys::Win32::Graphics::Gdi::{DeleteDC, DeleteObject, SelectObject};
+            unsafe {
+                SelectObject(self.dc, self.old);
+                DeleteObject(self.bmp);
+                DeleteDC(self.dc);
+            }
+        }
+    }
+
+    /// Premultiplied BGRA pixel.
+    fn bgra(r: u8, g: u8, b: u8, a: u8) -> u32 {
+        let pm = |c: u8| u32::from(c) * u32::from(a) / 255;
+        (u32::from(a) << 24) | (pm(r) << 16) | (pm(g) << 8) | pm(b)
+    }
+
+    /// Fill `[x0,x1) x [y0,y1)` (clamped) with one pixel value.
+    fn fill(px: &mut [u32], w: i32, h: i32, (x0, y0, x1, y1): (i32, i32, i32, i32), v: u32) {
+        let (x0, x1) = (x0.clamp(0, w), x1.clamp(0, w));
+        let (y0, y1) = (y0.clamp(0, h), y1.clamp(0, h));
+        if x0 >= x1 {
+            return;
+        }
+        for y in y0..y1 {
+            let row = (y * w) as usize;
+            px[row + x0 as usize..row + x1 as usize].fill(v);
+        }
+    }
+
+    fn norm(s: (f64, f64, f64, f64)) -> (i32, i32, i32, i32) {
+        let (x0, y0, x1, y1) = s;
+        (
+            x0.min(x1).round() as i32,
+            y0.min(y1).round() as i32,
+            x0.max(x1).round() as i32,
+            y0.max(y1).round() as i32,
+        )
+    }
+
+    /// Paint dim + selection + snap highlight into the layered window. The
+    /// bitmap is reused, filled with plain memory writes (fast even in
+    /// debug builds), and only repainted when what it shows changed.
+    // SAFETY: the window handle is ours; GDI objects come from `Surface`.
     #[allow(unsafe_code)]
-    fn present(
-        window: &Window,
-        selection: Option<(f64, f64, f64, f64)>,
-        snap: Option<(f64, f64, f64, f64)>,
-    ) -> Result<(), String> {
+    fn present(ow: &mut OverlayWindow, mode: Mode) -> Result<(), String> {
         use std::ffi::c_void;
         use windows_sys::Win32::Foundation::{HWND, POINT};
         use windows_sys::Win32::Graphics::Gdi::{
-            AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION,
-            CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC,
-            ReleaseDC, SelectObject,
+            AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION, GetDC, ReleaseDC,
         };
         use windows_sys::Win32::UI::WindowsAndMessaging::{
             GWL_EXSTYLE, GetWindowLongPtrW, SetWindowLongPtrW, ULW_ALPHA, UpdateLayeredWindow,
             WS_EX_LAYERED,
         };
 
-        let size = window.inner_size();
+        let mode_tag = match mode {
+            Mode::Region => 0,
+            Mode::Window => 1,
+            Mode::Screen => 2,
+        };
+        let state: Drawn = (ow.selection, ow.snap, mode_tag);
+        if ow.drawn == Some(state) {
+            return Ok(());
+        }
+        let size = ow.window.inner_size();
         if size.width == 0 || size.height == 0 {
             return Ok(());
         }
         let (w, h) = (size.width as i32, size.height as i32);
-
-        let mut pm = Pixmap::new(size.width, size.height).ok_or("pixmap alloc failed")?;
-        let full =
-            SkRect::from_xywh(0.0, 0.0, size.width as f32, size.height as f32).ok_or("bad rect")?;
-        let mut dim = Paint::default();
-        dim.set_color_rgba8(10, 10, 14, 120);
-        pm.fill_rect(full, &dim, Transform::identity(), None);
-
-        let paint_rect = |pm: &mut Pixmap, s: (f64, f64, f64, f64), r: u8, g: u8, b: u8| {
-            let (x0, y0, x1, y1) = s;
-            if let Some(rect) = SkRect::from_xywh(
-                x0.min(x1) as f32,
-                y0.min(y1) as f32,
-                (x1 - x0).abs() as f32,
-                (y1 - y0).abs() as f32,
-            ) {
-                let mut clear = Paint::default();
-                clear.set_color_rgba8(0, 0, 0, 0);
-                clear.blend_mode = tiny_skia::BlendMode::Clear;
-                pm.fill_rect(rect, &clear, Transform::identity(), None);
-                let mut border = Paint::default();
-                border.set_color_rgba8(r, g, b, 255);
-                let mut pb = PathBuilder::new();
-                pb.push_rect(rect);
-                if let Some(path) = pb.finish() {
-                    let stroke = Stroke {
-                        width: 2.0,
-                        ..Stroke::default()
-                    };
-                    pm.stroke_path(&path, &border, &stroke, Transform::identity(), None);
-                }
-            }
+        if ow.surface.as_ref().is_none_or(|s| s.w != w || s.h != h) {
+            ow.surface = Surface::new(w, h);
+        }
+        let sf = ow.window.scale_factor() as f32;
+        let Some(surf) = ow.surface.as_mut() else {
+            return Err("CreateDIBSection failed".into());
         };
-        if let Some(s) = selection {
-            paint_rect(&mut pm, s, 0, 120, 215);
+        let pink = bgra(255, 45, 149, 255);
+        let green = bgra(52, 211, 153, 255);
+        {
+            let px = surf.pixels();
+            px.fill(bgra(10, 8, 14, 120));
+            let bw = (2.0 * sf).round().max(2.0) as i32;
+            for (sel, color) in [(ow.selection, pink), (ow.snap, green)] {
+                let Some(s) = sel else { continue };
+                let (x0, y0, x1, y1) = norm(s);
+                fill(px, w, h, (x0, y0, x1, y1), 0);
+                fill(px, w, h, (x0 - bw, y0 - bw, x1 + bw, y0), color);
+                fill(px, w, h, (x0 - bw, y1, x1 + bw, y1 + bw), color);
+                fill(px, w, h, (x0 - bw, y0, x0, y1), color);
+                fill(px, w, h, (x1, y0, x1 + bw, y1), color);
+            }
         }
-        if let Some(s) = snap {
-            paint_rect(&mut pm, s, 0, 220, 130);
+        // Labels: size of the zone, and a one-line hint at the top.
+        let bytes_len = (w * h * 4) as usize;
+        let label = |surf: &mut Surface, x: f32, y: f32, text: &str, size: f32| {
+            let (tw, th) = pixtray_annotate::text::measure(text, size, true);
+            let pad = 6.0 * sf;
+            let bx = (
+                x as i32,
+                y as i32,
+                (x + tw + 2.0 * pad) as i32,
+                (y + th + 2.0 * pad) as i32,
+            );
+            fill(surf.pixels(), w, h, bx, bgra(20, 16, 24, 235));
+            // SAFETY: the DIB is w*h*4 bytes; white text is channel-order
+            // independent so BGRA vs RGBA does not matter.
+            let bytes =
+                unsafe { std::slice::from_raw_parts_mut(surf.bits.cast::<u8>(), bytes_len) };
+            pixtray_annotate::text::draw(
+                bytes,
+                w as u32,
+                h as u32,
+                x + pad,
+                y + pad,
+                text,
+                size,
+                true,
+                [255, 255, 255, 255],
+            );
+        };
+        if let Some(s) = ow.selection {
+            let (x0, y0, x1, y1) = norm(s);
+            let text = format!("{} × {}", x1 - x0, y1 - y0);
+            let size = 13.0 * sf;
+            let ly = if y1 + (34.0 * sf) as i32 > h {
+                y0 - (30.0 * sf) as i32
+            } else {
+                y1 + (8.0 * sf) as i32
+            };
+            label(surf, x0.max(0) as f32, ly.max(0) as f32, &text, size);
+        } else {
+            let hint = match mode {
+                Mode::Region => crate::i18n::t("Drag to select · W window · S screen · Esc cancel"),
+                Mode::Window => crate::i18n::t("Click a window · R region · S screen · Esc cancel"),
+                Mode::Screen => crate::i18n::t("Click a screen · R region · W window · Esc cancel"),
+            };
+            let size = 14.0 * sf;
+            let (tw, _) = pixtray_annotate::text::measure(hint, size, true);
+            label(
+                surf,
+                ((w as f32 - tw) / 2.0 - 6.0 * sf).max(0.0),
+                24.0 * sf,
+                hint,
+                size,
+            );
         }
 
-        let hwnd = match window.window_handle().map_err(|e| e.to_string())?.as_raw() {
+        let hwnd = match ow
+            .window
+            .window_handle()
+            .map_err(|e| e.to_string())?
+            .as_raw()
+        {
             RawWindowHandle::Win32(h) => h.hwnd.get() as *mut c_void as HWND,
             _ => return Err("not a Win32 window".into()),
         };
-
+        let pos = ow.window.outer_position().map_err(|e| e.to_string())?;
         unsafe {
             let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED as isize);
+            if ex & WS_EX_LAYERED as isize == 0 {
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED as isize);
+            }
             let hdc_screen = GetDC(std::ptr::null_mut());
-            let hdc_mem = CreateCompatibleDC(hdc_screen);
-            let mut bmi: BITMAPINFO = std::mem::zeroed();
-            let hdr = &mut bmi.bmiHeader;
-            hdr.biSize = u32::try_from(std::mem::size_of::<BITMAPINFOHEADER>()).unwrap_or(0);
-            hdr.biWidth = w;
-            hdr.biHeight = -h;
-            hdr.biPlanes = 1;
-            hdr.biBitCount = 32;
-            hdr.biCompression = BI_RGB;
-            let mut bits: *mut c_void = std::ptr::null_mut();
-            let dib = CreateDIBSection(
-                hdc_mem,
-                &bmi,
-                DIB_RGB_COLORS,
-                &mut bits,
-                std::ptr::null_mut(),
-                0,
-            );
-            if dib.is_null() || bits.is_null() {
-                DeleteDC(hdc_mem);
-                ReleaseDC(std::ptr::null_mut(), hdc_screen);
-                return Err("CreateDIBSection failed".into());
-            }
-            let dst = bits as *mut u8;
-            for (i, px) in pm.pixels().iter().enumerate() {
-                let o = dst.add(i * 4);
-                *o = px.blue();
-                *o.add(1) = px.green();
-                *o.add(2) = px.red();
-                *o.add(3) = px.alpha();
-            }
-            let old = SelectObject(hdc_mem, dib);
-            let pos = window.outer_position().map_err(|e| e.to_string())?;
             let pt_dst = POINT { x: pos.x, y: pos.y };
             let pt_src = POINT { x: 0, y: 0 };
             let sz = windows_sys::Win32::Foundation::SIZE { cx: w, cy: h };
@@ -421,16 +564,14 @@ mod imp {
                 AlphaFormat: AC_SRC_ALPHA as u8,
             };
             let ok = UpdateLayeredWindow(
-                hwnd, hdc_screen, &pt_dst, &sz, hdc_mem, &pt_src, 0, &blend, ULW_ALPHA,
+                hwnd, hdc_screen, &pt_dst, &sz, surf.dc, &pt_src, 0, &blend, ULW_ALPHA,
             );
-            SelectObject(hdc_mem, old);
-            DeleteObject(dib);
-            DeleteDC(hdc_mem);
             ReleaseDC(std::ptr::null_mut(), hdc_screen);
             if ok == 0 {
                 return Err("UpdateLayeredWindow failed".into());
             }
         }
+        ow.drawn = Some(state);
         Ok(())
     }
 }

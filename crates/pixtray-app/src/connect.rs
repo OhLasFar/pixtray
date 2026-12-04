@@ -10,7 +10,7 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -240,7 +240,7 @@ pub fn diff(before: &str, after: &str) -> String {
 /// Launch `exe mcp`, run `initialize` + `tools/list`, return the tool
 /// count (M11 "Tester" button).
 pub fn test_server(exe: &Path) -> Result<usize, String> {
-    let mut child = Command::new(exe)
+    let mut child = crate::child(exe)
         .arg("mcp")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

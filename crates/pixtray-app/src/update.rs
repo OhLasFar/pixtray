@@ -327,7 +327,7 @@ pub fn install_now() -> Result<String, String> {
             let _ = std::fs::rename(&old, &exe);
             return Err(format!("impossible d'écrire le nouvel exe ({e})"));
         }
-        std::process::Command::new(&exe)
+        crate::child(&exe)
             .args(["--after-update", &std::process::id().to_string()])
             .spawn()
             .map_err(|e| format!("impossible de lancer la nouvelle version ({e})"))?;

@@ -13,6 +13,7 @@ pub mod connect;
 pub mod editor;
 pub mod gallery;
 pub mod hotkeys;
+pub mod i18n;
 pub mod overlay;
 pub mod settings;
 pub mod studio;
@@ -26,6 +27,42 @@ pub mod win_focus;
 pub mod win_ui;
 
 use pixtray_core::{Error, Result};
+
+/// `pixtray.exe` is a GUI-subsystem program (no console window for the
+/// tray, the editor or the gallery). Typed in a terminal, a command
+/// re-attaches to that terminal so its output shows; with redirected
+/// handles (an MCP client's pipes, `$(pixtray capture)`) nothing changes.
+pub fn attach_parent_console() {
+    #[cfg(target_os = "windows")]
+    // SAFETY: plain Win32 calls without pointers; failure (no parent
+    // console) is harmless.
+    #[allow(unsafe_code)]
+    unsafe {
+        use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+        use windows_sys::Win32::System::Console::{
+            ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_OUTPUT_HANDLE,
+        };
+        let h = GetStdHandle(STD_OUTPUT_HANDLE);
+        if h.is_null() || h == INVALID_HANDLE_VALUE {
+            AttachConsole(ATTACH_PARENT_PROCESS);
+        }
+    }
+}
+
+/// A `pixtray` child process without a console window: the exe is a
+/// console program (for `pixtray mcp` / the CLI), so a child started from
+/// the tray would otherwise flash a terminal (Impr écran, editor, UI).
+#[must_use]
+pub fn child(exe: &std::path::Path) -> std::process::Command {
+    let mut c = std::process::Command::new(exe);
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt as _;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        c.creation_flags(CREATE_NO_WINDOW);
+    }
+    c
+}
 use pixtray_ipc::{Request, Response};
 use serde_json::json;
 

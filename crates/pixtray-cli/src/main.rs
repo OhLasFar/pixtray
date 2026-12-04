@@ -2,6 +2,12 @@
 //!
 //! `pixtray` (no arguments) launches the tray app. Subcommands are scriptable
 //! entry points used by MCP clients and rebuild hooks (tasks F2, M13).
+//!
+//! Built as a Windows GUI program so the tray, the editor and the gallery
+//! never open a console window; a command typed in a terminal re-attaches
+//! to it (`attach_parent_console`), and MCP stdio uses the client's pipes.
+
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
@@ -120,6 +126,9 @@ enum Command {
 }
 
 fn main() -> Result<()> {
+    if std::env::args_os().len() > 1 {
+        pixtray_app::attach_parent_console();
+    }
     let cli = Cli::parse();
 
     // The tray app owns its own file logging (F6, rolling files under the

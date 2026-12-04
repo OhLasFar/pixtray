@@ -55,7 +55,7 @@ pub struct Config {
 pub struct GeneralConfig {
     /// Start `PixTray` with Windows (HKCU Run key).
     pub start_with_windows: bool,
-    /// UI language: `fr` or `en` (U4 translations land in v1).
+    /// UI language: `system` (follow Windows), `en` or `fr`.
     pub language: String,
     /// `system`, `light` or `dark`.
     pub theme: String,
@@ -68,7 +68,7 @@ impl Default for GeneralConfig {
     fn default() -> Self {
         Self {
             start_with_windows: false,
-            language: "fr".into(),
+            language: "system".into(),
             theme: "system".into(),
             check_updates: true,
         }

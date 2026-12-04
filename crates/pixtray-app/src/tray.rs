@@ -374,7 +374,7 @@ impl Tray {
             "new"
         };
         std::thread::spawn(move || {
-            let out = std::process::Command::new(&exe)
+            let out = crate::child(&exe)
                 .args(["bundle", "--action", action])
                 .output();
             match out {
@@ -434,7 +434,7 @@ pub fn cli_capture(kind: &'static str, profile: crate::hotkeys::Profile, bundle:
         if bundle {
             args.push("--bundle");
         }
-        let out = std::process::Command::new(exe)
+        let out = crate::child(&exe)
             .args(&args)
             .env("PIXTRAY_NO_TOAST", "1")
             .output();
@@ -525,7 +525,7 @@ impl Tray {
 /// process; a second launch only brings the open one to `page`.
 pub fn open_ui(page: &str, select: Option<&Path>) {
     let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("pixtray"));
-    let mut cmd = std::process::Command::new(exe);
+    let mut cmd = crate::child(&exe);
     cmd.args(["ui", "--page", page]);
     if let Some(p) = select {
         cmd.arg("--select").arg(p);
