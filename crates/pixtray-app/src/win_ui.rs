@@ -47,8 +47,9 @@ pub enum Answer {
 /// Cancel = deny. The text spells the mapping out because `MessageBoxW`
 /// buttons cannot be relabelled. Default is Cancel (deny).
 pub fn ask_permission(title: &str, text: &str) -> Answer {
-    let body = format!(
-        "{text}\n\nOui : autoriser une fois\nNon : toujours autoriser pour ce client\nAnnuler : refuser"
+    let body = crate::i18n::tf(
+        "{}\n\nYes: allow once\nNo: always allow for this client\nCancel: deny",
+        &[&text],
     );
     let (t, m) = (wide(title), wide(&body));
     // SAFETY: as in `confirm`.

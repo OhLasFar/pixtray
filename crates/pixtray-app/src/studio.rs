@@ -67,7 +67,7 @@ pub fn run(args: EditorArgs) -> Result<(), String> {
         .image
         .parent()
         .map(Path::to_path_buf)
-        .ok_or("image sans dossier")?;
+        .ok_or(crate::i18n::t("image without a folder"))?;
     let root = pixtray_store::default_root().map_err(|e| e.to_string())?;
     let name = file_name(&args.image);
     let fallback_args = args.clone();
@@ -88,7 +88,7 @@ pub fn run(args: EditorArgs) -> Result<(), String> {
             !DIRTY.with(Cell::get)
                 || crate::win_ui::confirm(
                     "PixTray Studio",
-                    "Des annotations ne sont pas enregistrées. Fermer quand même ?",
+                    crate::i18n::t("Annotations are not saved. Close anyway?"),
                 )
         }),
         on_fail: Box::new(move || {
@@ -152,7 +152,7 @@ fn on_message(json: &str) {
             let allow = !DIRTY.with(Cell::get)
                 || crate::win_ui::confirm(
                     "PixTray Studio",
-                    "Des annotations ne sont pas enregistrées. Fermer quand même ?",
+                    crate::i18n::t("Annotations are not saved. Close anyway?"),
                 );
             if allow {
                 webhost::destroy();
@@ -161,7 +161,7 @@ fn on_message(json: &str) {
         Msg::Save { action, doc, rev } => {
             let r = STUDIO.with(|s| {
                 let mut g = s.borrow_mut();
-                let st = g.as_mut().ok_or("studio fermé")?;
+                let st = g.as_mut().ok_or("studio closed")?;
                 st.doc = parse_doc(doc, st)?;
                 do_action(st, &action)
             });
@@ -193,10 +193,10 @@ fn url_escape(s: &str) -> String {
 /// page edits objects and the output transform only).
 fn parse_doc(v: Value, st: &Studio) -> Result<Document, String> {
     let mut d: Document =
-        serde_json::from_value(v).map_err(|e| format!("document invalide : {e}"))?;
+        serde_json::from_value(v).map_err(|e| crate::i18n::tf("invalid document: {}", &[&e]))?;
     d.source.clone_from(&st.doc.source);
     if d.objects.len() > 5000 {
-        return Err("trop d'objets".into());
+        return Err(crate::i18n::t("too many objects").into());
     }
     Ok(d)
 }
@@ -215,9 +215,10 @@ fn ref_format() -> crate::hotkeys::RefFormat {
 
 /// Run one export action. Returns the message and whether the document
 /// is now saved on disk.
+#[allow(clippy::too_many_lines)]
 fn do_action(st: &Studio, action: &str) -> Result<(String, bool), String> {
     match action {
-        "save" => save(st).map(|p| (format!("Enregistré : {}", file_name(&p)), true)),
+        "save" => save(st).map(|p| (crate::i18n::tf("Saved: {}", &[&file_name(&p)]), true)),
         "copy" => {
             let img = render(st)?;
             arboard::Clipboard::new()
@@ -229,7 +230,10 @@ fn do_action(st: &Studio, action: &str) -> Result<(String, bool), String> {
                     })
                 })
                 .map_err(|e| e.to_string())?;
-            Ok(("Image copiée : colle-la où tu veux".into(), false))
+            Ok((
+                crate::i18n::t("Image copied: paste it anywhere").into(),
+                false,
+            ))
         }
         "copy_ref" => {
             let p = save(st)?;
@@ -238,7 +242,7 @@ fn do_action(st: &Studio, action: &str) -> Result<(String, bool), String> {
                 &crate::hotkeys::format_ref(&p, ref_format()),
             )?;
             Ok((
-                format!("Enregistré, référence copiée : {}", file_name(&p)),
+                crate::i18n::tf("Saved, reference copied: {}", &[&file_name(&p)]),
                 true,
             ))
         }
@@ -246,7 +250,7 @@ fn do_action(st: &Studio, action: &str) -> Result<(String, bool), String> {
             let img = render(st)?;
             let name = file_name(&annotated_path(&st.args.image));
             let Some(path) = crate::win_ui::save_as(&name, st.args.image.parent()) else {
-                return Ok(("Annulé".into(), false));
+                return Ok((crate::i18n::t("Cancelled").into(), false));
             };
             let fmt = match path
                 .extension()
@@ -281,35 +285,38 @@ fn do_action(st: &Studio, action: &str) -> Result<(String, bool), String> {
                 .map_err(|e| e.to_string())?;
             std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
             catalog(&path, &img);
-            Ok((format!("Enregistré : {}", path.display()), false))
+            Ok((crate::i18n::tf("Saved: {}", &[&path.display()]), false))
         }
         "bundle" | "agent" => {
             let dir = add_to_bundle(st)?;
             if action == "agent" {
                 crate::hotkeys::copy_path(&dir, ref_format())?;
                 Ok((
-                    format!("Envoyé à l'agent, chemin copié : {}", dir.display()),
+                    crate::i18n::tf("Sent to the agent, path copied: {}", &[&dir.display()]),
                     false,
                 ))
             } else {
-                Ok((format!("Ajouté au bundle : {}", dir.display()), false))
+                Ok((
+                    crate::i18n::tf("Added to the bundle: {}", &[&dir.display()]),
+                    false,
+                ))
             }
         }
         "steps" => {
             let anns = pixtray_annotate::steps::annotations(&st.doc);
             if anns.is_empty() {
-                return Err("Aucune étape numérotée à copier".into());
+                return Err(crate::i18n::t("No numbered step to copy").into());
             }
             let md = pixtray_annotate::steps::markdown(&anns);
             arboard::Clipboard::new()
                 .and_then(|mut cb| cb.set_text(md))
                 .map_err(|e| e.to_string())?;
             Ok((
-                format!("{} étape(s) copiée(s) en Markdown", anns.len()),
+                crate::i18n::tf("{} step(s) copied as Markdown", &[&anns.len()]),
                 false,
             ))
         }
-        other => Err(format!("action inconnue : {other}")),
+        other => Err(crate::i18n::tf("Unknown action: {}", &[&other])),
     }
 }
 
@@ -319,7 +326,7 @@ fn save(st: &Studio) -> Result<PathBuf, String> {
     let img = render(st)?;
     let out = annotated_path(&st.args.image);
     let png = img.encode_png().map_err(|e| e.to_string())?;
-    std::fs::write(&out, &png).map_err(|e| format!("écriture impossible : {e}"))?;
+    std::fs::write(&out, &png).map_err(|e| crate::i18n::tf("cannot write: {}", &[&e]))?;
     let json = st.doc.to_json().map_err(|e| e.to_string())?;
     std::fs::write(doc_path(&st.args.image), json).map_err(|e| e.to_string())?;
     if let Some(dir) = st

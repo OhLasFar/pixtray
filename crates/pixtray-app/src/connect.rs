@@ -267,7 +267,7 @@ pub fn test_server(exe: &Path) -> Result<usize, String> {
         loop {
             let line = rx
                 .recv_timeout(Duration::from_secs(15))
-                .map_err(|_| "pas de réponse de pixtray mcp (15 s)".to_string())?;
+                .map_err(|_| crate::i18n::t("no answer from pixtray mcp (15 s)").to_string())?;
             let v: Value = serde_json::from_str(&line)
                 .map_err(|_| format!("sortie non-MCP sur stdout : {line}"))?;
             if v.get("id") == Some(&json!(id)) {
@@ -288,7 +288,7 @@ pub fn test_server(exe: &Path) -> Result<usize, String> {
         r["result"]["tools"]
             .as_array()
             .map(Vec::len)
-            .ok_or_else(|| format!("réponse inattendue : {r}"))
+            .ok_or_else(|| crate::i18n::tf("unexpected answer: {}", &[&r]))
     })();
     let _ = child.kill();
     let _ = child.wait();

@@ -162,18 +162,18 @@ pub fn list(store: &Store) -> Result<Listing, String> {
 pub fn clean_name(raw: &str) -> Result<String, String> {
     let s = raw.trim();
     if s.is_empty() {
-        return Err("Le nom est vide.".into());
+        return Err(crate::i18n::t("The name is empty.").into());
     }
     if s.chars().count() > MAX_NAME {
-        return Err(format!("{MAX_NAME} caractères au maximum."));
+        return Err(crate::i18n::tf("{} characters at most.", &[&MAX_NAME]));
     }
     if let Some(c) = s.chars().find(|c| {
         matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') || c.is_control()
     }) {
-        return Err(format!("Caractère interdit : {c}"));
+        return Err(crate::i18n::tf("Forbidden character: {}", &[&c]));
     }
     if s.ends_with('.') || s == ".." {
-        return Err("Le nom ne peut pas finir par un point.".into());
+        return Err(crate::i18n::t("The name cannot end with a dot.").into());
     }
     let base = s.split('.').next().unwrap_or("").to_ascii_uppercase();
     let reserved = matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL")
@@ -181,7 +181,7 @@ pub fn clean_name(raw: &str) -> Result<String, String> {
             && base.len() == 4
             && base.as_bytes()[3].is_ascii_digit());
     if reserved {
-        return Err(format!("{s} est un nom réservé par Windows."));
+        return Err(crate::i18n::tf("{} is a name reserved by Windows.", &[&s]));
     }
     Ok(s.to_string())
 }
@@ -231,7 +231,7 @@ fn get(store: &Store, id: &str) -> Result<Capture, String> {
     store
         .get_capture(id)
         .map_err(|e| e.to_string())?
-        .ok_or_else(|| "Cette capture n'existe plus.".to_string())
+        .ok_or_else(|| crate::i18n::t("This capture no longer exists.").to_string())
 }
 
 /// Rename a capture; the extension is kept and added when missing.
@@ -250,7 +250,7 @@ pub fn rename(store: &Store, id: &str, new_name: &str) -> Result<PathBuf, String
         format!("{stem}.{ext}")
     });
     if target != cap.path && target.exists() {
-        return Err(format!("{} existe déjà.", target.display()));
+        return Err(crate::i18n::tf("{} already exists.", &[&target.display()]));
     }
     relocate(store, &cap, &target)
 }
@@ -286,7 +286,7 @@ pub fn create_folder(root: &Path, name: &str) -> Result<String, String> {
     let name = clean_name(name)?;
     let dir = captures_dir(root).join(&name);
     if dir.exists() {
-        return Err(format!("Le dossier {name} existe déjà."));
+        return Err(crate::i18n::tf("The folder {} already exists.", &[&name]));
     }
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     Ok(name)
@@ -299,10 +299,10 @@ pub fn rename_folder(store: &Store, from: &str, to: &str) -> Result<String, Stri
     let base = captures_dir(store.root());
     let (src, dst) = (base.join(&from), base.join(&to));
     if !src.is_dir() {
-        return Err(format!("Le dossier {from} n'existe plus."));
+        return Err(crate::i18n::tf("The folder {} no longer exists.", &[&from]));
     }
     if dst.exists() && !from.eq_ignore_ascii_case(&to) {
-        return Err(format!("Le dossier {to} existe déjà."));
+        return Err(crate::i18n::tf("The folder {} already exists.", &[&to]));
     }
     let inside: Vec<Capture> = store
         .list_captures(u32::MAX)
@@ -404,7 +404,7 @@ pub fn ensure_thumb(root: &Path, id: &str, src: &Path) -> Result<bool, String> {
 /// agent reads with a single path). Returns the bundle directory.
 pub fn make_bundle(store: &Store, ids: &[String], name: Option<&str>) -> Result<PathBuf, String> {
     if ids.is_empty() {
-        return Err("Aucune capture sélectionnée.".into());
+        return Err(crate::i18n::t("No capture selected.").into());
     }
     let caps: Vec<Capture> = ids
         .iter()

@@ -296,7 +296,7 @@ pub fn run_profile(profile: Profile, frame: &Frame, path: &std::path::Path, ref_
         }
         #[cfg(target_os = "windows")]
         Profile::Amis => match copy_image(frame) {
-            Ok(()) => toast_ok("Image copiée dans le presse-papiers"),
+            Ok(()) => toast_ok(crate::i18n::t("Image copied to the clipboard")),
             Err(e) => toast("PixTray", &format!("Clipboard : {e}")),
         },
         Profile::Agent => {
@@ -308,7 +308,7 @@ pub fn run_profile(profile: Profile, frame: &Frame, path: &std::path::Path, ref_
                 Err("clipboard fichiers hors Windows non supporté (MVP)".into())
             };
             match r {
-                Ok(()) => toast_ok(&format!("Référence copiée : {}", path.display())),
+                Ok(()) => toast_ok(&crate::i18n::tf("Reference copied: {}", &[&path.display()])),
                 Err(e) => toast("PixTray", &format!("Clipboard : {e}")),
             }
         }
@@ -316,7 +316,7 @@ pub fn run_profile(profile: Profile, frame: &Frame, path: &std::path::Path, ref_
             // A* editor: separate process so the tray loop never blocks.
             match open_editor(path, frame.origin) {
                 Ok(()) => {}
-                Err(e) => toast("PixTray", &format!("Éditeur : {e}")),
+                Err(e) => toast("PixTray", &crate::i18n::tf("Editor: {}", &[&e])),
             }
         }
     }
@@ -378,8 +378,8 @@ pub fn register(
             if kill_key.is_some_and(|k| k.id() == ev.id) {
                 if let Some(h) = crate::agent::hub() {
                     let msg = match h.set_enabled(false) {
-                        Ok(()) => "Accès des agents coupé",
-                        Err(_) => "Impossible de couper l'accès des agents",
+                        Ok(()) => crate::i18n::t("Agent access cut"),
+                        Err(_) => crate::i18n::t("Could not cut agent access"),
                     };
                     toast("PixTray", msg);
                 }

@@ -47,10 +47,13 @@ static QUIT_FOR_UPDATE: std::sync::atomic::AtomicBool = std::sync::atomic::Atomi
 pub fn install_update() {
     std::thread::spawn(|| match crate::update::install_now() {
         Ok(v) => {
-            notify("PixTray", &format!("Mise à jour vers {v} : redémarrage…"));
+            notify(
+                "PixTray",
+                &crate::i18n::tf("Updating to {}: restarting…", &[&v]),
+            );
             QUIT_FOR_UPDATE.store(true, Ordering::SeqCst);
         }
-        Err(e) => notify("PixTray", &format!("Mise à jour échouée : {e}")),
+        Err(e) => notify("PixTray", &crate::i18n::tf("Update failed: {}", &[&e])),
     });
 }
 
@@ -71,8 +74,10 @@ pub fn announce_update(state: &crate::update::UpdateState) {
         let _ = std::fs::write(root.join("update.json"), t);
     }
     let res = tauri_winrt_notification::Toast::new("PixTray")
-        .title(&format!("PixTray {} est disponible", rel.version))
-        .text1("Clique pour l'installer (PixTray redémarre tout seul).")
+        .title(&crate::i18n::tf("PixTray {} is available", &[&rel.version]))
+        .text1(crate::i18n::t(
+            "Click to install it (PixTray restarts by itself).",
+        ))
         .on_activated(|_| {
             install_update();
             Ok(())
@@ -86,14 +91,11 @@ pub fn announce_update(state: &crate::update::UpdateState) {
 const PROFILES: [(crate::hotkeys::Profile, &str); 4] = [
     (
         crate::hotkeys::Profile::Auto,
-        "Auto (selon l'app d'où tu viens)",
+        "Auto (from the app you came from)",
     ),
-    (crate::hotkeys::Profile::Amis, "Amis (image)"),
-    (
-        crate::hotkeys::Profile::Agent,
-        "Agent (fichier + référence)",
-    ),
-    (crate::hotkeys::Profile::Annoter, "Annoter"),
+    (crate::hotkeys::Profile::Amis, "Friends (image)"),
+    (crate::hotkeys::Profile::Agent, "Agent (file + reference)"),
+    (crate::hotkeys::Profile::Annoter, "Annotate"),
 ];
 
 /// 32x32 RGBA icon: pink camera-lens glyph (docs/UI.md accent), `badge` adds a red dot
@@ -167,33 +169,61 @@ pub struct Tray {
 
 impl Tray {
     /// Build icon + full menu.
+    #[allow(clippy::too_many_lines)]
     pub fn new(ctx: &TrayCtx) -> Result<Self, Error> {
         let menu = Menu::new();
-        let region = MenuItem::with_id(ids::CAPTURE_REGION, "Capturer une région", true, None);
-        let window = MenuItem::with_id(ids::CAPTURE_WINDOW, "Capturer une fenêtre", true, None);
-        let display = MenuItem::with_id(ids::CAPTURE_DISPLAY, "Capturer l'écran", true, None);
-        let bundle = MenuItem::with_id(ids::BUNDLE, "Démarrer une session bundle", true, None);
-        let profile_menu = Submenu::new("Profil", true);
-        let item = |i: usize, id: &str| MenuItem::with_id(id, PROFILES[i].1, true, None);
+        let region = MenuItem::with_id(
+            ids::CAPTURE_REGION,
+            crate::i18n::t("Capture a region"),
+            true,
+            None,
+        );
+        let window = MenuItem::with_id(
+            ids::CAPTURE_WINDOW,
+            crate::i18n::t("Capture a window"),
+            true,
+            None,
+        );
+        let display = MenuItem::with_id(
+            ids::CAPTURE_DISPLAY,
+            crate::i18n::t("Capture the screen"),
+            true,
+            None,
+        );
+        let bundle = MenuItem::with_id(
+            ids::BUNDLE,
+            crate::i18n::t("Start a bundle session"),
+            true,
+            None,
+        );
+        let profile_menu = Submenu::new(crate::i18n::t("Profile"), true);
+        let item =
+            |i: usize, id: &str| MenuItem::with_id(id, crate::i18n::t(PROFILES[i].1), true, None);
         let p_auto = item(0, ids::PROFILE_AUTO);
         let p_amis = item(1, ids::PROFILE_AMIS);
         let p_agent = item(2, ids::PROFILE_AGENT);
         let p_annoter = item(3, ids::PROFILE_ANNOTER);
         let _ = profile_menu.append_items(&[&p_auto, &p_amis, &p_agent, &p_annoter]);
-        let history = MenuItem::with_id(ids::HISTORY, "Mes captures", true, None);
-        let settings = MenuItem::with_id(ids::SETTINGS, "Settings", true, None);
-        let connect = MenuItem::with_id(ids::CONNECT, "Connecter un agent…", true, None);
+        let history = MenuItem::with_id(ids::HISTORY, crate::i18n::t("My captures"), true, None);
+        let settings = MenuItem::with_id(ids::SETTINGS, crate::i18n::t("Settings"), true, None);
+        let connect = MenuItem::with_id(
+            ids::CONNECT,
+            crate::i18n::t("Connect an agent…"),
+            true,
+            None,
+        );
         let mcp = MenuItem::with_id(ids::MCP_STATUS, mcp_label(ctx.mcp_enabled, 0), false, None);
         let mcp_toggle =
             MenuItem::with_id(ids::MCP_TOGGLE, toggle_label(ctx.mcp_enabled), true, None);
         let annotate = MenuItem::with_id(
             ids::ANNOTATE_CLIPBOARD,
-            "Annoter le presse-papiers",
+            crate::i18n::t("Annotate the clipboard"),
             true,
             None,
         );
-        let update = MenuItem::with_id(ids::UPDATE, "Rechercher une mise à jour", true, None);
-        let quit = MenuItem::with_id(ids::QUIT, "Quitter", true, None);
+        let update =
+            MenuItem::with_id(ids::UPDATE, crate::i18n::t("Check for updates"), true, None);
+        let quit = MenuItem::with_id(ids::QUIT, crate::i18n::t("Quit"), true, None);
         let items: [&dyn tray_icon::menu::IsMenuItem; 17] = [
             &region,
             &window,
@@ -223,7 +253,9 @@ impl Tray {
         let icon = TrayIconBuilder::new()
             .with_menu(Box::new(menu))
             .with_menu_on_left_click(false)
-            .with_tooltip("PixTray : clic = mes captures, clic droit = menu")
+            .with_tooltip(crate::i18n::t(
+                "PixTray: click = my captures, right click = menu",
+            ))
             .with_icon(idle_icon.clone())
             .build()
             .map_err(|e| Error::Config(format!("tray icon: {e}")))?;
@@ -347,7 +379,10 @@ impl Tray {
             .profile
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = p;
-        notify("PixTray", &format!("Profil actif : {}", p.name()));
+        notify(
+            "PixTray",
+            &crate::i18n::tf("Active profile: {}", &[&p.name()]),
+        );
     }
 
     fn refresh_profile_labels(&self) {
@@ -380,9 +415,9 @@ impl Tray {
             match out {
                 Ok(o) if o.status.success() => {
                     let msg = if action == "new" {
-                        "Session bundle démarrée"
+                        crate::i18n::t("Bundle session started")
                     } else {
-                        "Session bundle scellée"
+                        crate::i18n::t("Bundle session sealed")
                     };
                     notify("PixTray", msg);
                 }
@@ -399,9 +434,9 @@ impl Tray {
     fn refresh_bundle_label(&self) {
         let active = pixtray_bundle::active(&Self::root()).is_some();
         self.bundle_item.set_text(if active {
-            "Sceller la session bundle"
+            crate::i18n::t("Seal the bundle session")
         } else {
-            "Démarrer une session bundle"
+            crate::i18n::t("Start a bundle session")
         });
     }
 
@@ -446,9 +481,11 @@ pub fn cli_capture(kind: &'static str, profile: crate::hotkeys::Profile, bundle:
                     return; // cancelled
                 }
                 let what = match profile {
-                    crate::hotkeys::Profile::Agent => "Référence copiée",
-                    crate::hotkeys::Profile::Annoter => "Capture ouverte dans l'éditeur",
-                    _ => "Image copiée",
+                    crate::hotkeys::Profile::Agent => crate::i18n::t("Reference copied"),
+                    crate::hotkeys::Profile::Annoter => {
+                        crate::i18n::t("Capture opened in the editor")
+                    }
+                    _ => crate::i18n::t("Image copied"),
                 };
                 notify_capture(
                     &format!("{what} (profil {})", profile.name()),
@@ -459,10 +496,10 @@ pub fn cli_capture(kind: &'static str, profile: crate::hotkeys::Profile, bundle:
                 let err = String::from_utf8_lossy(&o.stderr);
                 if let Some(line) = err.lines().find(|l| !l.trim().is_empty()) {
                     tracing::warn!("capture failed: {err}");
-                    notify("PixTray", &format!("Capture : {line}"));
+                    notify("PixTray", &crate::i18n::tf("Capture: {}", &[&line]));
                 }
             }
-            Err(e) => notify("PixTray", &format!("Capture : {e}")),
+            Err(e) => notify("PixTray", &crate::i18n::tf("Capture: {}", &[&e])),
         }
     });
 }
@@ -477,9 +514,9 @@ impl Tray {
         if on
             && !crate::win_ui::confirm(
                 "PixTray",
-                "Autoriser les agents IA (MCP) à voir votre écran ?\n\n\
-                 Ils pourront capturer et lister les fenêtres, jamais cliquer ni taper. \
-                 Les fenêtres de la denylist restent cachées.",
+                crate::i18n::t(
+                    "Allow AI agents (MCP) to see your screen?\n\nThey can capture and list windows, never click or type. Windows on the denylist stay hidden.",
+                ),
             )
         {
             return;
@@ -488,12 +525,12 @@ impl Tray {
             Ok(()) => notify(
                 "PixTray",
                 if on {
-                    "Agents autorisés (MCP activé)"
+                    crate::i18n::t("Agents allowed (MCP on)")
                 } else {
-                    "Accès des agents coupé"
+                    crate::i18n::t("Agent access cut")
                 },
             ),
-            Err(e) => notify("PixTray", &format!("Config : {e}")),
+            Err(e) => notify("PixTray", &crate::i18n::tf("Config: {}", &[&e])),
         }
     }
 
@@ -531,7 +568,7 @@ pub fn open_ui(page: &str, select: Option<&Path>) {
         cmd.arg("--select").arg(p);
     }
     if let Err(e) = cmd.spawn() {
-        notify("PixTray", &format!("Fenêtre PixTray : {e}"));
+        notify("PixTray", &crate::i18n::tf("PixTray window: {}", &[&e]));
     }
 }
 
@@ -541,7 +578,7 @@ pub fn notify_capture(text: &str, path: Option<&Path>) {
     let res = tauri_winrt_notification::Toast::new("PixTray")
         .title("PixTray")
         .text1(text)
-        .text2("Clique pour la retrouver dans tes captures")
+        .text2(crate::i18n::t("Click to find it in your captures"))
         .on_activated(move |_| {
             open_ui("captures", target.as_deref());
             Ok(())
@@ -556,17 +593,17 @@ pub fn notify_capture(text: &str, path: Option<&Path>) {
 
 fn toggle_label(enabled: bool) -> &'static str {
     if enabled {
-        "Couper l'accès aux agents (Ctrl+Alt+Shift+K)"
+        crate::i18n::t("Cut agent access (Ctrl+Alt+Shift+K)")
     } else {
-        "Autoriser les agents (MCP)…"
+        crate::i18n::t("Allow AI agents (MCP)…")
     }
 }
 
 fn mcp_label(enabled: bool, clients: usize) -> String {
     if enabled {
-        format!("MCP : ON ({clients} client(s))")
+        crate::i18n::tf("MCP: ON ({} client(s))", &[&clients])
     } else {
-        "MCP : OFF".to_string()
+        crate::i18n::t("MCP: OFF").to_string()
     }
 }
 

@@ -84,7 +84,7 @@ pub fn annotate_clipboard() -> Result<usize, String> {
     }
     if targets.is_empty() {
         let img = cb.get_image().map_err(|_| {
-            "Le presse-papiers ne contient ni image, ni fichier image, ni bundle.".to_string()
+            crate::i18n::t("The clipboard holds no image, image file or bundle.").to_string()
         })?;
         targets.push(save_clipboard_image(&img)?);
     }
@@ -103,7 +103,7 @@ fn save_clipboard_image(img: &arboard::ImageData<'_>) -> Result<PathBuf, String>
         u32::try_from(img.height).map_err(|e| e.to_string())?,
     );
     let buf = image::RgbaImage::from_raw(w, h, img.bytes.to_vec())
-        .ok_or("image du presse-papiers illisible")?;
+        .ok_or(crate::i18n::t("unreadable clipboard image"))?;
     let root = pixtray_store::default_root().map_err(|e| e.to_string())?;
     let dir = crate::gallery::captures_dir(&root);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;

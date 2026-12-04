@@ -259,9 +259,10 @@ impl Agents {
         self.consent(
             cfg,
             &format!("{client}:connect"),
-            "PixTray : nouvel agent",
-            &format!(
-                "« {client} » veut voir votre écran via PixTray (captures, liste des fenêtres, vos captures et bundles). Il ne peut ni cliquer ni taper."
+            crate::i18n::t("PixTray: new agent"),
+            &crate::i18n::tf(
+                "“{}” wants to see your screen through PixTray (captures, window list, your captures and bundles). It can neither click nor type.",
+                &[&client],
             ),
         )
     }
@@ -461,8 +462,11 @@ impl Agents {
                     self.consent(
                         cfg,
                         &format!("{client}:full_screen"),
-                        "PixTray : capture d'écran",
-                        &format!("« {client} » veut capturer l'écran entier ({}).", d.name),
+                        crate::i18n::t("PixTray: screen capture"),
+                        &crate::i18n::tf(
+                            "“{}” wants to capture the whole screen ({}).",
+                            &[&client, &d.name],
+                        ),
                     )?;
                 }
                 (CaptureTarget::Display(d.id.clone()), None, Some(d))
@@ -769,7 +773,7 @@ impl Agents {
         });
         if cfg.security.notify_agent_captures {
             let what = tr.target.clone().unwrap_or_default();
-            notify(&format!("{client} a capturé {what}"));
+            notify(&crate::i18n::tf("{} captured {}", &[&client, &what]));
         }
         let text = format!(
             "Captured {} ({}x{} -> {}x{}), {} region(s) masked. Full PNG: {}",
@@ -800,10 +804,10 @@ impl Agents {
             self.consent(
                 cfg,
                 &format!("{client}:focus:{}", w.process.to_lowercase()),
-                "PixTray : premier plan",
-                &format!(
-                    "« {client} » veut mettre « {title} » ({}) au premier plan.",
-                    w.process
+                crate::i18n::t("PixTray: bring a window to the front"),
+                &crate::i18n::tf(
+                    "“{}” wants to bring “{}” ({}) to the front.",
+                    &[&client, &title, &w.process],
                 ),
             )?;
         }
@@ -1453,7 +1457,7 @@ impl Agents {
             images.push(json!({"data": data, "mime": mime}));
         }
         if cfg.security.notify_agent_captures {
-            notify(&format!("{client} a annoté une capture"));
+            notify(&crate::i18n::tf("{} annotated a capture", &[&client]));
         }
         Ok(answer(
             format!(

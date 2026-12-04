@@ -379,8 +379,9 @@ fn gallery_changed(app: &App, message: &str) {
     }
 }
 
-fn plural(n: usize, one: &str, many: &str) -> String {
-    format!("{n} {}", if n > 1 { many } else { one })
+/// `n` + the English word (translated), singular or plural.
+fn plural(n: usize, one: &'static str, many: &'static str) -> String {
+    format!("{n} {}", crate::i18n::t(if n > 1 { many } else { one }))
 }
 
 fn handle(app: &App, msg: Msg) {
@@ -395,9 +396,9 @@ fn handle(app: &App, msg: Msg) {
             match app.handle.save(&fresh) {
                 Ok(()) => {
                     post(&json!({ "type": "saved", "config": config_for_page(&fresh) }));
-                    toast(true, "Réglages remis par défaut (MCP sur OFF)");
+                    toast(true, crate::i18n::t("Settings reset to defaults (MCP OFF)"));
                 }
-                Err(e) => toast(false, &format!("Enregistrement impossible : {e}")),
+                Err(e) => toast(false, &crate::i18n::tf("Could not save: {}", &[&e])),
             }
         }
         Msg::CopyImage { ids } => {
@@ -413,11 +414,11 @@ fn handle(app: &App, msg: Msg) {
                     toast(
                         true,
                         &if paths.len() == 1 {
-                            "Image copiée : colle-la où tu veux".to_string()
+                            crate::i18n::t("Image copied: paste it anywhere").to_string()
                         } else {
-                            format!(
-                                "{} copiées (fichiers)",
-                                plural(paths.len(), "image", "images")
+                            crate::i18n::tf(
+                                "{} copied (files)",
+                                &[&plural(paths.len(), "image", "images")],
                             )
                         },
                     );
@@ -432,9 +433,13 @@ fn handle(app: &App, msg: Msg) {
                 if ok_or_toast(crate::clipboard_files::copy_file_and_text(&refs, &text)).is_some() {
                     toast(
                         true,
-                        &format!(
-                            "{} pour ton agent",
-                            plural(paths.len(), "référence copiée", "références copiées")
+                        &crate::i18n::tf(
+                            "{} for your agent",
+                            &[&plural(
+                                paths.len(),
+                                "reference copied",
+                                "references copied",
+                            )],
                         ),
                     );
                 }
@@ -444,27 +449,27 @@ fn handle(app: &App, msg: Msg) {
             if let Some(n) = ok_or_toast(crate::gallery::delete(&app.store, &ids)) {
                 gallery_changed(
                     app,
-                    &format!("{} supprimée(s)", plural(n, "capture", "captures")),
+                    &crate::i18n::tf("{} deleted", &[&plural(n, "capture", "captures")]),
                 );
             }
         }
         Msg::Rename { id, name } => {
             if ok_or_toast(crate::gallery::rename(&app.store, &id, &name)).is_some() {
-                gallery_changed(app, "Renommée");
+                gallery_changed(app, crate::i18n::t("Renamed"));
             }
         }
         Msg::Move { ids, folder } => {
             if let Some(n) = ok_or_toast(crate::gallery::move_to(&app.store, &ids, &folder)) {
                 let dest = if folder.is_empty() {
-                    "Sans dossier".to_string()
+                    crate::i18n::t("No folder").to_string()
                 } else {
                     folder
                 };
                 gallery_changed(
                     app,
-                    &format!(
-                        "{} vers {dest}",
-                        plural(n, "capture déplacée", "captures déplacées")
+                    &crate::i18n::tf(
+                        "{} to {}",
+                        &[&plural(n, "capture moved", "captures moved"), &dest],
                     ),
                 );
             }
@@ -474,21 +479,21 @@ fn handle(app: &App, msg: Msg) {
                 if let Some(ids) = ids.filter(|v| !v.is_empty()) {
                     let _ = ok_or_toast(crate::gallery::move_to(&app.store, &ids, &name));
                 }
-                gallery_changed(app, &format!("Dossier {name} créé"));
+                gallery_changed(app, &crate::i18n::tf("Folder {} created", &[&name]));
             }
         }
         Msg::RenameFolder { from, to } => {
             if let Some(to) = ok_or_toast(crate::gallery::rename_folder(&app.store, &from, &to)) {
-                gallery_changed(app, &format!("Dossier renommé en {to}"));
+                gallery_changed(app, &crate::i18n::tf("Folder renamed to {}", &[&to]));
             }
         }
         Msg::DeleteFolder { name } => {
             if let Some(n) = ok_or_toast(crate::gallery::delete_folder(&app.store, &name)) {
                 gallery_changed(
                     app,
-                    &format!(
-                        "Dossier {name} supprimé ({})",
-                        plural(n, "capture", "captures")
+                    &crate::i18n::tf(
+                        "Folder {} deleted ({})",
+                        &[&name, &plural(n, "capture", "captures")],
                     ),
                 );
             }
@@ -498,9 +503,9 @@ fn handle(app: &App, msg: Msg) {
                 gallery_changed(
                     app,
                     if on {
-                        "Gardée(s) par le nettoyage"
+                        crate::i18n::t("Kept by cleanup")
                     } else {
-                        "Plus épinglée(s)"
+                        crate::i18n::t("No longer pinned")
                     },
                 );
             }
@@ -539,9 +544,9 @@ fn handle(app: &App, msg: Msg) {
                 post(&json!({ "type": "state", "state": state_json(app) }));
                 toast(
                     true,
-                    &format!(
-                        "Bundle de {} créé, son chemin est copié pour ton agent",
-                        plural(ids.len(), "capture", "captures")
+                    &crate::i18n::tf(
+                        "Bundle of {} created, its path is copied for your agent",
+                        &[&plural(ids.len(), "capture", "captures")],
                     ),
                 );
             }
@@ -556,7 +561,7 @@ fn handle(app: &App, msg: Msg) {
             )
             .is_some()
             {
-                toast(true, "Chemin du bundle copié");
+                toast(true, crate::i18n::t("Bundle path copied"));
             }
         }
         Msg::CopyText { text } => {
@@ -567,13 +572,13 @@ fn handle(app: &App, msg: Msg) {
             )
             .is_some()
             {
-                toast(true, "Copié");
+                toast(true, crate::i18n::t("Copied"));
             }
         }
         Msg::Plan { client } => {
             let clients = crate::connect::clients(&app.exe);
             let Some(c) = clients.iter().find(|c| c.id == client) else {
-                return toast(false, "Client inconnu");
+                return toast(false, crate::i18n::t("Unknown client"));
             };
             if let Some(p) = ok_or_toast(crate::connect::plan(c, &app.exe)) {
                 post(&json!({
@@ -589,14 +594,14 @@ fn handle(app: &App, msg: Msg) {
         Msg::Write { client } => {
             let clients = crate::connect::clients(&app.exe);
             let Some(c) = clients.iter().find(|c| c.id == client) else {
-                return toast(false, "Client inconnu");
+                return toast(false, crate::i18n::t("Unknown client"));
             };
             if let Some(p) = ok_or_toast(crate::connect::plan(c, &app.exe))
                 && ok_or_toast(crate::connect::apply(&p)).is_some()
             {
                 toast(
                     true,
-                    &format!("Configuration écrite : {}", p.path.display()),
+                    &crate::i18n::tf("Config written: {}", &[&p.path.display()]),
                 );
             }
         }
@@ -604,8 +609,11 @@ fn handle(app: &App, msg: Msg) {
             // Blocking for ~1 s at most: the helper answers tools/list
             // right away; keeps the code single-threaded.
             match crate::connect::test_server(&app.exe) {
-                Ok(n) => toast(true, &format!("pixtray mcp répond : {n} outils")),
-                Err(e) => toast(false, &format!("Test échoué : {e}")),
+                Ok(n) => toast(
+                    true,
+                    &crate::i18n::tf("pixtray mcp answers: {} tools", &[&n]),
+                ),
+                Err(e) => toast(false, &crate::i18n::tf("Test failed: {}", &[&e])),
             }
         }
         Msg::OpenDir { which } => {
@@ -638,9 +646,12 @@ fn handle(app: &App, msg: Msg) {
         Msg::UpdateInstall => match ipc_call("update.install") {
             Ok(_) => toast(
                 true,
-                "Téléchargement et installation… PixTray redémarre tout seul.",
+                crate::i18n::t("Downloading and installing… PixTray restarts by itself."),
             ),
-            Err(e) => toast(false, &format!("PixTray (tray) ne répond pas : {e}")),
+            Err(e) => toast(
+                false,
+                &crate::i18n::tf("PixTray (tray) does not answer: {}", &[&e]),
+            ),
         },
         Msg::AnnotateBundle { path } => {
             let p = PathBuf::from(path);
@@ -651,9 +662,9 @@ fn handle(app: &App, msg: Msg) {
                 }
                 toast(
                     true,
-                    &format!(
-                        "{} ouverte(s) dans l'éditeur",
-                        plural(imgs.len(), "image", "images")
+                    &crate::i18n::tf(
+                        "{} opened in the editor",
+                        &[&plural(imgs.len(), "image", "images")],
                     ),
                 );
             }
@@ -668,13 +679,15 @@ fn handle(app: &App, msg: Msg) {
             match app.store.purge(&policy) {
                 Ok(r) => gallery_changed(
                     app,
-                    &format!(
-                        "Nettoyage : {}, {} Mo libérés",
-                        plural(r.deleted_ids.len(), "capture", "captures"),
-                        r.freed_bytes / 1_048_576
+                    &crate::i18n::tf(
+                        "Cleanup: {}, {} MB freed",
+                        &[
+                            &plural(r.deleted_ids.len(), "capture", "captures"),
+                            &(r.freed_bytes / 1_048_576),
+                        ],
                     ),
                 ),
-                Err(e) => toast(false, &format!("Nettoyage impossible : {e}")),
+                Err(e) => toast(false, &crate::i18n::tf("Cleanup failed: {}", &[&e])),
             }
         }
     }
@@ -685,7 +698,8 @@ fn ipc_call(method: &str) -> Result<Value, String> {
     let mut conn =
         pixtray_ipc::connect(&pixtray_ipc::endpoint_name()).map_err(|e| e.to_string())?;
     let resp = pixtray_ipc::call(&mut conn, method, json!({})).map_err(|e| e.to_string())?;
-    resp.result.ok_or_else(|| "réponse vide".to_string())
+    resp.result
+        .ok_or_else(|| crate::i18n::t("empty answer").to_string())
 }
 
 fn reveal(p: &Path) {
@@ -715,7 +729,9 @@ fn apply_config(app: &App, value: Value) {
     let mut cfg: Config = match serde_json::from_value(value) {
         Ok(c) => c,
         Err(e) => {
-            return post(&json!({ "type": "error", "message": format!("Réglage invalide : {e}") }));
+            return post(
+                &json!({ "type": "error", "message": crate::i18n::tf("Invalid setting: {}", &[&e]) }),
+            );
         }
     };
     cfg.mcp.http.token.clone_from(&current.mcp.http.token);
@@ -723,10 +739,10 @@ fn apply_config(app: &App, value: Value) {
         post(&json!({ "type": "error", "message": m, "config": config_for_page(&current) }));
     };
     if let Err(e) = pixtray_security::WindowPolicy::from_config(&cfg.security) {
-        return refuse(format!("Règle invalide, non enregistrée : {e}"));
+        return refuse(crate::i18n::tf("Invalid rule, not saved: {}", &[&e]));
     }
     if let Err(e) = pixtray_security::Redactor::new(&cfg.security.redact) {
-        return refuse(format!("Motif invalide, non enregistré : {e}"));
+        return refuse(crate::i18n::tf("Invalid pattern, not saved: {}", &[&e]));
     }
     for k in [
         &cfg.shortcuts.capture_copy_image,
@@ -734,17 +750,17 @@ fn apply_config(app: &App, value: Value) {
         &cfg.shortcuts.agent_kill_switch,
     ] {
         if !k.is_empty() && crate::hotkeys::parse(k).is_none() {
-            return refuse(format!("Raccourci invalide : {k}"));
+            return refuse(crate::i18n::tf("Invalid shortcut: {}", &[&k]));
         }
     }
     if cfg.general.start_with_windows != current.general.start_with_windows
         && let Err(e) = crate::win_ui::set_autostart(cfg.general.start_with_windows, &app.exe)
     {
-        return refuse(format!("Démarrage avec Windows : {e}"));
+        return refuse(crate::i18n::tf("Start with Windows: {}", &[&e]));
     }
     match app.handle.save(&cfg) {
         Ok(()) => post(&json!({ "type": "saved", "config": config_for_page(&cfg) })),
-        Err(e) => refuse(format!("Enregistrement impossible : {e}")),
+        Err(e) => refuse(crate::i18n::tf("Could not save: {}", &[&e])),
     }
 }
 

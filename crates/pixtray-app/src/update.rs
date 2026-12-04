@@ -144,8 +144,8 @@ pub struct Release {
 /// `Ok(None)` = nothing newer. Only github.com https links are kept.
 pub fn pick_release(json: &str, current: &str) -> Result<Option<Release>, String> {
     let list: Vec<GhRelease> =
-        serde_json::from_str(json).map_err(|e| format!("réponse GitHub illisible ({e})"))?;
-    let cur = Version::parse(current).ok_or("version locale illisible")?;
+        serde_json::from_str(json).map_err(|e| format!("unreadable GitHub answer ({e})"))?;
+    let cur = Version::parse(current).ok_or("unreadable local version")?;
     let best = list
         .into_iter()
         .filter(|r| !r.draft && (cur.is_pre() || !r.prerelease))
@@ -265,7 +265,9 @@ pub fn check_now() -> UpdateState {
     let mut s = load();
     let url = format!("https://api.github.com/repos/{REPO}/releases?per_page=20");
     let res = net::get(&url, "application/vnd.github+json")
-        .and_then(|b| String::from_utf8(b).map_err(|_| "réponse GitHub illisible".to_string()))
+        .and_then(|b| {
+            String::from_utf8(b).map_err(|_| crate::i18n::t("unreadable GitHub answer").to_string())
+        })
         .and_then(|t| pick_release(&t, CURRENT));
     match res {
         Ok(found) => {
@@ -277,8 +279,8 @@ pub fn check_now() -> UpdateState {
             }
             .into();
             s.message = found.as_ref().map_or_else(
-                || "PixTray est à jour.".to_string(),
-                |r| format!("PixTray {} est disponible.", r.version),
+                || crate::i18n::t("PixTray is up to date.").to_string(),
+                |r| crate::i18n::tf("PixTray {} is available.", &[&r.version]),
             );
             tracing::info!(latest = ?found.as_ref().map(|r| &r.version), "update check");
             s.release = found;
@@ -286,7 +288,7 @@ pub fn check_now() -> UpdateState {
         Err(e) => {
             tracing::warn!("update check failed: {e}");
             s.state = "error".into();
-            s.message = format!("Vérification impossible ({e}).");
+            s.message = crate::i18n::tf("Could not check ({}).", &[&e]);
         }
     }
     save(&s);
@@ -298,44 +300,49 @@ pub fn check_now() -> UpdateState {
 #[cfg(target_os = "windows")]
 pub fn install_now() -> Result<String, String> {
     let mut s = load();
-    let rel = s.release.clone().ok_or("aucune mise à jour à installer")?;
+    let rel = s
+        .release
+        .clone()
+        .ok_or(crate::i18n::t("nothing to install"))?;
     let url = rel
         .exe_url
         .clone()
-        .ok_or("pixtray.exe manque dans la release")?;
+        .ok_or(crate::i18n::t("pixtray.exe is missing from the release"))?;
     let sums_url = rel
         .sums_url
         .clone()
-        .ok_or("SHA256SUMS.txt manque dans la release")?;
+        .ok_or(crate::i18n::t("SHA256SUMS.txt is missing from the release"))?;
     s.state = "installing".into();
-    s.message = format!("Installation de PixTray {}…", rel.version);
+    s.message = crate::i18n::tf("Installing PixTray {}…", &[&rel.version]);
     save(&s);
     let result = (|| {
         let sums = net::get(&sums_url, "*/*").and_then(|b| {
-            String::from_utf8(b).map_err(|_| "sommes de contrôle illisibles".to_string())
+            String::from_utf8(b).map_err(|_| crate::i18n::t("unreadable checksums").to_string())
         })?;
-        let want = sum_for(&sums, EXE_ASSET).ok_or("pas de somme de contrôle pour pixtray.exe")?;
+        let want =
+            sum_for(&sums, EXE_ASSET).ok_or(crate::i18n::t("no checksum for pixtray.exe"))?;
         let bytes = net::get(&url, "application/octet-stream")?;
         if pixtray_bundle::sha256_hex(&bytes) != want {
-            return Err("le téléchargement ne correspond pas à sa somme de contrôle".to_string());
+            return Err(crate::i18n::t("the download does not match its checksum").to_string());
         }
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let old = old_path(&exe);
         let _ = std::fs::remove_file(&old);
-        std::fs::rename(&exe, &old).map_err(|e| format!("impossible de remplacer l'exe ({e})"))?;
+        std::fs::rename(&exe, &old)
+            .map_err(|e| crate::i18n::tf("cannot replace the exe ({})", &[&e]))?;
         if let Err(e) = std::fs::write(&exe, &bytes) {
             let _ = std::fs::rename(&old, &exe);
-            return Err(format!("impossible d'écrire le nouvel exe ({e})"));
+            return Err(crate::i18n::tf("cannot write the new exe ({})", &[&e]));
         }
         crate::child(&exe)
             .args(["--after-update", &std::process::id().to_string()])
             .spawn()
-            .map_err(|e| format!("impossible de lancer la nouvelle version ({e})"))?;
+            .map_err(|e| crate::i18n::tf("cannot start the new version ({})", &[&e]))?;
         Ok(rel.version.clone())
     })();
     if let Err(e) = &result {
         s.state = "error".into();
-        s.message = format!("Mise à jour échouée : {e}");
+        s.message = crate::i18n::tf("Update failed: {}", &[&e]);
         save(&s);
     }
     result
@@ -386,12 +393,12 @@ mod net {
     const MAX: usize = 96 * 1024 * 1024;
 
     pub fn get(url: &str, accept: &str) -> Result<Vec<u8>, String> {
-        let rest = url.strip_prefix("https://").ok_or("https seulement")?;
+        let rest = url.strip_prefix("https://").ok_or("https only")?;
         let (host, path) = rest
             .find('/')
             .map_or((rest, "/"), |i| (&rest[..i], &rest[i..]));
         if !matches!(host, "api.github.com" | "github.com") {
-            return Err(format!("hôte refusé : {host}"));
+            return Err(format!("host refused: {host}"));
         }
         let (host_w, path_w) = (wide(host), wide(path));
         let headers = wide(&format!(
@@ -407,7 +414,7 @@ mod net {
                 0,
             ));
             if session.0.is_null() {
-                return Err("réseau indisponible".into());
+                return Err(crate::i18n::t("network unavailable").into());
             }
             let _ = WinHttpSetTimeouts(session.0, 10_000, 10_000, 15_000, 60_000);
             let conn = H(WinHttpConnect(
@@ -417,7 +424,7 @@ mod net {
                 0,
             ));
             if conn.0.is_null() {
-                return Err("GitHub injoignable".into());
+                return Err(crate::i18n::t("GitHub unreachable").into());
             }
             let req = H(WinHttpOpenRequest(
                 conn.0,
@@ -429,12 +436,12 @@ mod net {
                 WINHTTP_FLAG_SECURE,
             ));
             if req.0.is_null() {
-                return Err("requête impossible".into());
+                return Err("cannot open the request".into());
             }
             WinHttpSendRequest(req.0, Some(&headers[..headers.len() - 1]), None, 0, 0, 0)
-                .map_err(|_| "pas de connexion à GitHub".to_string())?;
+                .map_err(|_| crate::i18n::t("no connection to GitHub").to_string())?;
             WinHttpReceiveResponse(req.0, std::ptr::null_mut())
-                .map_err(|_| "pas de réponse de GitHub".to_string())?;
+                .map_err(|_| crate::i18n::t("no answer from GitHub").to_string())?;
             let mut status = 0u32;
             let mut len = std::mem::size_of::<u32>() as u32;
             let _ = WinHttpQueryHeaders(
@@ -446,13 +453,13 @@ mod net {
                 std::ptr::null_mut(),
             );
             if status != 200 {
-                return Err(format!("GitHub a répondu {status}"));
+                return Err(crate::i18n::tf("GitHub answered {}", &[&status]));
             }
             let mut out = Vec::new();
             loop {
                 let mut avail = 0u32;
                 WinHttpQueryDataAvailable(req.0, &raw mut avail)
-                    .map_err(|_| "téléchargement interrompu".to_string())?;
+                    .map_err(|_| crate::i18n::t("download interrupted").to_string())?;
                 if avail == 0 {
                     break;
                 }
@@ -465,10 +472,10 @@ mod net {
                     avail,
                     &raw mut read,
                 )
-                .map_err(|_| "téléchargement interrompu".to_string())?;
+                .map_err(|_| crate::i18n::t("download interrupted").to_string())?;
                 out.truncate(start + read as usize);
                 if out.len() > MAX {
-                    return Err("téléchargement trop gros".into());
+                    return Err(crate::i18n::t("download too large").into());
                 }
             }
             Ok(out)
