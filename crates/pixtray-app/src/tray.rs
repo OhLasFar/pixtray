@@ -98,44 +98,11 @@ const PROFILES: [(crate::hotkeys::Profile, &str); 4] = [
     (crate::hotkeys::Profile::Annoter, "Annotate"),
 ];
 
-/// 32x32 RGBA icon: pink camera-lens glyph (docs/UI.md accent), `badge` adds a red dot
-/// (recording/agent capture in progress, S4 indicator).
-#[allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_possible_wrap,
-    clippy::cast_sign_loss
-)]
+/// The `PixTray` logo (`logo.rs`); `badge` turns its centre pixel red while
+/// a capture runs (agent or user, S4 indicator).
 fn make_icon(badge: bool) -> Icon {
-    const SZ: usize = 32;
-    let mut rgba = vec![0u8; SZ * SZ * 4];
-    let put = |rgba: &mut [u8], x: usize, y: usize, c: [u8; 4]| {
-        let o = (y * SZ + x) * 4;
-        rgba[o..o + 4].copy_from_slice(&c);
-    };
-    for y in 0..SZ {
-        for x in 0..SZ {
-            // Rounded-square body.
-            let in_body = (4..28).contains(&x)
-                && (8..24).contains(&y)
-                && !(x < 8 && y < 12)
-                && !(x > 23 && y < 12)
-                && !(x < 8 && y > 19)
-                && !(x > 23 && y > 19);
-            if in_body {
-                put(&mut rgba, x, y, [255, 45, 149, 255]);
-            }
-            // Lens ring.
-            let (dx, dy) = (x as i32 - 16, y as i32 - 16);
-            let r2 = dx * dx + dy * dy;
-            if (25..=49).contains(&r2) {
-                put(&mut rgba, x, y, [255, 255, 255, 255]);
-            }
-            if badge && (24..30).contains(&x) && (2..8).contains(&y) {
-                put(&mut rgba, x, y, [230, 60, 60, 255]);
-            }
-        }
-    }
-    Icon::from_rgba(rgba, SZ as u32, SZ as u32).expect("32x32 rgba icon is valid")
+    // 32 px: Windows scales it for the notification area at any DPI.
+    Icon::from_rgba(crate::logo::rgba(32, badge), 32, 32).expect("32x32 rgba icon is valid")
 }
 
 /// Everything the tray needs to know about the rest of the app.

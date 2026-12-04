@@ -14,6 +14,7 @@ pub mod editor;
 pub mod gallery;
 pub mod hotkeys;
 pub mod i18n;
+pub mod logo;
 pub mod overlay;
 pub mod settings;
 pub mod studio;

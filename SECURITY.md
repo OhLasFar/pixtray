@@ -1,25 +1,34 @@
-# Politique de sécurité
+# Security policy
 
-## Signaler une vulnérabilité
+## Reporting a vulnerability
 
-N'ouvrez pas d'issue publique. Utilisez « Report a vulnerability »
-(GitHub Security Advisories) sur https://github.com/OhLasFar/pixtray/security
-pour un signalement privé. Réponse sous 7 jours, correctif ou plan sous
-30 jours pour une faille confirmée.
+Please do not open a public issue. Use "Report a vulnerability"
+(GitHub Security Advisories) at https://github.com/OhLasFar/pixtray/security
+for a private report. You get an answer within 7 days, and a fix or a plan
+within 30 days for a confirmed issue.
 
-Indiquez : version de PixTray, version de Windows, étapes de
-reproduction, impact observé. Ne joignez pas de captures contenant des
-données réelles.
+Include: PixTray version, Windows version, steps to reproduce, observed
+impact. Do not attach screenshots that contain real data.
 
-## Périmètre
+## Scope
 
-En particulier : contournement de la denylist ou du masquage, accès à
-l'IPC depuis un autre utilisateur, écriture hors du dossier PixTray,
-toute capacité d'action (clic, frappe) atteignable par un agent, tout
-trafic réseau sortant non consenti.
+In particular: bypassing the window denylist or the redaction, reaching
+the IPC from another user, writing outside the PixTray folder, any action
+capability (click, keystroke) an agent could reach, any outbound network
+traffic the user did not agree to.
 
-Le modèle de menace est dans [docs/security/threat-model.md](docs/security/threat-model.md).
+The threat model is in [docs/security/threat-model.md](docs/security/threat-model.md).
 
-## Versions supportées
+## Supported versions
 
-Seule la dernière version publiée reçoit des correctifs de sécurité.
+Only the latest published release gets security fixes.
+
+---
+
+## Français
+
+Ne publiez pas d'issue : utilisez « Report a vulnerability » sur
+https://github.com/OhLasFar/pixtray/security (signalement privé, réponse
+sous 7 jours). Indiquez la version de PixTray et de Windows, les étapes et
+l'impact, sans captures contenant des données réelles. Seule la dernière
+version publiée reçoit des correctifs.
