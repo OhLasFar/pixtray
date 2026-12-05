@@ -59,7 +59,7 @@ jobs:
           }
           if (-not (Test-Path $iscc)) { throw "Inno Setup not found" }
           $ver = "${{ github.ref_name }}".TrimStart("v")
-          & $iscc /Q "/DAppVersion=$ver" "/DSourceExe=$PWD	argetelease\pixtray.exe" "/DOutputDir=$PWD\dist" packaging\windows\pixtray.iss
+          & $iscc /Q "/DAppVersion=$ver" "/DSourceExe=$PWD/target/release/pixtray.exe" "/DOutputDir=$PWD/dist" packaging/windows/pixtray.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed ($LASTEXITCODE)" }
           $setup = "pixtray-setup-${{ github.ref_name }}.exe"
           if (-not (Test-Path "dist/$setup")) { throw "missing dist/$setup" }
