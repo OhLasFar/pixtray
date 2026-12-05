@@ -111,6 +111,21 @@ pub fn save_as(default_name: &str, initial_dir: Option<&std::path::Path>) -> Opt
     Some(PathBuf::from(String::from_utf16_lossy(&file[..len])))
 }
 
+/// The configured theme resolved to light (`light`, or `system` while
+/// Windows apps use the light mode).
+#[must_use]
+pub fn light_theme_setting() -> bool {
+    let theme = pixtray_store::default_root()
+        .ok()
+        .and_then(|r| pixtray_core::ConfigHandle::open(r.join("config.toml")).ok())
+        .map_or_else(|| "system".to_string(), |(c, _)| c.get().general.theme);
+    match theme.as_str() {
+        "light" => true,
+        "dark" => false,
+        _ => system_light_theme(),
+    }
+}
+
 /// `true` when Windows apps use the light theme (A9: editor follows it).
 pub fn system_light_theme() -> bool {
     use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};

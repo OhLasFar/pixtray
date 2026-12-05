@@ -91,7 +91,10 @@ const EN = {
   // general
   'Démarrage': 'Startup', 'Démarrer avec Windows': 'Start with Windows', 'PixTray se lance à l’ouverture de session, discrètement dans le tray.': 'PixTray starts when you sign in, quietly in the tray.',
   'Langue et journal': 'Language and log', 'Langue': 'Language', 'Suit Windows par défaut. Le menu du tray change au prochain démarrage.': 'Follows Windows by default. The tray menu changes at the next start.',
-  'Selon Windows': 'Same as Windows', 'Thème de l’éditeur': 'Editor theme', 'Cette fenêtre reste sombre.': 'This window stays dark.',
+  'Selon Windows': 'Same as Windows', 'Thème': 'Theme', 'Cette fenêtre et l’éditeur. Selon Windows suit le mode des applications.': 'This window and the editor. Same as Windows follows the app mode.',
+  // accessibility (U4)
+  'Taille des vignettes': 'Thumbnail size', 'Trier': 'Sort', 'Sélection': 'Selection', 'Précédente': 'Previous', 'Suivante': 'Next',
+  'Clic droit ou Maj+F10 : actions du dossier': 'Right click or Shift+F10: folder actions', 'Ctrl+Maj+C': 'Ctrl+Shift+C', 'Ctrl+Maj+S': 'Ctrl+Shift+S', 'Ctrl+Maj+M': 'Ctrl+Shift+M',
   'Sombre': 'Dark', 'Clair': 'Light', 'Niveau du journal': 'Log level', 'Fichiers dans le dossier logs, jamais envoyés.': 'Files in the logs folder, never sent.',
   'Erreurs': 'Errors', 'Avertissements': 'Warnings', 'Normal': 'Normal', 'Détaillé': 'Detailed',
   // capture

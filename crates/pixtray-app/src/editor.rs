@@ -118,6 +118,8 @@ pub fn run(_args: EditorArgs) -> Result<(), String> {
 )]
 mod imp {
     use super::{EditorArgs, Prefs, annotated_path, doc_path};
+    use crate::i18n::t as tr;
+    use crate::i18n::{t, tf};
     use pixtray_annotate::{
         ArrowStyle, Color, Document, Editor, Image, Object, PALETTE, Pt, RectF, Shape, Style,
         Transform, geom, render, render_layers,
@@ -158,19 +160,19 @@ mod imp {
     }
 
     const TOOLS: [(Tool, char, &str); 14] = [
-        (Tool::Select, 'v', "Sélection"),
-        (Tool::Pen, 'p', "Stylo"),
-        (Tool::Highlighter, 'h', "Surligneur"),
-        (Tool::Eraser, 'x', "Gomme"),
+        (Tool::Select, 'v', "Select"),
+        (Tool::Pen, 'p', "Pen"),
+        (Tool::Highlighter, 'h', "Highlighter"),
+        (Tool::Eraser, 'x', "Eraser"),
         (Tool::Rect, 'r', "Rectangle"),
         (Tool::Ellipse, 'e', "Ellipse"),
-        (Tool::Line, 'l', "Ligne"),
-        (Tool::Arrow, 'a', "Flèche"),
-        (Tool::Text, 't', "Texte"),
-        (Tool::Blur, 'b', "Flou"),
-        (Tool::Pixelate, 'k', "Pixels"),
-        (Tool::Redact, 'm', "Masque"),
-        (Tool::Step, 'n', "Étape"),
+        (Tool::Line, 'l', "Line"),
+        (Tool::Arrow, 'a', "Arrow"),
+        (Tool::Text, 't', "Text"),
+        (Tool::Blur, 'b', "Blur"),
+        (Tool::Pixelate, 'k', "Pixelate"),
+        (Tool::Redact, 'm', "Redact"),
+        (Tool::Step, 'n', "Step"),
         (Tool::Crop, 'c', "Crop"),
     ];
 
@@ -537,6 +539,7 @@ mod imp {
                 };
             let text_w = |label: &str| (label.chars().count() as f32 * 7.0 + 14.0) * sf;
             for (tool, key, name) in TOOLS {
+                let name = t(name);
                 let label = format!("{} {}", key.to_ascii_uppercase(), name);
                 place(
                     text_w(&label),
@@ -552,7 +555,7 @@ mod imp {
                     h,
                     Action::Color(i),
                     String::new(),
-                    format!("Couleur {} ({})", i + 1, i + 1),
+                    tf("Colour {} ({})", &[&(i + 1), &(i + 1)]),
                     i == 0,
                 );
             }
@@ -560,43 +563,40 @@ mod imp {
                 h,
                 Action::Custom,
                 String::new(),
-                "Couleur perso (9)".into(),
+                t("Custom colour (9)").into(),
                 false,
             );
             let actions: [(Action, &str, &str); 15] = [
-                (Action::Fill, "Remplir", "Remplissage rect/ellipse (F)"),
-                (Action::WidthDown, "−", "Épaisseur − ([)"),
-                (Action::WidthUp, "+", "Épaisseur + (])"),
-                (Action::Undo, "Annuler", "Annuler (Ctrl+Z)"),
-                (Action::Redo, "Rétablir", "Rétablir (Ctrl+Y)"),
-                (Action::Rotate, "↻ 90°", "Rotation 90° (Ctrl+R)"),
-                (Action::Mirror, "Miroir", "Miroir horizontal (Ctrl+Shift+R)"),
-                (Action::Resize, "Taille", "Redimensionner 100/75/50/25 %"),
-                (Action::CopyImage, "Copier", "Copier l'image (Ctrl+C)"),
+                (Action::Fill, "Fill", "Fill rectangle / ellipse (F)"),
+                (Action::WidthDown, "−", "Width − ([)"),
+                (Action::WidthUp, "+", "Width + (])"),
+                (Action::Undo, "Undo", "Undo (Ctrl+Z)"),
+                (Action::Redo, "Redo", "Redo (Ctrl+Y)"),
+                (Action::Rotate, "↻ 90°", "Rotate 90° (Ctrl+R)"),
                 (
-                    Action::CopyPath,
-                    "Chemin",
-                    "Copier le chemin (Ctrl+Shift+C)",
+                    Action::Mirror,
+                    "Mirror",
+                    "Mirror horizontally (Ctrl+Shift+R)",
                 ),
+                (Action::Resize, "Size", "Resize 100/75/50/25 %"),
+                (Action::CopyImage, "Copy", "Copy the image (Ctrl+C)"),
+                (Action::CopyPath, "Path", "Copy the path (Ctrl+Shift+C)"),
+                (Action::Save, "Save", "Save next to the capture (Ctrl+S)"),
+                (Action::SaveAs, "Save as", "Save as (Ctrl+Shift+S)"),
                 (
-                    Action::Save,
-                    "Sauver",
-                    "Sauver à côté de la capture (Ctrl+S)",
+                    Action::Bundle,
+                    "Bundle",
+                    "Add to the active bundle (Ctrl+B)",
                 ),
-                (Action::SaveAs, "Sauver sous", "Sauver sous (Ctrl+Shift+S)"),
-                (Action::Bundle, "Bundle", "Ajouter au bundle actif (Ctrl+B)"),
                 (
                     Action::Agent,
                     "Agent",
-                    "Envoyer à l'agent : bundle + référence (Ctrl+Entrée)",
+                    "Send to the agent: bundle + reference (Ctrl+Enter)",
                 ),
-                (
-                    Action::AutoCopy,
-                    "Copie auto",
-                    "Copier à chaque modification",
-                ),
+                (Action::AutoCopy, "Auto copy", "Copy on every change"),
             ];
             for (i, (action, label, hint)) in actions.into_iter().enumerate() {
+                let (label, hint) = (t(label), t(hint));
                 place(text_w(label), action, label.into(), hint.into(), i == 0);
             }
             out
@@ -736,7 +736,7 @@ mod imp {
             let (ow, oh) = self.ed.doc().output_size();
             let t = &self.ed.doc().transform;
             let mut msg = format!(
-                "{}×{} → {}×{}{}{} · {:.0} % · épaisseur {:.0}",
+                "{}×{} → {}×{}{}{} · {:.0} % · {} {:.0}",
                 self.src.w,
                 self.src.h,
                 ow,
@@ -746,8 +746,9 @@ mod imp {
                 } else {
                     format!(" · rot {}°", u32::from(t.rotate % 4) * 90)
                 },
-                if t.flip_h { " · miroir" } else { "" },
+                if t.flip_h { tr(" · mirror") } else { "" },
                 self.zoom * 100.0,
+                tr("width"),
                 self.style.width,
             );
             // Image-pixel coordinates (same space as the MCP
@@ -760,7 +761,8 @@ mod imp {
                 let mut at = format!("x {:.0}, y {:.0}", cur.x, cur.y);
                 if let Some(Drag::Draw { start, .. }) = &self.drag {
                     at = format!(
-                        "de {:.0},{:.0} · {:.0}×{:.0}",
+                        "{} {:.0},{:.0} · {:.0}×{:.0}",
+                        tr("from"),
                         start.x.min(cur.x),
                         start.y.min(cur.y),
                         (cur.x - start.x).abs(),
@@ -770,7 +772,7 @@ mod imp {
                 msg = format!("{at} · {msg}");
             }
             if self.text.is_some() {
-                msg.push_str(" · saisie : Entrée = nouvelle ligne, Échap / clic = valider");
+                msg.push_str(tr(" · typing: Enter = new line, Esc / click = done"));
             } else if !self.hover_hint.is_empty() {
                 msg = format!("{} · {msg}", self.hover_hint);
             }
@@ -778,7 +780,7 @@ mod imp {
                 msg = format!("{} · {msg}", self.status.0);
             }
             if self.ed.revision() != self.saved_rev {
-                msg.push_str(" · modifié");
+                msg.push_str(tr(" · modified"));
             }
             msg
         }
@@ -1487,14 +1489,14 @@ mod imp {
                     t.resize = None;
                     self.ed.set_transform(t);
                     self.mark_changed();
-                    self.say("Rotation appliquée à l'export");
+                    self.say(tr("Rotation applied on export"));
                 }
                 Action::Mirror => {
                     let mut t = self.ed.doc().transform;
                     t.flip_h = !t.flip_h;
                     self.ed.set_transform(t);
                     self.mark_changed();
-                    self.say("Miroir appliqué à l'export");
+                    self.say(tr("Mirror applied on export"));
                 }
                 Action::Resize => self.cycle_resize(),
                 Action::CopyImage => self.copy_image(),
@@ -1502,37 +1504,37 @@ mod imp {
                     if let Some(p) = self.save() {
                         let fmt = ref_format();
                         match crate::hotkeys::copy_path(&p, fmt) {
-                            Ok(()) => self.say(format!("Chemin copié : {}", p.display())),
-                            Err(e) => self.say(format!("Presse-papiers : {e}")),
+                            Ok(()) => self.say(tf("Path copied: {}", &[&p.display()])),
+                            Err(e) => self.say(tf("Clipboard: {}", &[&e])),
                         }
                     }
                 }
                 Action::Save => {
                     if let Some(p) = self.save() {
-                        self.say(format!("Enregistré : {}", p.display()));
+                        self.say(tf("Saved: {}", &[&p.display()]));
                     }
                 }
                 Action::SaveAs => self.save_as(),
                 Action::Bundle => {
                     if let Some(dir) = self.add_to_bundle() {
-                        self.say(format!("Ajouté au bundle : {}", dir.display()));
+                        self.say(tf("Added to the bundle: {}", &[&dir.display()]));
                     }
                 }
                 Action::Agent => {
                     if let Some(dir) = self.add_to_bundle() {
                         let r = crate::hotkeys::copy_path(&dir, ref_format());
                         self.say(match r {
-                            Ok(()) => format!("Envoyé à l'agent : {}", dir.display()),
-                            Err(e) => format!("Presse-papiers : {e}"),
+                            Ok(()) => tf("Sent to the agent: {}", &[&dir.display()]),
+                            Err(e) => tf("Clipboard: {}", &[&e]),
                         });
                     }
                 }
                 Action::AutoCopy => {
                     self.prefs.auto_copy = !self.prefs.auto_copy;
                     self.say(if self.prefs.auto_copy {
-                        "Copie auto activée"
+                        t("Auto copy on")
                     } else {
-                        "Copie auto désactivée"
+                        t("Auto copy off")
                     });
                     if self.prefs.auto_copy {
                         self.copy_image();
@@ -1560,7 +1562,7 @@ mod imp {
             t.resize = (next != 100).then(|| ((bw * next / 100).max(1), (bh * next / 100).max(1)));
             self.ed.set_transform(t);
             self.mark_changed();
-            self.say(format!("Taille d'export : {next} %"));
+            self.say(tf("Export size: {} %", &[&next]));
         }
 
         fn export(&self) -> Option<Image> {
@@ -1582,8 +1584,8 @@ mod imp {
             });
             self.copied_rev = self.ed.revision();
             match r {
-                Ok(()) => self.say("Image copiée"),
-                Err(e) => self.say(format!("Presse-papiers : {e}")),
+                Ok(()) => self.say(t("Image copied")),
+                Err(e) => self.say(tf("Clipboard: {}", &[&e])),
             }
         }
 
@@ -1595,7 +1597,7 @@ mod imp {
             let out = annotated_path(&self.args.image);
             let png = img.encode_png().ok()?;
             if let Err(e) = std::fs::write(&out, &png) {
-                self.say(format!("Écriture impossible : {e}"));
+                self.say(tf("cannot write: {}", &[&e]));
                 return None;
             }
             if let Ok(json) = self.ed.doc().to_json() {
@@ -1621,7 +1623,7 @@ mod imp {
                     &png,
                     pixtray_annotate::steps::annotations(self.ed.doc()),
                 ) {
-                    Ok(true) => self.say("Bundle mis à jour"),
+                    Ok(true) => self.say(t("Bundle updated")),
                     Ok(false) => {}
                     Err(e) => self.say(format!("Bundle : {e}")),
                 }
@@ -1672,9 +1674,9 @@ mod imp {
                 Ok(()) => {
                     catalog(&path, &img);
                     self.saved_rev = self.ed.revision();
-                    self.say(format!("Enregistré : {}", path.display()));
+                    self.say(tf("Saved: {}", &[&path.display()]));
                 }
-                Err(e) => self.say(format!("Échec : {e}")),
+                Err(e) => self.say(tf("Failed: {}", &[&e])),
             }
         }
 
@@ -1721,13 +1723,13 @@ mod imp {
         fn copy_steps_markdown(&mut self) {
             let anns = pixtray_annotate::steps::annotations(self.ed.doc());
             if anns.is_empty() {
-                self.say("Aucune étape à copier");
+                self.say(t("No step to copy"));
                 return;
             }
             let md = pixtray_annotate::steps::markdown(&anns);
             match arboard::Clipboard::new().and_then(|mut cb| cb.set_text(md)) {
-                Ok(()) => self.say(format!("{} étape(s) copiée(s) en Markdown", anns.len())),
-                Err(e) => self.say(format!("Presse-papiers : {e}")),
+                Ok(()) => self.say(tf("{} step(s) copied as Markdown", &[&anns.len()])),
+                Err(e) => self.say(tf("Clipboard: {}", &[&e])),
             }
         }
 
@@ -1738,7 +1740,7 @@ mod imp {
             if dirty
                 && !crate::win_ui::confirm(
                     "PixTray",
-                    "Des annotations n'ont pas été exportées. Fermer quand même ?",
+                    t("Some annotations were not exported. Close anyway?"),
                 )
             {
                 return false;
@@ -1912,7 +1914,7 @@ mod imp {
                 .max(400.0)
                 .min(mh * 0.85 / sf);
             let attrs = Window::default_attributes()
-                .with_title("PixTray - Annoter")
+                .with_title(format!("PixTray - {}", t("Annotate")))
                 .with_inner_size(LogicalSize::new(want_w, want_h))
                 .with_min_inner_size(LogicalSize::new(640.0, 360.0));
             let window = match el.create_window(attrs) {

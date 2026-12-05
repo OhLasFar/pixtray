@@ -31,6 +31,7 @@ mod imp {
     use pixtray_core::{Config, ConfigHandle, ZoneRule};
 
     use crate::connect;
+    use crate::i18n::{t, tf};
 
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum Tab {
@@ -47,48 +48,51 @@ mod imp {
     }
 
     const TABS: [(Tab, &str, &str); 10] = [
-        (Tab::General, "general", "Général"),
+        (Tab::General, "general", "General"),
         (Tab::Capture, "capture", "Capture"),
-        (Tab::Shortcuts, "shortcuts", "Raccourcis"),
-        (Tab::Clipboard, "clipboard", "Presse-papiers & agent"),
+        (Tab::Shortcuts, "shortcuts", "Shortcuts"),
+        (Tab::Clipboard, "clipboard", "Clipboard & agent"),
         (Tab::Bundles, "bundles", "Bundles"),
         (Tab::Agents, "agents", "Agents (MCP)"),
-        (Tab::Security, "security", "Sécurité & vie privée"),
-        (Tab::Video, "video", "Vidéo / GIF"),
-        (Tab::Storage, "storage", "Stockage"),
-        (Tab::About, "about", "À propos"),
+        (Tab::Security, "security", "Security & privacy"),
+        (Tab::Video, "video", "Video / GIF"),
+        (Tab::Storage, "storage", "Storage"),
+        (Tab::About, "about", "About"),
     ];
 
     /// Searchable labels per tab (search box, U1).
     const KEYWORDS: [(Tab, &str); 10] = [
-        (Tab::General, "démarrage windows langue thème clair sombre"),
+        (
+            Tab::General,
+            "démarrage windows langue thème clair sombre startup language theme light dark",
+        ),
         (
             Tab::Capture,
-            "curseur délai minuteur format png jpeg webp qualité dossier nommage",
+            "curseur délai minuteur format png jpeg webp qualité dossier nommage cursor delay timer quality folder naming",
         ),
         (
             Tab::Shortcuts,
-            "raccourci impr écran printscreen touche kill switch",
+            "raccourci impr écran printscreen touche kill switch shortcut key",
         ),
         (
             Tab::Clipboard,
-            "presse-papiers référence chemin markdown wsl uri profil amis agent annoter",
+            "presse-papiers référence chemin markdown wsl uri profil amis agent annoter clipboard reference path profile friends annotate",
         ),
-        (Tab::Bundles, "bundle session dossier"),
+        (Tab::Bundles, "bundle session dossier folder"),
         (
             Tab::Agents,
-            "mcp agent claude codex cursor gemini grok connecter tester confirmation quota http",
+            "mcp agent claude codex cursor gemini grok connecter tester confirmation quota http connect test",
         ),
         (
             Tab::Security,
-            "sécurité denylist allowlist masquage ocr mot de passe zones secrets audit journal",
+            "sécurité denylist allowlist masquage ocr mot de passe zones secrets audit journal security masking password log",
         ),
-        (Tab::Video, "vidéo gif enregistrement"),
+        (Tab::Video, "vidéo gif enregistrement video recording"),
         (
             Tab::Storage,
-            "stockage rétention nettoyage purge jours taille",
+            "stockage rétention nettoyage purge jours taille storage retention cleanup days size",
         ),
-        (Tab::About, "version licence mises à jour"),
+        (Tab::About, "version licence mises à jour license updates"),
     ];
 
     struct Settings {
@@ -130,6 +134,7 @@ mod imp {
         let (handle, _) =
             ConfigHandle::open(root.join("config.toml")).map_err(|e| e.to_string())?;
         let cfg = handle.get();
+        crate::i18n::set(&cfg.general.language);
         let tab = tab
             .and_then(|t| TABS.iter().find(|x| x.1 == t).map(|x| x.0))
             .unwrap_or(Tab::General);
@@ -153,7 +158,7 @@ mod imp {
         };
         let opts = eframe::NativeOptions {
             viewport: egui::ViewportBuilder::default()
-                .with_title("PixTray - Settings")
+                .with_title(format!("PixTray - {}", t("Settings")))
                 .with_inner_size([980.0, 680.0])
                 .with_min_inner_size([760.0, 480.0]),
             ..Default::default()
@@ -223,11 +228,11 @@ mod imp {
             // Validate regexes before saving: a broken deny rule must
             // never silently disable the policy.
             if let Err(e) = pixtray_security::WindowPolicy::from_config(&self.cfg.security) {
-                self.status = format!("Règle invalide, non enregistrée : {e}");
+                self.status = tf("Invalid rule, not saved: {}", &[&e]);
                 return;
             }
             if let Err(e) = pixtray_security::Redactor::new(&self.cfg.security.redact) {
-                self.status = format!("Motif invalide, non enregistré : {e}");
+                self.status = tf("Invalid pattern, not saved: {}", &[&e]);
                 return;
             }
             if self.cfg.general.start_with_windows != self.saved.general.start_with_windows
@@ -239,9 +244,9 @@ mod imp {
             match self.handle.save(&self.cfg) {
                 Ok(()) => {
                     self.saved = self.cfg.clone();
-                    "Enregistré (appliqué immédiatement)".clone_into(&mut self.status);
+                    t("Saved (applied right away)").clone_into(&mut self.status);
                 }
-                Err(e) => self.status = format!("Échec d'enregistrement : {e}"),
+                Err(e) => self.status = tf("Could not save: {}", &[&e]),
             }
         }
 
@@ -258,11 +263,12 @@ mod imp {
             ui.add_space(6.0);
             ui.add(
                 egui::TextEdit::singleline(&mut self.search)
-                    .hint_text("Rechercher un réglage")
+                    .hint_text(t("Search a setting"))
                     .desired_width(f32::INFINITY),
             );
             ui.add_space(6.0);
             for (tab, _, label) in TABS {
+                let label = t(label);
                 if !self.visible(tab, label) {
                     continue;
                 }
@@ -271,10 +277,10 @@ mod imp {
                 }
             }
             ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
-                if ui.button("Réinitialiser tout").clicked()
+                if ui.button(t("Reset everything")).clicked()
                     && crate::win_ui::confirm(
                         "PixTray",
-                        "Remettre tous les réglages par défaut ? (le MCP repasse sur OFF)",
+                        t("Put every setting back to default? (MCP goes back to OFF)"),
                     )
                 {
                     self.cfg = Config::safe_defaults();
@@ -291,35 +297,41 @@ mod imp {
         fn general(&mut self, ui: &mut egui::Ui) {
             ui.checkbox(
                 &mut self.cfg.general.start_with_windows,
-                "Démarrer avec Windows",
+                t("Start with Windows"),
             );
-            egui::ComboBox::from_label("Langue")
+            egui::ComboBox::from_label(t("Language"))
                 .selected_text(if self.cfg.general.language == "en" {
                     "English"
-                } else {
+                } else if self.cfg.general.language == "fr" {
                     "Français"
+                } else {
+                    t("Same as Windows")
                 })
                 .show_ui(ui, |ui| {
+                    ui.selectable_value(
+                        &mut self.cfg.general.language,
+                        "system".into(),
+                        t("Same as Windows"),
+                    );
                     ui.selectable_value(&mut self.cfg.general.language, "fr".into(), "Français");
                     ui.selectable_value(&mut self.cfg.general.language, "en".into(), "English");
                 });
-            ui.label(egui::RichText::new("Traduction anglaise complète : v1 (U4).").weak());
-            egui::ComboBox::from_label("Thème")
+            egui::ComboBox::from_label(t("Theme"))
                 .selected_text(match self.cfg.general.theme.as_str() {
-                    "light" => "Clair",
-                    "dark" => "Sombre",
-                    _ => "Selon Windows",
+                    "light" => t("Light"),
+                    "dark" => t("Dark"),
+                    _ => t("Same as Windows"),
                 })
                 .show_ui(ui, |ui| {
                     ui.selectable_value(
                         &mut self.cfg.general.theme,
                         "system".into(),
-                        "Selon Windows",
+                        t("Same as Windows"),
                     );
-                    ui.selectable_value(&mut self.cfg.general.theme, "light".into(), "Clair");
-                    ui.selectable_value(&mut self.cfg.general.theme, "dark".into(), "Sombre");
+                    ui.selectable_value(&mut self.cfg.general.theme, "light".into(), t("Light"));
+                    ui.selectable_value(&mut self.cfg.general.theme, "dark".into(), t("Dark"));
                 });
-            egui::ComboBox::from_label("Journal (niveau)")
+            egui::ComboBox::from_label(t("Log level"))
                 .selected_text(self.cfg.logging.level.clone())
                 .show_ui(ui, |ui| {
                     for l in ["error", "warn", "info", "debug"] {
@@ -330,46 +342,49 @@ mod imp {
 
         fn capture(&mut self, ui: &mut egui::Ui) {
             let c = &mut self.cfg.capture;
-            ui.checkbox(&mut c.cursor, "Inclure le curseur");
-            ui.add(egui::Slider::new(&mut c.delay_s, 0..=10).text("Minuteur par défaut (s)"));
-            egui::ComboBox::from_label("Format")
+            ui.checkbox(&mut c.cursor, t("Include the cursor"));
+            ui.add(egui::Slider::new(&mut c.delay_s, 0..=10).text(t("Default timer (s)")));
+            egui::ComboBox::from_label(t("Format"))
                 .selected_text(c.format.clone())
                 .show_ui(ui, |ui| {
                     for f in ["png", "jpeg", "webp"] {
                         ui.selectable_value(&mut c.format, f.to_string(), f);
                     }
                 });
-            ui.add(egui::Slider::new(&mut c.quality, 1..=100).text("Qualité JPEG/WebP"));
+            ui.add(egui::Slider::new(&mut c.quality, 1..=100).text(t("JPEG/WebP quality")));
             ui.horizontal(|ui| {
-                ui.label("Dossier");
+                ui.label(t("Folder"));
                 ui.add(
                     egui::TextEdit::singleline(&mut c.folder)
-                        .hint_text("vide = dossier PixTray\\captures"),
+                        .hint_text(t("empty = PixTray folder\\captures")),
                 );
             });
             ui.horizontal(|ui| {
-                ui.label("Nommage");
+                ui.label(t("Naming"));
                 ui.add(
                     egui::TextEdit::singleline(&mut c.name_pattern)
                         .hint_text(pixtray_capture::DEFAULT_NAME_PATTERN),
                 );
             });
             ui.label(
-                egui::RichText::new("Variables : {date} {time} {app} {title} {w} {h} {id}").weak(),
+                egui::RichText::new(tf(
+                    "Variables: {}",
+                    &[&"{date} {time} {app} {title} {w} {h} {id}"],
+                ))
+                .weak(),
             );
-            ui.label(egui::RichText::new("Gel de l'écran pendant la sélection : v1.").weak());
         }
 
         fn shortcuts(&mut self, ui: &mut egui::Ui) {
             let s = &mut self.cfg.shortcuts;
             egui::Grid::new("keys").num_columns(2).show(ui, |ui| {
-                ui.label("Capture → image dans le presse-papiers");
+                ui.label(t("Capture → image on the clipboard"));
                 ui.text_edit_singleline(&mut s.capture_copy_image);
                 ui.end_row();
-                ui.label("Capture → fichier + référence (agent)");
+                ui.label(t("Capture → file + reference (agent)"));
                 ui.text_edit_singleline(&mut s.capture_copy_path);
                 ui.end_row();
-                ui.label("Couper l'accès des agents");
+                ui.label(t("Cut agent access"));
                 ui.text_edit_singleline(&mut s.agent_kill_switch);
                 ui.end_row();
             });
@@ -379,24 +394,24 @@ mod imp {
                 &s.agent_kill_switch,
             ] {
                 if !k.is_empty() && crate::hotkeys::parse(k).is_none() {
-                    ui.colored_label(egui::Color32::RED, format!("Raccourci invalide : {k}"));
+                    ui.colored_label(egui::Color32::RED, tf("Invalid shortcut: {}", &[k]));
                 }
             }
             ui.label(
-                egui::RichText::new(
-                    "Les raccourcis globaux sont réenregistrés au redémarrage de PixTray.",
-                )
+                egui::RichText::new(t(
+                    "Global shortcuts are registered again when PixTray restarts.",
+                ))
                 .weak(),
             );
         }
 
         fn clipboard(&mut self, ui: &mut egui::Ui) {
-            egui::ComboBox::from_label("Référence copiée pour l'agent")
+            egui::ComboBox::from_label(t("Reference copied for the agent"))
                 .selected_text(self.cfg.shortcuts.agent_ref.clone())
                 .show_ui(ui, |ui| {
                     for (v, l) in [
-                        ("path", "Chemin  C:\\...\\capture.png"),
-                        ("at", "@chemin"),
+                        ("path", t("Path  C:\\...\\capture.png")),
+                        ("at", t("@path")),
                         ("uri", "file:///C:/..."),
                         ("md", "Markdown ![](...)"),
                         ("wsl", "WSL /mnt/c/..."),
@@ -404,13 +419,13 @@ mod imp {
                         ui.selectable_value(&mut self.cfg.shortcuts.agent_ref, v.to_string(), l);
                     }
                 });
-            egui::ComboBox::from_label("Profil après capture (tray)")
+            egui::ComboBox::from_label(t("After-capture profile (tray)"))
                 .selected_text(self.cfg.profile.default.clone())
                 .show_ui(ui, |ui| {
                     for (v, l) in [
-                        ("amis", "Amis : image copiée"),
-                        ("agent", "Agent : fichier + référence"),
-                        ("annoter", "Annoter : ouvre l'éditeur"),
+                        ("amis", t("Friends: image copied")),
+                        ("agent", t("Agent: file + reference")),
+                        ("annoter", t("Annotate: opens the editor")),
                     ] {
                         ui.selectable_value(&mut self.cfg.profile.default, v.to_string(), l);
                     }
@@ -419,17 +434,15 @@ mod imp {
 
         fn bundles(&mut self, ui: &mut egui::Ui) {
             let dir = self.root.join("bundles");
-            ui.label(format!("Dossier : {}", dir.display()));
-            if ui.button("Ouvrir le dossier").clicked() {
+            ui.label(tf("Folder: {}", &[&dir.display()]));
+            if ui.button(t("Open the folder")).clicked() {
                 let _ = std::process::Command::new("explorer").arg(&dir).spawn();
             }
             match pixtray_bundle::active(&self.root) {
-                Some(d) => ui.label(format!("Session active : {}", d.display())),
-                None => ui.label("Aucune session active (tray > Démarrer une session bundle)."),
+                Some(d) => ui.label(tf("Active session: {}", &[&d.display()])),
+                None => ui.label(t("No active session (tray > Start a bundle session).")),
             };
-            ui.label(
-                egui::RichText::new("La rétention des bundles suit l'onglet Stockage.").weak(),
-            );
+            ui.label(egui::RichText::new(t("Bundles follow the Storage retention.")).weak());
         }
 
         fn agents(&mut self, ui: &mut egui::Ui) {
@@ -437,14 +450,16 @@ mod imp {
             if ui
                 .checkbox(
                     &mut on,
-                    egui::RichText::new("Autoriser les agents IA (MCP)").strong(),
+                    egui::RichText::new(t("Allow AI agents (MCP)")).strong(),
                 )
                 .changed()
             {
                 if on
                     && !crate::win_ui::confirm(
                         "PixTray",
-                        "Autoriser les agents IA à voir votre écran ?\n\nIls pourront capturer et lister les fenêtres, jamais cliquer ni taper.",
+                        t(
+                            "Allow AI agents to see your screen?\n\nThey can capture and list windows, never click or type.",
+                        ),
                     )
                 {
                     on = false;
@@ -452,13 +467,13 @@ mod imp {
                 self.cfg.mcp.enabled = on;
             }
             ui.label(
-                egui::RichText::new(
-                    "OFF par défaut. Tant que c'est OFF, chaque outil répond MCP_DISABLED.",
-                )
+                egui::RichText::new(t(
+                    "OFF by default. While it is OFF, every tool answers MCP_DISABLED.",
+                ))
                 .weak(),
             );
             ui.separator();
-            ui.heading("Connecter un agent");
+            ui.heading(t("Connect an agent"));
             let clients = connect::clients(&self.exe);
             egui::Grid::new("clients")
                 .num_columns(4)
@@ -466,11 +481,11 @@ mod imp {
                 .show(ui, |ui| {
                     for c in &clients {
                         ui.label(c.name);
-                        if !c.command.is_empty() && ui.button("Copier la commande").clicked() {
+                        if !c.command.is_empty() && ui.button(t("Copy the command")).clicked() {
                             match arboard::Clipboard::new()
                                 .and_then(|mut cb| cb.set_text(c.command.clone()))
                             {
-                                Ok(()) => self.status = format!("Commande {} copiée", c.name),
+                                Ok(()) => self.status = tf("{} command copied", &[&c.name]),
                                 Err(e) => self.status = e.to_string(),
                             }
                         } else if c.command.is_empty() {
@@ -478,7 +493,7 @@ mod imp {
                         }
                         if matches!(c.kind, connect::Kind::Command) {
                             ui.label("");
-                        } else if ui.button("Écrire la config…").clicked() {
+                        } else if ui.button(t("Write the config…")).clicked() {
                             match connect::plan(c, &self.exe) {
                                 Ok(p) => self.plan = Some(p),
                                 Err(e) => self.status = e,
@@ -489,42 +504,42 @@ mod imp {
                     }
                 });
             ui.horizontal(|ui| {
-                if ui.button("Tester (tools/list)").clicked() && self.test_rx.is_none() {
+                if ui.button(t("Test (tools/list)")).clicked() && self.test_rx.is_none() {
                     let (tx, rx) = channel();
                     let exe = self.exe.clone();
                     std::thread::spawn(move || {
                         let _ = tx.send(connect::test_server(&exe));
                     });
                     self.test_rx = Some(rx);
-                    "Test en cours…".clone_into(&mut self.status);
+                    t("Testing…").clone_into(&mut self.status);
                 }
                 if let Some(rx) = &self.test_rx
                     && let Ok(r) = rx.try_recv()
                 {
                     self.status = match r {
-                        Ok(n) => format!("pixtray mcp répond : {n} outils"),
-                        Err(e) => format!("Test échoué : {e}"),
+                        Ok(n) => tf("pixtray mcp answers: {} tools", &[&n]),
+                        Err(e) => tf("Test failed: {}", &[&e]),
                     };
                     self.test_rx = None;
                 }
             });
             ui.separator();
-            ui.heading("Confirmations");
+            ui.heading(t("Confirmations"));
             let cf = &mut self.cfg.security.confirm;
-            ui.checkbox(&mut cf.new_client, "Premier contact d'un nouveau client");
-            ui.checkbox(&mut cf.focus, "Mise au premier plan (focus_window)");
-            ui.checkbox(&mut cf.full_screen, "Capture de l'écran entier");
+            ui.checkbox(&mut cf.new_client, t("First contact from a new client"));
+            ui.checkbox(&mut cf.focus, t("Bring to front (focus_window)"));
+            ui.checkbox(&mut cf.full_screen, t("Full-screen capture"));
             ui.checkbox(
                 &mut self.cfg.security.notify_agent_captures,
-                "Notification à chaque capture d'un agent",
+                t("Notify on every agent capture"),
             );
             if !cf.always.is_empty() {
-                ui.label("Autorisations permanentes :");
+                ui.label(t("Permanent permissions:"));
                 let mut remove = None;
                 for (i, a) in cf.always.iter().enumerate() {
                     ui.horizontal(|ui| {
                         ui.label(a);
-                        if ui.small_button("Retirer").clicked() {
+                        if ui.small_button(t("Remove")).clicked() {
                             remove = Some(i);
                         }
                     });
@@ -535,63 +550,53 @@ mod imp {
             }
             ui.add(
                 egui::Slider::new(&mut self.cfg.security.captures_per_minute, 0..=120)
-                    .text("Captures par minute et par client (0 = illimité)"),
-            );
-            ui.separator();
-            ui.label(
-                egui::RichText::new("Transport HTTP local (127.0.0.1 + jeton) : v1 (M9).").weak(),
+                    .text(t("Captures per minute and per client (0 = unlimited)")),
             );
         }
 
         fn security(&mut self, ui: &mut egui::Ui) {
             let s = &mut self.cfg.security;
             ui.horizontal(|ui| {
-                ui.label("Mode");
-                ui.radio_value(&mut s.mode, "denylist".into(), "Denylist (tout sauf...)");
-                ui.radio_value(&mut s.mode, "allowlist".into(), "Allowlist stricte");
+                ui.label(t("Mode"));
+                ui.radio_value(&mut s.mode, "denylist".into(), t("Denylist (all but...)"));
+                ui.radio_value(&mut s.mode, "allowlist".into(), t("Strict allowlist"));
             });
             ui.label(
                 egui::RichText::new(
-                    "Toujours bloqués : gestionnaires de mots de passe, Sécurité Windows, fenêtres exclues de la capture, PixTray.",
+                    t("Always blocked: password managers, Windows Security, windows excluded from capture, PixTray."),
                 )
                 .weak(),
             );
             if s.mode == "allowlist" && parse_lines(&self.allow_proc).is_empty() {
                 ui.colored_label(
                     egui::Color32::from_rgb(230, 120, 0),
-                    "Allowlist vide : les agents ne verront aucune fenêtre.",
+                    t("Empty allowlist: agents will see no window."),
                 );
             }
             ui.columns(3, |cols| {
-                cols[0].label("Exe bloqués (un par ligne)");
+                cols[0].label(t("Blocked exe (one per line)"));
                 cols[0].add(egui::TextEdit::multiline(&mut self.deny_proc).desired_rows(5));
-                cols[1].label("Titres bloqués (regex)");
+                cols[1].label(t("Blocked titles (regex)"));
                 cols[1].add(egui::TextEdit::multiline(&mut self.deny_titles).desired_rows(5));
-                cols[2].label("Exe autorisés (allowlist)");
+                cols[2].label(t("Allowed exe (allowlist)"));
                 cols[2].add(egui::TextEdit::multiline(&mut self.allow_proc).desired_rows(5));
             });
             ui.separator();
-            ui.heading("Masquage automatique (copie envoyée à l'agent)");
+            ui.heading(t("Automatic masking (copy sent to the agent)"));
             let r = &mut self.cfg.security.redact;
-            ui.checkbox(&mut r.enabled, "Activé (l'agent ne peut pas le désactiver)");
-            ui.checkbox(
-                &mut r.ocr,
-                "OCR local pour trouver les secrets dans l'image",
-            );
-            ui.checkbox(
-                &mut r.password_fields,
-                "Champs mot de passe (UI Automation)",
-            );
-            ui.checkbox(&mut r.emails, "Adresses e-mail");
+            ui.checkbox(&mut r.enabled, t("On (the agent cannot turn it off)"));
+            ui.checkbox(&mut r.ocr, t("Local OCR to find secrets in the image"));
+            ui.checkbox(&mut r.password_fields, t("Password fields (UI Automation)"));
+            ui.checkbox(&mut r.emails, t("Email addresses"));
             ui.columns(2, |cols| {
-                cols[0].label("Motifs en plus (regex)");
+                cols[0].label(t("Extra patterns (regex)"));
                 cols[0].add(egui::TextEdit::multiline(&mut self.patterns).desired_rows(3));
-                cols[1].label("Exceptions (jamais masquées)");
+                cols[1].label(t("Exceptions (never masked)"));
                 cols[1].add(egui::TextEdit::multiline(&mut self.exceptions).desired_rows(3));
             });
-            ui.label(
-                "Zones toujours masquées (relatives à la fenêtre ; largeur 0 = toute la largeur) :",
-            );
+            ui.label(t(
+                "Areas always masked (relative to the window; width 0 = full width):",
+            ));
             let zones = &mut self.cfg.security.zones;
             let mut remove = None;
             egui::Grid::new("zones").num_columns(6).show(ui, |ui| {
@@ -611,7 +616,7 @@ mod imp {
                 zones.remove(i);
             }
             if ui
-                .button("Ajouter une zone (ex. barre d'URL de chrome.exe)")
+                .button(t("Add an area (e.g. the URL bar of chrome.exe)"))
                 .clicked()
             {
                 zones.push(ZoneRule {
@@ -623,13 +628,13 @@ mod imp {
                 });
             }
             ui.separator();
-            ui.heading("Journal d'audit des agents");
+            ui.heading(t("Agent audit log"));
             ui.horizontal(|ui| {
-                if ui.button("Rafraîchir").clicked() {
+                if ui.button(t("Refresh")).clicked() {
                     self.audit =
                         pixtray_security::AuditLog::new(&self.root.join("audit")).recent(100);
                 }
-                if ui.button("Ouvrir le dossier (export)").clicked() {
+                if ui.button(t("Open the folder (export)")).clicked() {
                     let _ = std::process::Command::new("explorer")
                         .arg(self.root.join("audit"))
                         .spawn();
@@ -642,8 +647,8 @@ mod imp {
                         .num_columns(5)
                         .striped(true)
                         .show(ui, |ui| {
-                            for h in ["Heure", "Client", "Outil", "Cible", "Résultat"] {
-                                ui.strong(h);
+                            for h in ["Time", "Client", "Tool", "Target", "Result"] {
+                                ui.strong(t(h));
                             }
                             ui.end_row();
                             for e in &self.audit {
@@ -657,7 +662,7 @@ mod imp {
                                 ui.label(&e.client);
                                 ui.label(&e.tool);
                                 ui.label(e.target_resolved.as_deref().unwrap_or(""));
-                                ui.label(format!("{} ({} masq.)", e.result, e.redactions_count));
+                                ui.label(tf("{} ({} masked)", &[&e.result, &e.redactions_count]));
                                 ui.end_row();
                             }
                         });
@@ -668,23 +673,26 @@ mod imp {
             let st = &mut self.cfg.storage;
             ui.add(
                 egui::Slider::new(&mut st.retention_days, 0..=365)
-                    .text("Garder les captures (jours, 0 = toujours)"),
+                    .text(t("Keep captures (days, 0 = forever)")),
             );
             let mut gib = (st.retention_max_bytes as f64 / 1_073_741_824.0) as f32;
             if ui
-                .add(egui::Slider::new(&mut gib, 0.0..=50.0).text("Taille max (Gio, 0 = illimité)"))
+                .add(
+                    egui::Slider::new(&mut gib, 0.0..=50.0)
+                        .text(t("Max size (GiB, 0 = unlimited)")),
+                )
                 .changed()
             {
                 st.retention_max_bytes = (f64::from(gib) * 1_073_741_824.0) as u64;
             }
-            ui.label(format!("Dossier : {}", self.root.display()));
+            ui.label(tf("Folder: {}", &[&self.root.display()]));
             ui.horizontal(|ui| {
-                if ui.button("Ouvrir").clicked() {
+                if ui.button(t("Open")).clicked() {
                     let _ = std::process::Command::new("explorer")
                         .arg(&self.root)
                         .spawn();
                 }
-                if ui.button("Nettoyer maintenant").clicked() {
+                if ui.button(t("Clean up now")).clicked() {
                     let policy = pixtray_store::RetentionPolicy {
                         max_age: (st.retention_days > 0).then(|| {
                             std::time::Duration::from_secs(u64::from(st.retention_days) * 86_400)
@@ -695,12 +703,11 @@ mod imp {
                     self.status = match pixtray_store::Store::open(&self.root)
                         .and_then(|s| s.purge(&policy))
                     {
-                        Ok(r) => format!(
-                            "Nettoyage : {} capture(s), {} Mo libérés",
-                            r.deleted_ids.len(),
-                            r.freed_bytes / 1_048_576
+                        Ok(r) => tf(
+                            "Cleanup: {} capture(s), {} MB freed",
+                            &[&r.deleted_ids.len(), &(r.freed_bytes / 1_048_576)],
                         ),
-                        Err(e) => format!("Nettoyage impossible : {e}"),
+                        Err(e) => tf("Cleanup failed: {}", &[&e]),
                     };
                 }
             });
@@ -708,11 +715,16 @@ mod imp {
 
         fn about(ui: &mut egui::Ui) {
             ui.heading(format!("PixTray {}", env!("CARGO_PKG_VERSION")));
-            ui.label("Capture d'écran Windows + serveur MCP local pour agents IA (lecture seule).");
-            ui.label("Licence : GPL-3.0-or-later. Licences des dépendances : cargo-deny en CI.");
-            ui.label("Aucune télémétrie, aucun appel réseau.");
-            ui.label("Mises à jour automatiques : v1 (P3), désactivables.");
-            ui.hyperlink_to("Code source", "https://github.com/OhLasFar/pixtray");
+            ui.label(t(
+                "Windows screenshots + a local MCP server for AI agents (read-only).",
+            ));
+            ui.label(t(
+                "License: GPL-3.0-or-later. Dependency licenses: cargo-deny in CI.",
+            ));
+            ui.label(t(
+                "No telemetry. The only network access is the update check on GitHub.",
+            ));
+            ui.hyperlink_to(t("Source code"), "https://github.com/OhLasFar/pixtray");
         }
 
         fn plan_dialog(&mut self, ctx: &egui::Context) {
@@ -721,13 +733,13 @@ mod imp {
             };
             let mut open = true;
             let mut decided = None;
-            egui::Window::new("Écrire la configuration")
+            egui::Window::new(t("Write the configuration"))
                 .open(&mut open)
                 .default_width(640.0)
                 .show(ctx, |ui| {
-                    ui.label(format!("Fichier : {}", plan.path.display()));
+                    ui.label(tf("File: {}", &[&plan.path.display()]));
                     if let Some(b) = &plan.backup {
-                        ui.label(format!("Sauvegarde d'abord : {}", b.display()));
+                        ui.label(tf("Backup first: {}", &[&b.display()]));
                     }
                     egui::ScrollArea::vertical()
                         .max_height(320.0)
@@ -735,10 +747,10 @@ mod imp {
                             ui.monospace(connect::diff(&plan.before, &plan.after));
                         });
                     ui.horizontal(|ui| {
-                        if ui.button("Écrire").clicked() {
+                        if ui.button(t("Write")).clicked() {
                             decided = Some(true);
                         }
-                        if ui.button("Annuler").clicked() {
+                        if ui.button(t("Cancel")).clicked() {
                             decided = Some(false);
                         }
                     });
@@ -746,8 +758,8 @@ mod imp {
             match decided {
                 Some(true) => {
                     self.status = match connect::apply(&plan) {
-                        Ok(()) => format!("Configuration écrite : {}", plan.path.display()),
-                        Err(e) => format!("Écriture impossible : {e}"),
+                        Ok(()) => tf("Configuration written: {}", &[&plan.path.display()]),
+                        Err(e) => tf("cannot write: {}", &[&e]),
                     };
                     self.plan = None;
                 }
@@ -765,7 +777,7 @@ mod imp {
                 .exact_size(210.0)
                 .show(ui, |ui| self.sidebar(ui));
             egui::CentralPanel::default().show(ui, |ui| {
-                let title = TABS.iter().find(|t| t.0 == self.tab).map_or("", |t| t.2);
+                let title = TABS.iter().find(|x| x.0 == self.tab).map_or("", |x| t(x.2));
                 ui.heading(title);
                 ui.separator();
                 egui::ScrollArea::vertical().show(ui, |ui| match self.tab {
@@ -777,7 +789,9 @@ mod imp {
                     Tab::Agents => self.agents(ui),
                     Tab::Security => self.security(ui),
                     Tab::Video => {
-                        ui.label("Enregistrement GIF / vidéo : v1 (section 7).");
+                        ui.label(t(
+                            "GIF and video recording: from the bar of the capture overlay.",
+                        ));
                     }
                     Tab::Storage => self.storage(ui),
                     Tab::About => Self::about(ui),

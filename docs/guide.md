@@ -104,6 +104,11 @@ one or many images or references, make a bundle, open the viewer
 (double click). Ctrl / Shift select several; drag onto a folder to move.
 Folders are real folders under `%LOCALAPPDATA%\PixTray\captures`.
 
+Keyboard: arrows move between thumbnails, Space selects, Enter opens the
+viewer, Shift+F10 opens the menu, Delete deletes (after asking). Every
+control has a name for screen readers such as Narrator. Theme: Settings >
+General > Theme (light, dark, or like Windows).
+
 ## PixTray Studio
 
 The editor (Annotate in the gallery, the tray menu, or the Annotate

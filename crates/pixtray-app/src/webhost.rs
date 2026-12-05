@@ -253,7 +253,59 @@ pub fn destroy() {
     }
 }
 
+/// Light or dark title bar (U4: follows the page theme).
+fn title_bar(hwnd: HWND, light: bool) {
+    let dark: i32 = i32::from(!light);
+    // SAFETY: our own window; the attribute is a 4-byte BOOL.
+    unsafe {
+        let _ = windows::Win32::Graphics::Dwm::DwmSetWindowAttribute(
+            hwnd,
+            windows::Win32::Graphics::Dwm::DWMWA_USE_IMMERSIVE_DARK_MODE,
+            (&raw const dark).cast(),
+            4,
+        );
+    }
+}
+
+/// The page switched theme (`{"type":"theme","light":bool}`): match the
+/// title bar and the background shown while resizing.
+fn on_theme(light: bool) {
+    let h = HWND_V.with(std::cell::Cell::get);
+    if h != 0 {
+        title_bar(HWND(h as *mut _), light);
+    }
+    HOST.with(|h| {
+        if let Some(h) = h.borrow().as_ref()
+            && let Ok(c2) = h.controller.cast::<ICoreWebView2Controller2>()
+        {
+            // SAFETY: plain setter on our controller, UI thread.
+            unsafe {
+                let _ = c2.SetDefaultBackgroundColor(background(light));
+            }
+        }
+    });
+}
+
+fn background(light: bool) -> COREWEBVIEW2_COLOR {
+    if light {
+        COREWEBVIEW2_COLOR {
+            A: 255,
+            R: 0xf6,
+            G: 0xf3,
+            B: 0xf7,
+        }
+    } else {
+        COREWEBVIEW2_COLOR {
+            A: 255,
+            R: 0x09,
+            G: 0x08,
+            B: 0x0b,
+        }
+    }
+}
+
 fn create_window(spec: &Spec) -> Option<HWND> {
+    let light = crate::win_ui::light_theme_setting();
     // The class name must outlive the registration: leak it (one per
     // process).
     let class: &'static [u16] = Box::leak(wide(spec.class).into_boxed_slice());
@@ -272,7 +324,7 @@ fn create_window(spec: &Spec) -> Option<HWND> {
                 .unwrap_or_default(),
             // Page background: no white flash before the first paint.
             hbrBackground: windows::Win32::Graphics::Gdi::CreateSolidBrush(
-                windows::Win32::Foundation::COLORREF(0x000b_0809),
+                windows::Win32::Foundation::COLORREF(if light { 0x00f7_f3f6 } else { 0x000b_0809 }),
             ),
             ..Default::default()
         };
@@ -294,13 +346,7 @@ fn create_window(spec: &Spec) -> Option<HWND> {
             None,
         )
         .ok()?;
-        let dark: i32 = 1;
-        let _ = windows::Win32::Graphics::Dwm::DwmSetWindowAttribute(
-            hwnd,
-            windows::Win32::Graphics::Dwm::DWMWA_USE_IMMERSIVE_DARK_MODE,
-            (&raw const dark).cast(),
-            4,
-        );
+        title_bar(hwnd, light);
         let _ = ShowWindow(hwnd, if spec.maximized { SW_MAXIMIZE } else { SW_SHOW });
         let _ = SetForegroundWindow(hwnd);
         Some(hwnd)
@@ -372,12 +418,7 @@ fn attach(hwnd: HWND, controller: ICoreWebView2Controller) -> windows::core::Res
     // SAFETY: see module docs; every interface is used on this thread.
     unsafe {
         if let Ok(c2) = controller.cast::<ICoreWebView2Controller2>() {
-            let _ = c2.SetDefaultBackgroundColor(COREWEBVIEW2_COLOR {
-                A: 255,
-                R: 0x09,
-                G: 0x08,
-                B: 0x0b,
-            });
+            let _ = c2.SetDefaultBackgroundColor(background(crate::win_ui::light_theme_setting()));
         }
         let webview = controller.CoreWebView2()?;
         let settings = webview.Settings()?;
@@ -439,6 +480,12 @@ fn attach(hwnd: HWND, controller: ICoreWebView2Controller) -> windows::core::Res
                     let mut json = PWSTR::null();
                     args.WebMessageAsJson(&raw mut json)?;
                     let json = take_pwstr(json);
+                    if let Ok(v) = serde_json::from_str::<Value>(&json)
+                        && v["type"] == "theme"
+                    {
+                        on_theme(v["light"].as_bool().unwrap_or(false));
+                        return Ok(());
+                    }
                     SPEC.with(|s| {
                         if let Some(s) = s.borrow().as_ref() {
                             (s.on_message)(&json);

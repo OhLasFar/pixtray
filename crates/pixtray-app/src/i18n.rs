@@ -503,6 +503,290 @@ const FR: &[(&str, &str)] = &[
     ("too many objects", "trop d'objets"),
     ("cannot write: {}", "écriture impossible : {}"),
     ("image without a folder", "image sans dossier"),
+    // no-WebView2 fallbacks: egui settings, winit editor (U4)
+    ("General", "Général"),
+    ("Shortcuts", "Raccourcis"),
+    ("Clipboard & agent", "Presse-papiers & agent"),
+    ("Security & privacy", "Sécurité & vie privée"),
+    ("Video / GIF", "Vidéo / GIF"),
+    ("Storage", "Stockage"),
+    ("About", "À propos"),
+    ("Capture", "Capture"),
+    ("Bundles", "Bundles"),
+    ("Agents (MCP)", "Agents (MCP)"),
+    (
+        "Saved (applied right away)",
+        "Enregistré (appliqué immédiatement)",
+    ),
+    ("Search a setting", "Rechercher un réglage"),
+    ("Reset everything", "Réinitialiser tout"),
+    (
+        "Put every setting back to default? (MCP goes back to OFF)",
+        "Remettre tous les réglages par défaut ? (le MCP repasse sur OFF)",
+    ),
+    ("Start with Windows", "Démarrer avec Windows"),
+    ("Language", "Langue"),
+    ("Same as Windows", "Selon Windows"),
+    ("Theme", "Thème"),
+    ("Light", "Clair"),
+    ("Dark", "Sombre"),
+    ("Log level", "Niveau du journal"),
+    ("Include the cursor", "Inclure le curseur"),
+    ("Default timer (s)", "Minuteur par défaut (s)"),
+    ("Format", "Format"),
+    ("JPEG/WebP quality", "Qualité JPEG/WebP"),
+    ("Folder", "Dossier"),
+    (
+        "empty = PixTray folder\\captures",
+        "vide = dossier PixTray\\captures",
+    ),
+    ("Naming", "Nommage"),
+    ("Variables: {}", "Variables : {}"),
+    (
+        "Capture → image on the clipboard",
+        "Capture → image dans le presse-papiers",
+    ),
+    (
+        "Capture → file + reference (agent)",
+        "Capture → fichier + référence (agent)",
+    ),
+    ("Cut agent access", "Couper l'accès des agents"),
+    (
+        "Global shortcuts are registered again when PixTray restarts.",
+        "Les raccourcis globaux sont réenregistrés au redémarrage de PixTray.",
+    ),
+    (
+        "Reference copied for the agent",
+        "Référence copiée pour l'agent",
+    ),
+    ("Path  C:\\...\\capture.png", "Chemin  C:\\...\\capture.png"),
+    ("@path", "@chemin"),
+    (
+        "After-capture profile (tray)",
+        "Profil après capture (tray)",
+    ),
+    ("Friends: image copied", "Amis : image copiée"),
+    ("Agent: file + reference", "Agent : fichier + référence"),
+    ("Annotate: opens the editor", "Annoter : ouvre l'éditeur"),
+    ("Folder: {}", "Dossier : {}"),
+    ("Open the folder", "Ouvrir le dossier"),
+    ("Active session: {}", "Session active : {}"),
+    (
+        "No active session (tray > Start a bundle session).",
+        "Aucune session active (tray > Démarrer une session bundle).",
+    ),
+    (
+        "Bundles follow the Storage retention.",
+        "La rétention des bundles suit l'onglet Stockage.",
+    ),
+    ("Allow AI agents (MCP)", "Autoriser les agents IA (MCP)"),
+    (
+        "Allow AI agents to see your screen?\n\nThey can capture and list windows, never click or type.",
+        "Autoriser les agents IA à voir votre écran ?\n\nIls pourront capturer et lister les fenêtres, jamais cliquer ni taper.",
+    ),
+    (
+        "OFF by default. While it is OFF, every tool answers MCP_DISABLED.",
+        "OFF par défaut. Tant que c'est OFF, chaque outil répond MCP_DISABLED.",
+    ),
+    ("Connect an agent", "Connecter un agent"),
+    ("Copy the command", "Copier la commande"),
+    ("{} command copied", "Commande {} copiée"),
+    ("Write the config…", "Écrire la config…"),
+    ("Test (tools/list)", "Tester (tools/list)"),
+    ("Testing…", "Test en cours…"),
+    ("Confirmations", "Confirmations"),
+    (
+        "First contact from a new client",
+        "Premier contact d'un nouveau client",
+    ),
+    (
+        "Bring to front (focus_window)",
+        "Mise au premier plan (focus_window)",
+    ),
+    ("Full-screen capture", "Capture de l'écran entier"),
+    (
+        "Notify on every agent capture",
+        "Notification à chaque capture d'un agent",
+    ),
+    ("Permanent permissions:", "Autorisations permanentes :"),
+    ("Remove", "Retirer"),
+    (
+        "Captures per minute and per client (0 = unlimited)",
+        "Captures par minute et par client (0 = illimité)",
+    ),
+    ("Mode", "Mode"),
+    ("Denylist (all but...)", "Denylist (tout sauf...)"),
+    ("Strict allowlist", "Allowlist stricte"),
+    (
+        "Always blocked: password managers, Windows Security, windows excluded from capture, PixTray.",
+        "Toujours bloqués : gestionnaires de mots de passe, Sécurité Windows, fenêtres exclues de la capture, PixTray.",
+    ),
+    (
+        "Empty allowlist: agents will see no window.",
+        "Allowlist vide : les agents ne verront aucune fenêtre.",
+    ),
+    ("Blocked exe (one per line)", "Exe bloqués (un par ligne)"),
+    ("Blocked titles (regex)", "Titres bloqués (regex)"),
+    ("Allowed exe (allowlist)", "Exe autorisés (allowlist)"),
+    (
+        "Automatic masking (copy sent to the agent)",
+        "Masquage automatique (copie envoyée à l'agent)",
+    ),
+    (
+        "On (the agent cannot turn it off)",
+        "Activé (l'agent ne peut pas le désactiver)",
+    ),
+    (
+        "Local OCR to find secrets in the image",
+        "OCR local pour trouver les secrets dans l'image",
+    ),
+    (
+        "Password fields (UI Automation)",
+        "Champs mot de passe (UI Automation)",
+    ),
+    ("Email addresses", "Adresses e-mail"),
+    ("Extra patterns (regex)", "Motifs en plus (regex)"),
+    ("Exceptions (never masked)", "Exceptions (jamais masquées)"),
+    (
+        "Areas always masked (relative to the window; width 0 = full width):",
+        "Zones toujours masquées (relatives à la fenêtre ; largeur 0 = toute la largeur) :",
+    ),
+    (
+        "Add an area (e.g. the URL bar of chrome.exe)",
+        "Ajouter une zone (ex. barre d'URL de chrome.exe)",
+    ),
+    ("Agent audit log", "Journal d'audit des agents"),
+    ("Refresh", "Rafraîchir"),
+    ("Open the folder (export)", "Ouvrir le dossier (export)"),
+    ("Time", "Heure"),
+    ("Client", "Client"),
+    ("Tool", "Outil"),
+    ("Target", "Cible"),
+    ("Result", "Résultat"),
+    ("{} ({} masked)", "{} ({} masq.)"),
+    (
+        "Keep captures (days, 0 = forever)",
+        "Garder les captures (jours, 0 = toujours)",
+    ),
+    (
+        "Max size (GiB, 0 = unlimited)",
+        "Taille max (Gio, 0 = illimité)",
+    ),
+    ("Open", "Ouvrir"),
+    ("Clean up now", "Nettoyer maintenant"),
+    (
+        "Cleanup: {} capture(s), {} MB freed",
+        "Nettoyage : {} capture(s), {} Mo libérés",
+    ),
+    (
+        "Windows screenshots + a local MCP server for AI agents (read-only).",
+        "Capture d'écran Windows + serveur MCP local pour agents IA (lecture seule).",
+    ),
+    (
+        "License: GPL-3.0-or-later. Dependency licenses: cargo-deny in CI.",
+        "Licence : GPL-3.0-or-later. Licences des dépendances : cargo-deny en CI.",
+    ),
+    (
+        "No telemetry. The only network access is the update check on GitHub.",
+        "Aucune télémétrie. Le seul accès réseau est la vérification des mises à jour sur GitHub.",
+    ),
+    ("Source code", "Code source"),
+    ("Write the configuration", "Écrire la configuration"),
+    ("File: {}", "Fichier : {}"),
+    ("Backup first: {}", "Sauvegarde d'abord : {}"),
+    ("Write", "Écrire"),
+    ("Cancel", "Annuler"),
+    ("Configuration written: {}", "Configuration écrite : {}"),
+    (
+        "GIF and video recording: from the bar of the capture overlay.",
+        "Enregistrement GIF et vidéo : depuis la barre de la zone de capture.",
+    ),
+    ("Select", "Sélection"),
+    ("Pen", "Stylo"),
+    ("Highlighter", "Surligneur"),
+    ("Eraser", "Gomme"),
+    ("Rectangle", "Rectangle"),
+    ("Ellipse", "Ellipse"),
+    ("Line", "Ligne"),
+    ("Arrow", "Flèche"),
+    ("Text", "Texte"),
+    ("Blur", "Flou"),
+    ("Pixelate", "Pixels"),
+    ("Redact", "Masque"),
+    ("Step", "Étape"),
+    ("Crop", "Recadrer"),
+    ("Colour {} ({})", "Couleur {} ({})"),
+    ("Custom colour (9)", "Couleur perso (9)"),
+    ("Fill", "Remplir"),
+    (
+        "Fill rectangle / ellipse (F)",
+        "Remplissage rect/ellipse (F)",
+    ),
+    ("Width − ([)", "Épaisseur − ([)"),
+    ("Width + (])", "Épaisseur + (])"),
+    ("Undo", "Annuler"),
+    ("Undo (Ctrl+Z)", "Annuler (Ctrl+Z)"),
+    ("Redo", "Rétablir"),
+    ("Redo (Ctrl+Y)", "Rétablir (Ctrl+Y)"),
+    ("Rotate 90° (Ctrl+R)", "Rotation 90° (Ctrl+R)"),
+    ("Mirror", "Miroir"),
+    (
+        "Mirror horizontally (Ctrl+Shift+R)",
+        "Miroir horizontal (Ctrl+Shift+R)",
+    ),
+    ("Size", "Taille"),
+    ("Resize 100/75/50/25 %", "Redimensionner 100/75/50/25 %"),
+    ("Copy", "Copier"),
+    ("Copy the image (Ctrl+C)", "Copier l'image (Ctrl+C)"),
+    ("Path", "Chemin"),
+    (
+        "Copy the path (Ctrl+Shift+C)",
+        "Copier le chemin (Ctrl+Shift+C)",
+    ),
+    ("Save", "Sauver"),
+    (
+        "Save next to the capture (Ctrl+S)",
+        "Sauver à côté de la capture (Ctrl+S)",
+    ),
+    ("Save as", "Sauver sous"),
+    ("Save as (Ctrl+Shift+S)", "Sauver sous (Ctrl+Shift+S)"),
+    ("Bundle", "Bundle"),
+    (
+        "Add to the active bundle (Ctrl+B)",
+        "Ajouter au bundle actif (Ctrl+B)",
+    ),
+    ("Agent", "Agent"),
+    (
+        "Send to the agent: bundle + reference (Ctrl+Enter)",
+        "Envoyer à l'agent : bundle + référence (Ctrl+Entrée)",
+    ),
+    ("Auto copy", "Copie auto"),
+    ("Copy on every change", "Copier à chaque modification"),
+    (" · mirror", " · miroir"),
+    ("width", "épaisseur"),
+    ("from", "de"),
+    (
+        " · typing: Enter = new line, Esc / click = done",
+        " · saisie : Entrée = nouvelle ligne, Échap / clic = valider",
+    ),
+    (" · modified", " · modifié"),
+    (
+        "Rotation applied on export",
+        "Rotation appliquée à l'export",
+    ),
+    ("Mirror applied on export", "Miroir appliqué à l'export"),
+    ("Path copied: {}", "Chemin copié : {}"),
+    ("Sent to the agent: {}", "Envoyé à l'agent : {}"),
+    ("Auto copy on", "Copie auto activée"),
+    ("Auto copy off", "Copie auto désactivée"),
+    ("Export size: {} %", "Taille d'export : {} %"),
+    ("Bundle updated", "Bundle mis à jour"),
+    ("Failed: {}", "Échec : {}"),
+    ("No step to copy", "Aucune étape à copier"),
+    (
+        "Some annotations were not exported. Close anyway?",
+        "Des annotations n'ont pas été exportées. Fermer quand même ?",
+    ),
 ];
 
 #[cfg(test)]
@@ -524,6 +808,155 @@ mod tests {
                 "em dash in {en:?}"
             );
         }
+    }
+
+    /// The string literal starting at `s[0] == '"'`, unescaped, and the
+    /// rest after its closing quote.
+    fn literal(s: &str, quote: char) -> Option<(String, &str)> {
+        let mut out = String::new();
+        let mut it = s.char_indices().skip(1);
+        while let Some((i, c)) = it.next() {
+            match c {
+                '\\' => match it.next()?.1 {
+                    'n' => out.push('\n'),
+                    'u' => {
+                        // JS \uXXXX
+                        let hex: String = (0..4).filter_map(|_| it.next().map(|x| x.1)).collect();
+                        out.push(char::from_u32(u32::from_str_radix(&hex, 16).ok()?)?);
+                    }
+                    e => out.push(e),
+                },
+                c if c == quote => return Some((out, &s[i + 1..])),
+                c => out.push(c),
+            }
+        }
+        None
+    }
+
+    /// U4: every `t("...")` / `tf("...")` in this crate has a French row.
+    #[test]
+    fn every_rust_string_is_translated() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut missing = Vec::new();
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|e| e != "rs") {
+                continue;
+            }
+            let src = std::fs::read_to_string(&path).unwrap();
+            // Test modules use their own strings.
+            let src = src.split("#[cfg(test)]").next().unwrap_or("");
+            for (i, _) in src.match_indices('(') {
+                let before = &src[..i];
+                let name = before
+                    .rsplit(|c: char| !(c.is_alphanumeric() || c == '_'))
+                    .next()
+                    .unwrap_or("");
+                if !matches!(name, "t" | "tf" | "tr") {
+                    continue;
+                }
+                let prev = before[..before.len() - name.len()].chars().last();
+                if prev.is_some_and(|c| c == '.' || c.is_alphanumeric()) {
+                    continue;
+                }
+                let arg = src[i + 1..].trim_start();
+                if !arg.starts_with('"') {
+                    continue;
+                }
+                if let Some((lit, _)) = literal(arg, '"')
+                    && !table().contains_key(lit.as_str())
+                {
+                    missing.push(format!("{}: {lit:?}", path.file_name().unwrap().display()));
+                }
+            }
+        }
+        assert!(missing.is_empty(), "not in FR:\n{}", missing.join("\n"));
+    }
+
+    /// U4: every French string of the web pages has an English entry
+    /// (`web/i18n.js`), apart from the templates its regex rows cover.
+    #[test]
+    fn every_web_string_is_translated() {
+        // Built at run time, matched by the RX / HTML_RX rows of i18n.js.
+        const DYNAMIC: &[&str] = &[
+            "Copier ${ids.length} références",
+            "Le dossier et <b>ses ${f ? f.count : 0} capture(s)</b> sont supprimés du disque.",
+            "${n} sélectionnées",
+            "Appuie sur ${C.shortcuts.capture_copy_image || 'Impr écran'} (image) ou ${C.shortcuts.capture_copy_path || 'Ctrl+Impr écran'} (référence agent).",
+            "Dernière vérification :",
+            "Écrire la config de",
+            "<br>Sauvegarde d’abord : ${esc(m.backup)}",
+            "Étape ${o.n} : ce que l'agent doit savoir (Entrée = valider)",
+            "Prochaine étape : ${nextStep()} · clic = badge, glisser = badge + cadre, double-clic = commentaire",
+            "Étape ${o.n}",
+            "sélection <b>${Math.round(b.x)},${Math.round(b.y)}</b> · <b>${Math.round(b.w)}×${Math.round(b.h)}</b>",
+            // Not translated on purpose.
+            "Français",
+            "«",
+            "»",
+        ];
+        let js = include_str!("web/i18n.js");
+        // The regex rows hold lone quotes: keep the two tables only.
+        let js = format!(
+            "{}{}",
+            &js[..js.find("const RX").unwrap_or(js.len())],
+            js.find("const HTML_EN")
+                .map_or("", |a| &js[a..js.find("const HTML_RX").unwrap_or(js.len())])
+        );
+        let mut keys = std::collections::HashSet::new();
+        let mut rest = js.as_str();
+        while let Some(i) = rest.find('\'') {
+            match literal(&rest[i..], '\'') {
+                Some((lit, after)) => {
+                    if after.trim_start().starts_with(':') {
+                        keys.insert(lit);
+                    }
+                    rest = after;
+                }
+                None => break,
+            }
+        }
+        let french = |s: &str| s.chars().any(|c| "éèêàçùâîôûœ’«»ÉÀ".contains(c));
+        let mut missing = Vec::new();
+        for (name, page) in [
+            ("app.html", include_str!("web/app.html")),
+            ("studio.html", include_str!("web/studio.html")),
+        ] {
+            let body = &page[page.find("</style>").unwrap_or(0)..];
+            let mut found = Vec::new();
+            let mut rest = body;
+            while let Some(i) = rest.find(['\'', '`', '>']) {
+                let q = rest[i..].chars().next().unwrap_or('>');
+                let close = if q == '>' { '<' } else { q };
+                let tail = &rest[i..];
+                // Markup text runs up to the next tag; quotes up to the
+                // closing quote on the same line.
+                let end = tail[1..].find([close, '\n']).map(|e| e + 1);
+                match end {
+                    Some(e) if tail[e..].starts_with(close) => {
+                        let lit = if q == '>' {
+                            tail[1..e].to_string()
+                        } else {
+                            literal(&tail[..=e], q).map_or_else(String::new, |l| l.0)
+                        };
+                        found.push(lit);
+                        rest = &tail[if q == '>' { e } else { e + 1 }..];
+                    }
+                    _ => rest = &tail[1..],
+                }
+            }
+            for lit in found {
+                let k = lit.trim();
+                if french(k) && !keys.contains(k) && !DYNAMIC.contains(&k) && !k.contains('{') {
+                    missing.push(format!("{name}: {k}"));
+                }
+            }
+        }
+        assert!(
+            missing.is_empty(),
+            "not in web/i18n.js:\n{}",
+            missing.join("\n")
+        );
     }
 
     #[test]

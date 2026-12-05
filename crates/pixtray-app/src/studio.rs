@@ -145,6 +145,7 @@ fn on_message(json: &str) {
                     "image_url": format!("https://{HOST}/{}", url_escape(&name)),
                     "doc": s.doc,
                     "lang": crate::i18n::code(),
+                    "light": crate::win_ui::light_theme_setting(),
                 }));
             }
         }),

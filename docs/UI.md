@@ -22,7 +22,14 @@ tokens and components; if something does not fit, extend this file first.
 | `--dp-ice` | `#ffb3da` | info, links |
 | `--dp-ok` `--dp-warn` `--dp-danger` | `#34d399` `#fbbf24` `#f43f5e` | statuses |
 
-Dark only. Fonts: Figtree (text), Syne (titles), JetBrains Mono (labels,
+Themes (U4): dark (above), light, or the Windows app mode (Settings >
+General > Theme, default). The light theme keeps the same roles with AA
+colours (`--dp-primary` `#be0065`, `--dp-muted` `#5f5367` on `#f6f3f7` /
+white); the lightbox and the overlays drawn on thumbnails stay dark. The
+page sets `data-theme` on `<html>` and posts `{type: "theme"}` so the
+host matches the title bar. Studio follows the same setting.
+
+Fonts: Figtree (text), Syne (titles), JetBrains Mono (labels,
 numbers), embedded as data URIs (licences in
 `crates/pixtray-app/src/web/fonts/OFL.txt`). Static background (glow + 48 px
 grid), no background animation.
@@ -37,7 +44,23 @@ English and French. Rust strings are English with a French table
 (`i18n.rs`); the pages keep French source strings translated by
 `web/i18n.js` (exact strings, rules for dynamic text, markup through
 `I18N.html`). The language follows Windows unless set in Settings >
-General.
+General. Two tests keep it complete: `every_rust_string_is_translated`
+(every `t("...")` has a French row) and `every_web_string_is_translated`
+(every French string of the pages has an English entry).
+
+## Accessibility (U4)
+
+- Every control has a name for Narrator: rows name their field, icon
+  buttons carry a title, gallery tiles are `option`s (name, app, size) in
+  a multi-select `listbox` per day.
+- Keyboard: Tab moves through the page; in the gallery, arrows move
+  between tiles, Space selects (Ctrl+Space adds), Enter opens the viewer,
+  the Menu key or Shift+F10 opens the tile or folder menu; menus take
+  arrows, Home, End, Escape. Dialogs and the viewer are modal: focus
+  stays inside and goes back where it was on close.
+- Text contrast is AA in both themes (checked with an audit over every
+  page, menu, dialog and the viewer); `prefers-reduced-motion` turns
+  animations off, Windows high contrast (`forced-colors`) keeps borders.
 
 ## Pages
 
