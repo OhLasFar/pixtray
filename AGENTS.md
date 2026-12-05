@@ -104,7 +104,7 @@ Asana skills every agent reads (Devin, Claude Code, Cursor, Grok):
   commit whose CI is green; `.github/workflows/release.yml` builds and
   publishes `pixtray.exe`, the zip and `SHA256SUMS.txt` (read by the
   auto-update).
-- MCP: `pixtray mcp` (rmcp 3.11), 22 tools in `pixtray-mcp/src/tools.rs`,
+- MCP: `pixtray mcp` (rmcp 3.11), 22 tools in `pixtray-mcp/src/tools.rs` (stdio, or local HTTP with a token: `pixtray-mcp/src/http.rs`, M9),
   execution + policy in `pixtray-app/src/agent.rs`.
 - Shipped since the MVP: gallery (`gallery.rs`), PixTray Studio, Auto
   profile, clickable toasts, annotate the clipboard, annotatable bundles,

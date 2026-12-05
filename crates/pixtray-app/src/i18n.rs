@@ -357,6 +357,19 @@ const FR: &[(&str, &str)] = &[
         "cannot start the installer ({})",
         "impossible de lancer l'installeur ({})",
     ),
+    // MCP over HTTP (M9)
+    (
+        "Command copied (it contains the token: keep it private)",
+        "Commande copiée (elle contient le jeton : garde-la privée)",
+    ),
+    (
+        "Turn HTTP on first: the token is made then",
+        "Active d'abord l'accès HTTP : le jeton est créé à ce moment",
+    ),
+    (
+        "New token: update your clients",
+        "Nouveau jeton : mets à jour tes clients",
+    ),
     // agent recordings (M10)
     ("PixTray: recording", "PixTray : enregistrement"),
     (

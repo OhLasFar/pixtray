@@ -6,6 +6,13 @@
 (() => {
 'use strict';
 const EN = {
+  // MCP over HTTP (M9)
+  'Accès HTTP (URL)': 'HTTP access (URL)',
+  'Pour les clients qui veulent une URL, ou un agent dans WSL ou un conteneur. Seulement sur 127.0.0.1, avec un jeton secret. OFF par défaut.': 'For clients that want a URL, or an agent in WSL or a container. 127.0.0.1 only, with a secret token. OFF by default.',
+  'Nouveau jeton': 'New token', 'Créer un nouveau jeton ?': 'Create a new token?',
+  'Les clients configurés avec l’ancien jeton seront refusés jusqu’à ce que tu leur donnes le nouveau.': 'Clients set up with the old token are refused until you give them the new one.',
+  'en écoute': 'listening', 'arrêté': 'stopped', 'Serveur HTTP': 'HTTP server', 'Désactivé.': 'Off.', 'Port': 'Port',
+  'Sur 127.0.0.1 uniquement. Change-le si un autre programme l’utilise.': 'On 127.0.0.1 only. Change it if another program uses it.',
   // welcome (U2)
   'Bienvenue dans PixTray': 'Welcome to PixTray', 'Bienvenue': 'Welcome',
   'PixTray vit dans le tray, près de l’horloge. Deux raccourcis suffisent :': 'PixTray lives in the tray, next to the clock. Two shortcuts are all you need:',

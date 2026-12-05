@@ -11,6 +11,7 @@
 
 pub mod docs;
 mod helper;
+pub mod http;
 pub mod server;
 pub mod tools;
 

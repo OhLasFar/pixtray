@@ -231,6 +231,7 @@ fn state_json(app: &App) -> Value {
         "update": crate::update::load(),
         "version": env!("CARGO_PKG_VERSION"),
         "prtsc_snipping": crate::win_ui::print_screen_opens_snipping(),
+        "http": ipc_call("mcp.http_status").unwrap_or_else(|_| json!({"state": "unknown"})),
         "default_agent_apps": pixtray_core::DEFAULT_AGENT_APPS,
         "default_name_pattern": pixtray_capture::DEFAULT_NAME_PATTERN,
         "thumb_host": format!("https://{THUMB_HOST}/"),
@@ -273,6 +274,10 @@ enum Msg {
     Ready,
     /// U2: turn off Windows' "Print Screen opens the Snipping Tool".
     ReclaimPrtsc,
+    /// M9: copy the HTTP client command, token included (never shown).
+    HttpCopy,
+    /// M9: new HTTP token.
+    HttpRegen,
     Refresh,
     Apply {
         config: Value,
@@ -396,6 +401,34 @@ fn handle(app: &App, msg: Msg) {
             post(&json!({ "type": "state", "state": state_json(app), "goto": app.pending }));
         }
         Msg::Refresh => post(&json!({ "type": "state", "state": state_json(app) })),
+        Msg::HttpCopy => match crate::mcp_http::client_command(&app.handle) {
+            Some(cmd) => {
+                if ok_or_toast(
+                    arboard::Clipboard::new()
+                        .and_then(|mut c| c.set_text(cmd))
+                        .map_err(|e| e.to_string()),
+                )
+                .is_some()
+                {
+                    toast(
+                        true,
+                        crate::i18n::t("Command copied (it contains the token: keep it private)"),
+                    );
+                }
+            }
+            None => toast(
+                false,
+                crate::i18n::t("Turn HTTP on first: the token is made then"),
+            ),
+        },
+        Msg::HttpRegen => match crate::mcp_http::regenerate(&app.handle) {
+            Ok(()) => {
+                std::thread::sleep(std::time::Duration::from_millis(1300));
+                post(&json!({ "type": "state", "state": state_json(app) }));
+                toast(true, crate::i18n::t("New token: update your clients"));
+            }
+            Err(e) => toast(false, &e),
+        },
         Msg::ReclaimPrtsc => match crate::win_ui::set_print_screen_opens_snipping(false) {
             Ok(()) => {
                 post(&json!({ "type": "state", "state": state_json(app) }));

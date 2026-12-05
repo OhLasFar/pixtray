@@ -989,6 +989,17 @@ RENDER.agents = main => {
   }
   body(c2, true).appendChild(tb); p.appendChild(c2);
 
+  const h = S.http || {};
+  const st = h.state || 'off';
+  const ch = Card('Accès HTTP (URL)', 'Pour les clients qui veulent une URL, ou un agent dans WSL ou un conteneur. Seulement sur 127.0.0.1, avec un jeton secret. OFF par défaut.',
+    Btn('Copier la commande', 'outline sm', () => send({ type: 'http_copy' }), 'copy'),
+    Btn('Nouveau jeton', 'ghost sm', () => Dialog({ title: 'Créer un nouveau jeton ?', body: 'Les clients configurés avec l’ancien jeton seront refusés jusqu’à ce que tu leur donnes le nouveau.', ok: 'Créer', onOk: () => send({ type: 'http_regen' }) }), 'key'));
+  const bh = body(ch, true);
+  const badge = st === 'listening' ? Badge('ok', 'en écoute', true) : st.startsWith('error') ? Badge('bad', 'erreur', true) : Badge('muted', 'arrêté', true);
+  bh.append(Row('Serveur HTTP', st.startsWith('error') ? st.replace(/^error: /, '') : (st === 'listening' ? h.url : 'Désactivé.'), badge, Switch('mcp.http.enabled', 'Serveur HTTP')),
+    Row('Port', 'Sur 127.0.0.1 uniquement. Change-le si un autre programme l’utilise.', Num('mcp.http.port', 1024, 65535, '')));
+  p.appendChild(ch);
+
   const c3 = Card('Confirmations et limites'); const t3 = el('div', 'tiles');
   t3.append(Tile('security.confirm.new_client', 'Nouveau client', 'Demander la première fois qu\u2019un agent se connecte.'),
     Tile('security.confirm.focus', 'Mise au premier plan', 'Demander avant qu\u2019un agent change de fenêtre.'),

@@ -18,6 +18,9 @@ pixtray-capture.workspace = true
 pixtray-core.workspace = true
 pixtray-ipc.workspace = true
 pixtray-media.workspace = true
+pixtray-mcp.workspace = true
+tokio = { version = "1", features = ["rt-multi-thread"] }
+tokio-util = "0.7"
 pixtray-security.workspace = true
 pixtray-store.workspace = true
 serde.workspace = true

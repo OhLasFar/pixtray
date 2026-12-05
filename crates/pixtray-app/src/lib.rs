@@ -15,6 +15,7 @@ pub mod gallery;
 pub mod hotkeys;
 pub mod i18n;
 pub mod logo;
+pub mod mcp_http;
 pub mod overlay;
 pub mod recorder;
 pub mod settings;
@@ -110,6 +111,8 @@ pub fn run() -> Result<()> {
     let cfg = std::sync::Arc::new(cfg);
     // M1-M7 + S2-S5: every agent tool call is executed by this hub.
     agent::install(std::sync::Arc::new(agent::Agents::new(cfg.clone(), &root)));
+    // M9: optional MCP over HTTP on 127.0.0.1 (off by default).
+    mcp_http::spawn(cfg.clone());
     std::thread::spawn({
         let listener = listener;
         let cfg = cfg.clone();
@@ -261,6 +264,12 @@ fn handle_request(req: &Request, cfg: &pixtray_core::ConfigHandle) -> Response {
         // F6: live value from config.toml, hot-reloaded on each call.
         // MCP stays OFF until the user enables it in Settings.
         "mcp.status" => Response::ok(req.id, json!({ "enabled": cfg.get().mcp.enabled })),
+        // M9: HTTP transport state for the settings page (no token).
+        "mcp.http_status" => Response::ok(req.id, mcp_http::status(cfg)),
+        "mcp.http_regen" => match mcp_http::regenerate(cfg) {
+            Ok(()) => Response::ok(req.id, mcp_http::status(cfg)),
+            Err(e) => Response::err(req.id, "INTERNAL", e),
+        },
         // M1: tool calls relayed by `pixtray mcp`; policy lives in `agent`.
         // Updates: the tray installs (it restarts itself afterwards).
         #[cfg(target_os = "windows")]
