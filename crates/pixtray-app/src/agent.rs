@@ -76,6 +76,7 @@ pub struct Agents {
     clients: Mutex<HashSet<String>>,
     capture_lock: Mutex<()>,
     recordings: Mutex<std::collections::HashMap<String, AgentRec>>,
+    #[cfg(target_os = "windows")]
     ui_cache: Mutex<std::collections::HashMap<String, UiCache>>,
 }
 
@@ -104,6 +105,7 @@ impl Agents {
             clients: Mutex::new(HashSet::new()),
             capture_lock: Mutex::new(()),
             recordings: Mutex::new(std::collections::HashMap::new()),
+            #[cfg(target_os = "windows")]
             ui_cache: Mutex::new(std::collections::HashMap::new()),
         }
     }
@@ -2710,6 +2712,7 @@ impl Agents {
 }
 
 /// UI elements an agent listed recently (C6): ids stay valid a minute.
+#[cfg(target_os = "windows")]
 #[derive(Default)]
 struct UiCache {
     at: Option<Instant>,
