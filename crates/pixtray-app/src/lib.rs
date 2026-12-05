@@ -21,6 +21,7 @@ pub mod settings;
 pub mod studio;
 pub mod tray;
 pub mod update;
+pub mod vdiff;
 pub mod webhost;
 pub mod webui;
 #[cfg(target_os = "windows")]

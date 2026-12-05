@@ -11,13 +11,15 @@ $tag = "v$Version"
 $base = "https://github.com/OhLasFar/pixtray/releases/download/$tag"
 $setup = "pixtray-setup-$tag.exe"
 $sums = (Invoke-WebRequest "$base/SHA256SUMS.txt" -UseBasicParsing).Content
+# GitHub serves it as a binary download: bytes, not a string.
+if ($sums -is [byte[]]) { $sums = [Text.Encoding]::ASCII.GetString($sums) }
 $line = ($sums -split "`n") | Where-Object { $_ -match "\s\*?$([regex]::Escape($setup))\s*$" } | Select-Object -First 1
 if (-not $line) { throw "$setup is not in SHA256SUMS.txt of $tag" }
 $sha = ($line -split '\s+')[0].ToUpper()
 $dir = Join-Path $PSScriptRoot "manifests/o/OhLasFar/PixTray/$Version"
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
 $id = "OhLasFar.PixTray"
-$schema = "1.6.0"
+$schema = "1.28.0"
 
 @"
 # yaml-language-server: `$schema=https://aka.ms/winget-manifest.version.$schema.schema.json

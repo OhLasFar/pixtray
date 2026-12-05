@@ -14,7 +14,7 @@
 pub mod frames;
 pub mod gif_enc;
 #[cfg(target_os = "windows")]
-mod grab;
+pub mod grab;
 pub mod keyframes;
 #[cfg(target_os = "windows")]
 mod mp4;

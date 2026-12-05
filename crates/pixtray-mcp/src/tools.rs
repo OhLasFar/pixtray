@@ -40,6 +40,8 @@ map a point in the returned image back to screen pixels (screen = origin + point
 Bugs: if a PixTray tool fails in a way that looks like a PixTray bug (not a refusal by the \
 user's policy), offer the user to report it with report_bug. Write the report in English, show it \
 to the user and file it only with their OK.\n\
+Timing: after a rebuild or an action, wait_for_stable (capture=true) instead of guessing a delay; \
+diff_captures shows what changed between two captures of the same target.\n\
 Recording: to understand an interaction that moves (an animation, a flow, a bug that only shows \
 while something happens), start_recording, let it happen, stop_recording, then extract_frames \
 (mode scene) instead of many captures. The user sees and can stop every recording.\n\
@@ -369,6 +371,63 @@ pub fn all() -> Vec<ToolDef> {
                     "annotations": {"type": "array", "items": {"type": "object"}}
                 }, "required": ["capture_id", "source_capture_id", "path", "objects"]})),
             read_only: false,
+        },
+        ToolDef {
+            name: "wait_for_stable",
+            title: "Wait until the screen stops changing",
+            description: "Watch a target with small, cheap captures until they stop changing (after a rebuild, a page load or an animation), then optionally capture it. Returns stable, waited_ms and, with capture=true, the capture (same as the capture tool). ignore_regions (target pixels) skip a clock or a blinking cursor. Nothing is returned from the intermediate frames.",
+            input: obj(
+                json!({
+                    "target": {
+                        "description": "What to watch (same shapes as capture).",
+                        "oneOf": [
+                            {"type": "object", "properties": {"type": {"const": "screen"}, "display_id": {"type": "string"}}, "required": ["type"]},
+                            {"type": "object", "properties": {"type": {"const": "region"}, "x": {"type": "integer"}, "y": {"type": "integer"}, "w": {"type": "integer", "minimum": 16}, "h": {"type": "integer", "minimum": 16}, "display_id": {"type": "string"}}, "required": ["type", "x", "y", "w", "h"]},
+                            {"type": "object", "properties": {"type": {"const": "window"}, "window_id": {"type": "string"}, "title": {"type": "string"}, "process": {"type": "string"}}, "required": ["type"]},
+                            {"type": "object", "properties": {"type": {"const": "focused_window"}}, "required": ["type"]}
+                        ]
+                    },
+                    "timeout_ms": {"type": "integer", "minimum": 100, "maximum": 60000, "default": 5000},
+                    "interval_ms": {"type": "integer", "minimum": 30, "maximum": 2000, "default": 70},
+                    "stable_checks": {"type": "integer", "minimum": 1, "maximum": 20, "default": 2, "description": "Unchanged comparisons in a row that count as stable."},
+                    "threshold": {"type": "number", "minimum": 0, "maximum": 1, "default": 0.002, "description": "Largest share of changed pixels that still counts as stable."},
+                    "ignore_regions": {"type": "array", "items": rect_schema()},
+                    "capture": {"type": "boolean", "default": false},
+                    "max_size": {"type": "integer", "minimum": 64, "maximum": 8192, "default": 1568}
+                }),
+                &["target"],
+            ),
+            output: Some(json!({"type": "object", "properties": {
+                "stable": {"type": "boolean"},
+                "waited_ms": {"type": "integer"},
+                "checks": {"type": "integer"},
+                "last_change_ratio": {"type": "number"},
+                "capture": {"type": "object"}
+            }, "required": ["stable", "waited_ms"]})),
+            read_only: true,
+        },
+        ToolDef {
+            name: "diff_captures",
+            title: "What changed between two captures",
+            description: "Compare two captures of the same size (capture the same target before and after). Returns the changed regions (bbox in capture pixels, biggest first), the share of changed pixels, and capture b with the changes boxed in red. min_area drops specks.",
+            input: obj(
+                json!({
+                    "a": {"type": "string", "description": "capture_id before"},
+                    "b": {"type": "string", "description": "capture_id after"},
+                    "min_area": {"type": "integer", "minimum": 1, "default": 64},
+                    "include_image": {"type": "boolean", "default": true},
+                    "max_size": {"type": "integer", "minimum": 64, "maximum": 8192, "default": 1568}
+                }),
+                &["a", "b"],
+            ),
+            output: Some(json!({"type": "object", "properties": {
+                "changed_ratio": {"type": "number"},
+                "regions": {"type": "array", "items": {"type": "object", "properties": {
+                    "bbox": rect_schema(), "score": {"type": "number"}, "changed_px": {"type": "integer"}
+                }}},
+                "w": {"type": "integer"}, "h": {"type": "integer"}
+            }, "required": ["changed_ratio", "regions"]})),
+            read_only: true,
         },
         ToolDef {
             name: "ocr",
