@@ -41,7 +41,7 @@ General.
 
 ## Pages
 
-- **My captures**: search (name, app, title, folder), sort, thumbnail size
+- **My captures**: search (name, app, title, folder, and the text inside the captures, read by local OCR), sort, thumbnail size
   (slider, remembered per machine), folder chips (All, No folder, folders,
   + New folder), grid grouped by day.
   - Click = select, Ctrl = add / remove, Shift = range, drag on empty

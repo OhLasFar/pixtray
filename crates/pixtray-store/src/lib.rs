@@ -261,6 +261,23 @@ impl Store {
         Ok(())
     }
 
+    /// Image captures that have no OCR text yet, newest first (U3
+    /// indexer; an empty string marks "read, no text").
+    pub fn captures_missing_ocr(&self, limit: u32) -> Result<Vec<Capture>> {
+        let mut stmt = self
+            .conn
+            .prepare(&format!(
+                "{CAPTURE_COLS} WHERE ocr_text IS NULL AND kind = 'image' \
+                 ORDER BY created_at DESC LIMIT ?1"
+            ))
+            .map_err(map_db_err)?;
+        let rows = stmt
+            .query_map([limit], |r| row_to_capture(&self.root, r))
+            .map_err(map_db_err)?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(map_db_err)
+    }
+
     /// Update OCR text on an existing capture (v1 OCR task writes it late).
     pub fn set_ocr_text(&self, id: &str, text: &str) -> Result<()> {
         self.conn

@@ -45,6 +45,8 @@ pub struct Item {
     pub pinned: bool,
     /// Has an editable annotation document next to it.
     pub annotated: bool,
+    /// Text read by OCR (secrets masked), for search; capped.
+    pub text: Option<String>,
 }
 
 /// One folder of the sidebar.
@@ -125,6 +127,11 @@ fn to_item(root: &Path, c: &Capture) -> Item {
         source: c.source.as_str(),
         pinned: c.pinned,
         annotated: sidecar(&c.path).exists(),
+        text: c
+            .ocr_text
+            .as_ref()
+            .filter(|t| !t.is_empty())
+            .map(|t| t.chars().take(4000).collect()),
     }
 }
 

@@ -21,6 +21,8 @@ pub mod recorder;
 pub mod script;
 pub mod settings;
 pub mod studio;
+#[cfg(target_os = "windows")]
+pub mod text_index;
 pub mod tray;
 pub mod update;
 pub mod vdiff;
@@ -112,6 +114,9 @@ pub fn run() -> Result<()> {
     let cfg = std::sync::Arc::new(cfg);
     // M1-M7 + S2-S5: every agent tool call is executed by this hub.
     agent::install(std::sync::Arc::new(agent::Agents::new(cfg.clone(), &root)));
+    // U3: read the text of captures in the background for search.
+    #[cfg(target_os = "windows")]
+    text_index::spawn(cfg.clone(), root.clone());
     // M9: optional MCP over HTTP on 127.0.0.1 (off by default).
     mcp_http::spawn(cfg.clone());
     std::thread::spawn({

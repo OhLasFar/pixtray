@@ -263,6 +263,9 @@ pub struct StorageConfig {
     pub retention_days: u32,
     /// Cap total capture bytes; 0 = unlimited. Default 2 GiB.
     pub retention_max_bytes: u64,
+    /// U3: read the text of captures in the background (local OCR,
+    /// secrets masked) so My captures can search it.
+    pub index_text: bool,
 }
 
 /// Log verbosity (`error`, `warn`, `info`, `debug`, `trace` or a
@@ -356,6 +359,7 @@ impl Default for StorageConfig {
         Self {
             retention_days: 30,
             retention_max_bytes: 2 * 1024 * 1024 * 1024,
+            index_text: true,
         }
     }
 }

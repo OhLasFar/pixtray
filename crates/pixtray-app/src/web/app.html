@@ -615,7 +615,7 @@ const byId = id => items().find(i => i.id === id);
 function visible() {
   const q = view.q.trim().toLowerCase();
   let list = items().filter(i => view.folder === '*' || i.folder === view.folder);
-  if (q) list = list.filter(i => [i.name, i.app, i.title, i.folder].some(v => v && v.toLowerCase().includes(q)));
+  if (q) list = list.filter(i => [i.name, i.app, i.title, i.folder, i.text].some(v => v && v.toLowerCase().includes(q)));
   const cmp = { new: (a, b) => b.created_at - a.created_at, old: (a, b) => a.created_at - b.created_at, name: (a, b) => a.name.localeCompare(b.name, 'fr', { numeric: true }), size: (a, b) => b.size - a.size }[view.sort];
   return list.sort(cmp);
 }
@@ -764,7 +764,7 @@ RENDER.captures = main => {
   ts.append(I('grid'), r);
   $('#h-act').append(ts);
 
-  const bar = el('div', 'gbar'), sw = el('div', 'search'), q = el('input', 'in'); q.placeholder = 'Rechercher (nom, app, titre de fenêtre, dossier)'; q.value = view.q; q.spellcheck = false;
+  const bar = el('div', 'gbar'), sw = el('div', 'search'), q = el('input', 'in'); q.placeholder = 'Rechercher (nom, app, titre, dossier, texte)'; q.value = view.q; q.spellcheck = false;
   sw.append(I('search'), q);
   q.addEventListener('input', () => { view.q = q.value; drawGrid(); });
   const sort = el('select', 'in'); [['new', 'Plus récentes'], ['old', 'Plus anciennes'], ['name', 'Nom'], ['size', 'Taille']].forEach(([v, l]) => { const o = el('option', '', l); o.value = v; sort.appendChild(o); });
@@ -1083,6 +1083,9 @@ RENDER.storage = main => {
     Row('Taille maximale', '0 = illimité. Les plus anciennes partent d\u2019abord.', Num('storage.retention_max_bytes', 0, 500, 'Gio', v => Math.round(v / GiB), v => v * GiB)),
     Row('Nettoyer maintenant', 'Applique les règles ci-dessus tout de suite.', Btn('Nettoyer', 'danger sm', () => Dialog({ title: 'Nettoyer maintenant ?', body: 'Les captures hors règles (non épinglées) sont supprimées du disque.', ok: 'Nettoyer', danger: true, onOk: () => send({ type: 'purge' }) }))));
   p.appendChild(c);
+  const ct = Card('Recherche dans le texte', 'PixTray lit le texte de tes captures sur ce PC (OCR de Windows, rien n\u2019est envoyé) pour que la recherche de Mes captures le trouve. Les secrets sont masqués avant d\u2019être enregistrés.');
+  body(ct, true).appendChild(Row('Lire le texte des captures', 'En arrière-plan, quelques captures à la fois.', Switch('storage.index_text', 'Lire le texte des captures')));
+  p.appendChild(ct);
   const total = items().reduce((a, i) => a + i.size, 0);
   const c2 = Card('Dossier PixTray', S.root, Btn('Ouvrir', 'outline sm', () => send({ type: 'open_dir', which: 'root' }), 'folder'));
   const n = el('div', 'note'); n.style.marginTop = '0'; n.innerHTML = I18N.html(`<b>${items().length}</b> capture(s), <b>${fmtSize(total)}</b> · <b>${S.gallery.folders.length}</b> dossier(s) · <b>${S.bundles.length}</b> bundle(s)`);

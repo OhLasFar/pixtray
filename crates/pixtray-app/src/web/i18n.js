@@ -6,6 +6,11 @@
 (() => {
 'use strict';
 const EN = {
+  // text search (U3)
+  'Recherche dans le texte': 'Search in the text',
+  'PixTray lit le texte de tes captures sur ce PC (OCR de Windows, rien n’est envoyé) pour que la recherche de Mes captures le trouve. Les secrets sont masqués avant d’être enregistrés.': 'PixTray reads the text of your captures on this PC (Windows OCR, nothing is sent) so the My captures search finds it. Secrets are masked before it is stored.',
+  'Lire le texte des captures': 'Read the text of captures',
+  'En arrière-plan, quelques captures à la fois.': 'In the background, a few captures at a time.',
   // MCP over HTTP (M9)
   'Accès HTTP (URL)': 'HTTP access (URL)',
   'Pour les clients qui veulent une URL, ou un agent dans WSL ou un conteneur. Seulement sur 127.0.0.1, avec un jeton secret. OFF par défaut.': 'For clients that want a URL, or an agent in WSL or a container. 127.0.0.1 only, with a secret token. OFF by default.',
@@ -73,7 +78,7 @@ const EN = {
   '1 sélectionnée': '1 selected', 'Références': 'References', 'Référence': 'Reference', 'Bundle': 'Bundle', 'Déplacer': 'Move',
   'Tout désélectionner (Échap)': 'Deselect all (Esc)', 'aperçu…': 'preview…', 'Sélectionner': 'Select', 'Plus d’actions': 'More actions',
   'épinglée': 'pinned', 'annotée': 'annotated', 'agent': 'agent',
-  'Rechercher (nom, app, titre de fenêtre, dossier)': 'Search (name, app, window title, folder)',
+  'Rechercher (nom, app, titre, dossier, texte)': 'Search (name, app, title, folder, text)',
   'Plus récentes': 'Newest', 'Plus anciennes': 'Oldest', 'Taille': 'Size', 'Toutes': 'All', 'Rien ici': 'Nothing here',
   'Pas encore de capture': 'No capture yet', 'Change de dossier ou de recherche, ou glisse des captures ici depuis « Toutes ».': 'Pick another folder or search, or drag captures here from “All”.',
   'sélectionner le jour': 'select the day', 'Fermer (Échap)': 'Close (Esc)', 'Copier la référence': 'Copy the reference', 'Explorateur': 'Explorer',
