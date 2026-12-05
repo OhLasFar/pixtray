@@ -106,6 +106,7 @@ fn to_frame(img: image::RgbaImage, origin: (i32, i32), scale: f64) -> Frame {
         origin,
         timestamp: SystemTime::now(),
         backend: "xcap",
+        hdr: false,
     }
 }
 

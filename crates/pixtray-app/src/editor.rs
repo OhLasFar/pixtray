@@ -1875,6 +1875,7 @@ mod imp {
             origin,
             timestamp: std::time::SystemTime::now(),
             backend: "editor",
+            hdr: false,
         }
     }
 

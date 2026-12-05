@@ -93,7 +93,14 @@ fn capture_meta_schema() -> Value {
             "window": {"type": ["object", "null"]},
             "captured_at": {"type": "integer", "description": "Unix ms."},
             "backend": {"type": "string"},
-            "protected_content": {"type": "boolean"},
+            "protected_content": {"type": "boolean", "description": "True when part of the image is hidden by a protection (a window that blocks capture, DRM video) or the frame came back entirely black. PixTray never bypasses it: read `warnings`."},
+            "blank": {"type": ["string", "null"], "enum": ["black", "uniform", null], "description": "The whole frame is black or one flat colour."},
+            "hdr": {"type": "boolean", "description": "Taken on an HDR display and tone mapped to SDR."},
+            "protected_windows": {"type": "array", "items": {"type": "object", "properties": {
+                "process": {"type": "string"}, "bounds": rect_schema(),
+                "mode": {"type": "string", "enum": ["black", "excluded"], "description": "black: the window comes out black. excluded: it is left out and what is behind it shows."}
+            }}},
+            "warnings": {"type": "array", "items": {"type": "string"}, "description": "Plain-English reasons the image may not show what is on screen. Tell the user."},
             "redactions": {"type": "array", "items": {"type": "object", "properties": {
                 "reason": {"type": "string"}, "bbox": rect_schema()
             }}},

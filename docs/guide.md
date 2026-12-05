@@ -68,8 +68,9 @@ The same bar has three tools:
 - **Color** (I): click a pixel to copy its colour (`#RRGGBB`, `rgb()`,
   `hsl()`).
 - **Ruler** (L): drag between two points; the distance shows live and is
-  copied on release. The tray menu also
-has Region / Window / Screen captures and a timer.
+  copied on release.
+
+The tray menu also has Region / Window / Screen captures and a timer.
 
 ## GIF and video
 
@@ -217,8 +218,26 @@ from the release.
 PixTray window or the tray menu; no need to restart the agent.
 
 **A window is black in captures.** It is hidden from agents (Settings >
-Security), protected content (DRM video), or a window that excludes
-itself from capture.
+Security), protected content (DRM video, password managers and other
+apps that block screen capture), or a window that excludes itself from
+capture. PixTray never works around a protection, but it never hands
+over such an image silently either: the toast says "Heads up", agents
+get `protected_content: true` with a warning that names the app, and
+`pixtray capture` prints the warning on stderr (and in `--json`).
+
+**Colours look washed out on my HDR screen.** They should not: on a
+display with HDR on, PixTray captures the desktop in 16-bit float and
+tone maps it to a normal (SDR) image. When nothing HDR is on screen,
+windows keep their exact colours; when there is (videos, games), the
+highlights are compressed instead of clipped. Saving the HDR image itself (16-bit PNG / JXR) is planned.
+
+**Games in full screen.** PixTray only uses the public Windows capture
+APIs: nothing is injected into games, so anti-cheat systems have nothing
+to object to. Borderless and modern full-screen games (DirectX 11/12
+flip model, with Windows "fullscreen optimisations") are normally
+captured like any window or screen. A game in legacy exclusive full
+screen may come out black: PixTray then flags the capture. Switch the
+game to borderless window mode to capture it.
 
 **OCR misses a language.** Windows OCR uses the languages installed in
 Windows: Settings > Time & language > Language & region > add the

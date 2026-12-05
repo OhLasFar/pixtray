@@ -161,15 +161,22 @@ fn display_friendly_name(device: &str) -> Option<String> {
     }
 }
 
-/// HDR/advanced-color state via `QueryDisplayConfig` on the path whose
-/// source GDI name matches our monitor.
-#[allow(unsafe_code)]
+/// HDR (advanced colour) on for `\\.\DISPLAYn`.
 fn advanced_color_enabled(device: &str) -> bool {
+    hdr_white(device).is_some()
+}
+
+/// `Some(SDR white level in scRGB units)` when advanced colour (HDR) is
+/// on for `\\.\DISPLAYn`, via `QueryDisplayConfig` on the path whose
+/// source GDI name matches. 1.0 = 80 nits; Windows defaults to 2.5.
+#[allow(unsafe_code)]
+fn hdr_white(device: &str) -> Option<f32> {
     use windows_sys::Win32::Devices::Display::DISPLAYCONFIG_DEVICE_INFO_HEADER;
     use windows_sys::Win32::Devices::Display::{
         DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO,
-        DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO,
-        DISPLAYCONFIG_MODE_INFO, DISPLAYCONFIG_PATH_INFO, DISPLAYCONFIG_SOURCE_DEVICE_NAME,
+        DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL, DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,
+        DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO, DISPLAYCONFIG_MODE_INFO, DISPLAYCONFIG_PATH_INFO,
+        DISPLAYCONFIG_SDR_WHITE_LEVEL, DISPLAYCONFIG_SOURCE_DEVICE_NAME,
         DisplayConfigGetDeviceInfo, QDC_ONLY_ACTIVE_PATHS, QueryDisplayConfig,
     };
 
@@ -185,7 +192,7 @@ fn advanced_color_enabled(device: &str) -> bool {
             std::ptr::null_mut(),
         ) != 0
         {
-            return false;
+            return None;
         }
         let mut paths = vec![DISPLAYCONFIG_PATH_INFO::default(); np as usize];
         let mut modes = vec![DISPLAYCONFIG_MODE_INFO::default(); nm as usize];
@@ -198,7 +205,7 @@ fn advanced_color_enabled(device: &str) -> bool {
             std::ptr::null_mut(),
         ) != 0
         {
-            return false;
+            return None;
         }
         for p in &paths {
             let mut src: DISPLAYCONFIG_SOURCE_DEVICE_NAME = std::mem::zeroed();
@@ -223,13 +230,33 @@ fn advanced_color_enabled(device: &str) -> bool {
                 adapterId: p.targetInfo.adapterId,
                 id: p.targetInfo.id,
             };
-            if DisplayConfigGetDeviceInfo(&raw mut aci.header) == 0 {
-                // bit 0 = advancedColorSupported, bit 1 = enabled
-                return aci.Anonymous.value & 0b11 != 0;
+            // bit 0 = advancedColorSupported, bit 1 = enabled: only an
+            // enabled one changes what a capture sees.
+            if DisplayConfigGetDeviceInfo(&raw mut aci.header) != 0
+                || aci.Anonymous.value & 0b10 == 0
+            {
+                return None;
             }
-            return false;
+            let mut white: DISPLAYCONFIG_SDR_WHITE_LEVEL = std::mem::zeroed();
+            white.header = DISPLAYCONFIG_DEVICE_INFO_HEADER {
+                r#type: DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL,
+                size: u32::try_from(std::mem::size_of::<DISPLAYCONFIG_SDR_WHITE_LEVEL>())
+                    .unwrap_or(0),
+                adapterId: p.targetInfo.adapterId,
+                id: p.targetInfo.id,
+            };
+            let level = if DisplayConfigGetDeviceInfo(&raw mut white.header) == 0
+                && white.SDRWhiteLevel > 0
+            {
+                #[allow(clippy::cast_precision_loss)]
+                let l = white.SDRWhiteLevel as f32 / 1000.0;
+                l
+            } else {
+                2.5
+            };
+            return Some(level);
         }
-        false
+        None
     }
 }
 
@@ -316,7 +343,11 @@ impl GraphicsCaptureApiHandler for FirstFrame {
 
 /// One-shot WGC capture: spawn a thread (the API owns it), wait for the
 /// first frame or the session's error, then close the session.
-fn wgc_frame<I>(item: I, opts: &CaptureOpts) -> Result<(u32, u32, Vec<u8>)>
+///
+/// `hdr` = the display's SDR white level when advanced colour is on: the
+/// frame is then taken as scRGB FP16 and tone mapped to sRGB (C8), since
+/// an 8-bit grab of an HDR desktop comes back washed out.
+fn wgc_frame<I>(item: I, opts: &CaptureOpts, hdr: Option<f32>) -> Result<(u32, u32, Vec<u8>)>
 where
     I: TryInto<GraphicsCaptureItemType> + Send + 'static,
     <I as TryInto<GraphicsCaptureItemType>>::Error: std::fmt::Debug,
@@ -336,16 +367,25 @@ where
             SecondaryWindowSettings::Exclude,
             MinimumUpdateIntervalSettings::Default,
             DirtyRegionSettings::Default,
-            ColorFormat::Rgba8,
+            if hdr.is_some() {
+                ColorFormat::Rgba16F
+            } else {
+                ColorFormat::Rgba8
+            },
             tx,
         );
         if let Err(e) = FirstFrame::start(settings) {
             let _ = tx_err.send(Err(e.to_string()));
         }
     });
-    rx.recv_timeout(std::time::Duration::from_secs(10))
+    let (w, h, px) = rx
+        .recv_timeout(std::time::Duration::from_secs(10))
         .map_err(|_| Error::Backend("WGC timed out waiting for a frame".into()))?
-        .map_err(Error::Backend)
+        .map_err(Error::Backend)?;
+    Ok(match hdr {
+        Some(white) => (w, h, crate::hard::tone_map_scrgb(w, h, &px, white)),
+        None => (w, h, px),
+    })
 }
 
 // ------------------------------------------------------------- GDI path
@@ -513,10 +553,11 @@ impl WindowsBackend {
             .ok_or_else(|| Error::NotFound(format!("display {id}")))?;
         let origin = (mon.info.bounds_physical.left, mon.info.bounds_physical.top);
         let scale = mon.info.scale;
+        let hdr = hdr_white(&mon.info.id);
 
         // 1. WGC
         let item = windows_capture::monitor::Monitor::from_raw_hmonitor(mon.hmon);
-        let wgc = wgc_frame(item, opts);
+        let wgc = wgc_frame(item, opts, hdr);
         if let Ok((w, h, px)) = wgc {
             return Ok(Frame {
                 data: FrameData::Rgba8(px),
@@ -526,6 +567,7 @@ impl WindowsBackend {
                 origin,
                 timestamp: SystemTime::now(),
                 backend: "wgc",
+                hdr: hdr.is_some(),
             });
         }
         if let Err(e) = &wgc {
@@ -533,8 +575,8 @@ impl WindowsBackend {
         }
 
         // 2. DXGI Desktop Duplication
-        let dxgi = dxgi_frame(item);
-        if let Ok((w, h, px)) = dxgi {
+        let dxgi = dxgi_frame(item, hdr);
+        if let Ok((w, h, px, tone_mapped)) = dxgi {
             return Ok(Frame {
                 data: FrameData::Rgba8(px),
                 w,
@@ -543,6 +585,7 @@ impl WindowsBackend {
                 origin,
                 timestamp: SystemTime::now(),
                 backend: "dxgi",
+                hdr: tone_mapped,
             });
         }
         if let Err(e) = &dxgi {
@@ -559,6 +602,7 @@ impl WindowsBackend {
             origin,
             timestamp: SystemTime::now(),
             backend: "gdi",
+            hdr: false,
         })
     }
 
@@ -581,10 +625,11 @@ impl WindowsBackend {
         }
         let bounds = bounds.ok_or_else(|| Error::NotFound(format!("window {hwnd}")))?;
         let origin = (bounds.left, bounds.top);
+        let hdr = monitor_device_for_rect(&bounds).and_then(|d| hdr_white(&d));
 
         // 1. WGC on the window
         let item = windows_capture::window::Window::from_raw_hwnd(hwnd as *mut core::ffi::c_void);
-        let wgc = wgc_frame(item, opts);
+        let wgc = wgc_frame(item, opts, hdr);
         if let Ok((w, h, px)) = wgc {
             return Ok(Frame {
                 data: FrameData::Rgba8(px),
@@ -594,6 +639,7 @@ impl WindowsBackend {
                 origin,
                 timestamp: SystemTime::now(),
                 backend: "wgc",
+                hdr: hdr.is_some(),
             });
         }
         if let Err(e) = &wgc {
@@ -610,13 +656,20 @@ impl WindowsBackend {
             origin,
             timestamp: SystemTime::now(),
             backend: "gdi",
+            hdr: false,
         })
     }
 }
 
 /// DXGI Desktop Duplication fallback: one frame with a 500 ms wait.
-fn dxgi_frame(item: windows_capture::monitor::Monitor) -> Result<(u32, u32, Vec<u8>)> {
-    use windows_capture::dxgi_duplication_api::DxgiDuplicationApi;
+/// Duplication hands back whatever format the desktop is in (FP16 on an
+/// HDR display, BGRA or RGBA otherwise): everything ends up RGBA8 sRGB.
+/// Also returns whether the frame was tone mapped from HDR.
+fn dxgi_frame(
+    item: windows_capture::monitor::Monitor,
+    hdr: Option<f32>,
+) -> Result<(u32, u32, Vec<u8>, bool)> {
+    use windows_capture::dxgi_duplication_api::{DxgiDuplicationApi, DxgiDuplicationFormat};
     let mut api = DxgiDuplicationApi::new(item).map_err(|e| Error::Backend(e.to_string()))?;
     let mut frame = api
         .acquire_next_frame(500)
@@ -624,6 +677,49 @@ fn dxgi_frame(item: windows_capture::monitor::Monitor) -> Result<(u32, u32, Vec<
     let buf = frame.buffer().map_err(|e| Error::Backend(e.to_string()))?;
     let (w, h) = (buf.width(), buf.height());
     let mut data = Vec::new();
-    let px = buf.as_nopadding_buffer(&mut data).to_vec();
-    Ok((w, h, px))
+    let mut px = buf.as_nopadding_buffer(&mut data).to_vec();
+    Ok(match buf.format() {
+        DxgiDuplicationFormat::Rgba16F => {
+            let white = hdr.unwrap_or(1.0);
+            (w, h, crate::hard::tone_map_scrgb(w, h, &px, white), true)
+        }
+        DxgiDuplicationFormat::Bgra8 => {
+            for p in px.chunks_exact_mut(4) {
+                p.swap(0, 2);
+            }
+            (w, h, px, false)
+        }
+        DxgiDuplicationFormat::Rgba8 => (w, h, px, false),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// C8 check for the FP16 path on any machine: an SDR desktop taken
+    /// as scRGB FP16 and tone mapped (white = 1.0) must match the 8-bit
+    /// grab. Needs a real desktop: `cargo test -p pixtray-capture --
+    /// --ignored fp16_path`.
+    #[test]
+    #[ignore = "needs an interactive desktop"]
+    #[allow(clippy::many_single_char_names)]
+    fn fp16_path_matches_8_bit_on_sdr() {
+        let mons = enumerate_monitors().expect("monitors");
+        let m = &mons[0];
+        let opts = CaptureOpts::default();
+        let item = || windows_capture::monitor::Monitor::from_raw_hmonitor(m.hmon);
+        let (w, h, a) = wgc_frame(item(), &opts, None).expect("8-bit");
+        let (w2, h2, b) = wgc_frame(item(), &opts, Some(1.0)).expect("fp16");
+        assert_eq!((w, h), (w2, h2));
+        let diff: u64 = a
+            .iter()
+            .zip(&b)
+            .map(|(x, y)| u64::from(x.abs_diff(*y)))
+            .sum();
+        #[allow(clippy::cast_precision_loss)]
+        let mean = diff as f64 / a.len() as f64;
+        eprintln!("mean abs diff {mean:.3} over {w}x{h}");
+        assert!(mean < 2.0, "mean abs diff {mean}");
+    }
 }

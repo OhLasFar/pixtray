@@ -303,6 +303,7 @@ mod tests {
             origin: (0, 0),
             timestamp: SystemTime::now(),
             backend: "test",
+            hdr: false,
         };
         let meta = ExportMeta {
             id: "ID1".into(),
@@ -339,6 +340,7 @@ mod tests {
             origin: (0, 0),
             timestamp: SystemTime::now(),
             backend: "t",
+            hdr: false,
         };
         let m = ExportMeta::default();
         for fmt in [

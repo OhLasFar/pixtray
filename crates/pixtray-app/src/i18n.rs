@@ -159,6 +159,14 @@ const FR: &[(&str, &str)] = &[
         "Capture ouverte dans l'éditeur",
     ),
     ("Image copied", "Image copiée"),
+    (
+        "Heads up: protected content came out black in this capture",
+        "Attention : un contenu protégé est sorti en noir dans cette capture",
+    ),
+    (
+        "Heads up: this capture is one flat colour",
+        "Attention : cette capture est d’une seule couleur unie",
+    ),
     ("{} (profile {})", "{} (profil {})"),
     (
         "Click to find it in your captures",

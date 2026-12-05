@@ -125,7 +125,7 @@ Example `tools/call` params:
 }
 ```
 
-`structuredContent`: `backend`, `bundle_id`, `capture_id`, `captured_at`, `display_id`, `dpi_scale`, `h`, `origin`, `original_h`, `original_w`, `path`, `protected_content`, `redactions`, `scale_factor_applied`, `sha256`, `w`, `window`.
+`structuredContent`: `backend`, `blank`, `bundle_id`, `capture_id`, `captured_at`, `display_id`, `dpi_scale`, `h`, `hdr`, `origin`, `original_h`, `original_w`, `path`, `protected_content`, `protected_windows`, `redactions`, `scale_factor_applied`, `sha256`, `w`, `warnings`, `window`.
 
 ## `get_watch_latest`
 

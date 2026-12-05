@@ -50,6 +50,7 @@ pub fn crop(frame: &Frame, rect: Rect) -> Result<Frame> {
         origin: (rect.left, rect.top),
         timestamp: frame.timestamp,
         backend: frame.backend,
+        hdr: frame.hdr,
     })
 }
 
@@ -95,6 +96,7 @@ pub fn composite(frames: &[Frame]) -> Result<Frame> {
         origin: (bounds.left, bounds.top),
         timestamp: std::time::SystemTime::now(),
         backend: "composite",
+        hdr: frames.iter().any(|f| f.hdr),
     })
 }
 
@@ -112,6 +114,7 @@ mod tests {
             origin,
             timestamp: SystemTime::now(),
             backend: "test",
+            hdr: false,
         }
     }
 
@@ -127,6 +130,7 @@ mod tests {
             origin: (0, 0),
             timestamp: SystemTime::now(),
             backend: "t",
+            hdr: false,
         };
         let c = crop(&f, Rect::new(2, 1, 4, 4)).expect("crop");
         assert_eq!((c.w, c.h), (2, 3));

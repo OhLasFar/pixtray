@@ -133,7 +133,7 @@ pub struct Display {
     pub scale: f64,
     /// Refresh rate in Hz when reported.
     pub refresh_hz: Option<f64>,
-    /// HDR capable/active when reported.
+    /// HDR (advanced colour) turned on for this display.
     pub hdr: bool,
     /// Display rotation in degrees (0, 90, 180, 270).
     pub rotation: u16,
@@ -217,6 +217,9 @@ pub struct Frame {
     pub timestamp: SystemTime,
     /// Which backend produced it (`xcap`, `wgc`, `dxgi`, `gdi`).
     pub backend: &'static str,
+    /// Taken from an HDR (advanced colour) display and tone mapped to
+    /// 8-bit sRGB (C8).
+    pub hdr: bool,
 }
 
 #[cfg(test)]

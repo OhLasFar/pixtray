@@ -270,6 +270,7 @@ fn do_action(st: &Studio, action: &str) -> Result<(String, bool), String> {
                 origin: st.doc.source.origin,
                 timestamp: std::time::SystemTime::now(),
                 backend: "studio",
+                hdr: false,
             };
             let bytes = pixtray_capture::ExportFormat::parse(fmt, 90)
                 .and_then(|f| {

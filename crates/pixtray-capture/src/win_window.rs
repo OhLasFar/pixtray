@@ -8,6 +8,7 @@
 //! without the invisible resize borders `GetWindowRect` reports.
 //! Everything here is read-only: no activation, no focus stealing.
 
+use crate::hard::ShieldedWindow;
 use crate::types::{Rect, WindowInfo};
 
 /// Window classes that are never user windows: shells, IME, UWP hosts,
@@ -183,4 +184,33 @@ fn process_exe(pid: u32) -> String {
         let _ = CloseHandle(h);
         name
     }
+}
+
+/// Windows over `area` (or the single `only` window) whose display
+/// affinity keeps them out of captures. Read-only: we report the
+/// protection, never work around it.
+#[allow(unsafe_code)]
+pub fn shielded_windows(area: Rect, only: Option<u64>) -> Vec<ShieldedWindow> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
+    };
+    enumerate_windows()
+        .into_iter()
+        .filter(|w| !w.minimized && only.is_none_or(|h| h == w.hwnd))
+        // Our own overlays exclude themselves on purpose.
+        .filter(|w| !w.process.eq_ignore_ascii_case("pixtray.exe"))
+        .filter(|w| w.bounds.intersection(&area).is_some())
+        .filter_map(|w| {
+            let mut aff = 0u32;
+            // SAFETY: read-only query on a window handle from EnumWindows;
+            // a stale handle just fails.
+            let ok = unsafe { GetWindowDisplayAffinity(w.hwnd as _, &raw mut aff) } != 0;
+            (ok && aff != WDA_NONE).then_some(ShieldedWindow {
+                hwnd: w.hwnd,
+                process: w.process,
+                bounds: w.bounds,
+                excluded: aff == WDA_EXCLUDEFROMCAPTURE,
+            })
+        })
+        .collect()
 }

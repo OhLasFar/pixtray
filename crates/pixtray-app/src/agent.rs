@@ -659,6 +659,8 @@ impl Agents {
             AGENT_BUSY.fetch_sub(1, Ordering::SeqCst);
             f.map_err(|e| err(capture_code(&e), e.to_string()))?
         };
+        // C8: before our own masks (they are black boxes too).
+        let integrity = pixtray_capture::check(&frame, win.as_ref().map(|w| w.hwnd));
         let mut img = frame_image(&frame)?;
         let mut origin = frame.origin;
 
@@ -912,7 +914,15 @@ impl Agents {
             "cursor": cursor,
             "captured_at": pixtray_store::Store::now_ms(),
             "backend": frame.backend,
-            "protected_content": false,
+            "protected_content": integrity.protected_content,
+            "blank": integrity.blank,
+            "hdr": integrity.hdr_tone_mapped,
+            "protected_windows": integrity.shielded.iter().map(|s| json!({
+                "process": s.process,
+                "bounds": rect_json(&s.bounds),
+                "mode": if s.excluded { "excluded" } else { "black" },
+            })).collect::<Vec<_>>(),
+            "warnings": integrity.warnings,
             "redactions": redactions,
             "sha256": sha,
             "bundle_id": bundle_id,
@@ -922,7 +932,7 @@ impl Agents {
             let what = tr.target.clone().unwrap_or_default();
             notify(&crate::i18n::tf("{} captured {}", &[&client, &what]));
         }
-        let text = format!(
+        let mut text = format!(
             "Captured {} ({}x{} -> {}x{}), {} region(s) masked. Full PNG: {}",
             tr.target.as_deref().unwrap_or("target"),
             img.w,
@@ -932,6 +942,10 @@ impl Agents {
             tr.redactions,
             path.display()
         );
+        for w in &integrity.warnings {
+            text.push_str("\nWARNING: ");
+            text.push_str(w);
+        }
         Ok(answer(
             text,
             structured,
@@ -2794,6 +2808,7 @@ fn grab_rect(r: Rect, scale: f64, cursor: bool) -> Option<pixtray_capture::Frame
         origin: (r.left, r.top),
         timestamp: std::time::SystemTime::now(),
         backend: "gdi",
+        hdr: false,
     })
 }
 
@@ -3681,6 +3696,7 @@ fn encode(img: &Image, format: &str, quality: u8) -> Result<(Vec<u8>, &'static s
         origin: (0, 0),
         timestamp: std::time::SystemTime::now(),
         backend: "agent",
+        hdr: false,
     };
     let f = pixtray_capture::ExportFormat::parse(fmt, quality)
         .map_err(|e| err("INVALID_ARGUMENT", e.to_string()))?;

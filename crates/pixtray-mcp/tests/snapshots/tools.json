@@ -390,6 +390,18 @@
           "backend": {
             "type": "string"
           },
+          "blank": {
+            "description": "The whole frame is black or one flat colour.",
+            "enum": [
+              "black",
+              "uniform",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "bundle_id": {
             "type": [
               "string",
@@ -415,6 +427,10 @@
           "h": {
             "type": "integer"
           },
+          "hdr": {
+            "description": "Taken on an HDR display and tone mapped to SDR.",
+            "type": "boolean"
+          },
           "origin": {
             "properties": {
               "x": {
@@ -437,7 +453,50 @@
             "type": "string"
           },
           "protected_content": {
+            "description": "True when part of the image is hidden by a protection (a window that blocks capture, DRM video) or the frame came back entirely black. PixTray never bypasses it: read `warnings`.",
             "type": "boolean"
+          },
+          "protected_windows": {
+            "items": {
+              "properties": {
+                "bounds": {
+                  "properties": {
+                    "h": {
+                      "type": "integer"
+                    },
+                    "w": {
+                      "type": "integer"
+                    },
+                    "x": {
+                      "type": "integer"
+                    },
+                    "y": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "x",
+                    "y",
+                    "w",
+                    "h"
+                  ],
+                  "type": "object"
+                },
+                "mode": {
+                  "description": "black: the window comes out black. excluded: it is left out and what is behind it shows.",
+                  "enum": [
+                    "black",
+                    "excluded"
+                  ],
+                  "type": "string"
+                },
+                "process": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "type": "array"
           },
           "redactions": {
             "items": {
@@ -481,6 +540,13 @@
           },
           "w": {
             "type": "integer"
+          },
+          "warnings": {
+            "description": "Plain-English reasons the image may not show what is on screen. Tell the user.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "window": {
             "type": [

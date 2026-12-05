@@ -466,6 +466,18 @@ pub fn cli_capture(kind: &'static str, profile: crate::hotkeys::Profile, bundle:
                     }
                     _ => crate::i18n::t("Image copied"),
                 };
+                // C8: a capture that may not show the screen says so.
+                let stderr = String::from_utf8_lossy(&o.stderr);
+                let check = stderr
+                    .lines()
+                    .find_map(|l| l.trim().strip_prefix("pixtray-check: "));
+                let what = match check {
+                    Some("protected") => {
+                        crate::i18n::t("Heads up: protected content came out black in this capture")
+                    }
+                    Some(_) => crate::i18n::t("Heads up: this capture is one flat colour"),
+                    None => what,
+                };
                 notify_capture(
                     &format!("{what} (profil {})", profile.name()),
                     Some(&PathBuf::from(printed)),

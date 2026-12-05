@@ -475,6 +475,13 @@ fn run_capture(args: CaptureArgs<'_>) -> Result<()> {
         }
         other => bail!("kind {other:?} is not supported yet"),
     };
+    report_integrity(
+        &frame,
+        match &target {
+            CaptureTarget::Window(h) => Some(*h),
+            _ => None,
+        },
+    );
 
     // Fill naming/metadata fields: window captures get app + title +
     // window metadata for the store row (C9 + F5).
@@ -755,11 +762,31 @@ fn add_frame(
 }
 
 /// `pixtray capture --window` (M13): no overlay, scriptable.
+/// C8: never hand over a capture that may not show the screen without
+/// saying so. Warnings go to stderr (stdout carries the path); the
+/// `pixtray-check:` line is what the tray turns into a toast.
+fn report_integrity(
+    frame: &pixtray_capture::Frame,
+    window: Option<u64>,
+) -> pixtray_capture::Integrity {
+    let i = pixtray_capture::check(frame, window);
+    for w in &i.warnings {
+        eprintln!("warning: {w}");
+    }
+    if i.protected_content {
+        eprintln!("pixtray-check: protected");
+    } else if i.blank.is_some() {
+        eprintln!("pixtray-check: blank");
+    }
+    i
+}
+
 fn run_capture_window(query: &str, wait: bool, out_bundle: Option<&str>, json: bool) -> Result<()> {
     let w = pixtray_app::script::find_window(query)
         .with_context(|| format!("no visible window matches {query:?}"))?;
     let stable = !wait || pixtray_app::script::wait_stable(&w, std::time::Duration::from_secs(5));
     let frame = pixtray_app::script::capture_window(&w)?;
+    let integrity = report_integrity(&frame, Some(w.hwnd));
     let (path, bundle) = if let Some(which) = out_bundle {
         let dir = bundle_for(which)?;
         (add_frame(&dir, &frame, &w)?, Some(dir))
@@ -791,6 +818,10 @@ fn run_capture_window(query: &str, wait: bool, out_bundle: Option<&str>, json: b
                 "h": frame.h,
                 "stable": stable,
                 "window": {"process": w.process, "title": w.title},
+                "protected_content": integrity.protected_content,
+                "blank": integrity.blank,
+                "hdr": integrity.hdr_tone_mapped,
+                "warnings": integrity.warnings,
             })
         );
     } else {
