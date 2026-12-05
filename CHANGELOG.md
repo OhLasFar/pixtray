@@ -1,0 +1,140 @@
+# Changelog
+
+Every release of PixTray. Built from the commit history with
+[git-cliff](https://git-cliff.org) (`cliff.toml`); the release notes in
+`docs/release-notes/` tell the same story for people.
+
+## Unreleased
+
+### Features
+
+- **mcp**: Ocr tool with positions (M6)
+- **mcp**: Wait_for_stable and diff_captures (M5)
+- **mcp**: Capture a single UI element (C6)
+- **mcp**: Optional MCP over local HTTP (M9)
+- **mcp**: Resources, subscription and prompts (M8)
+- **cli**: Scriptable window captures and watch mode (M13)
+- **gallery**: Search the text inside captures (U3)
+- Contact sheets (B4)
+- **editor**: Spotlight and magnifier (A8)
+- **overlay**: Pin to screen, colour picker, ruler (C10)
+- **capture**: Flag protected and blank frames, tone map HDR (C8)
+- **mcp**: Signed bundle links for agents over SSH or remote (B5)
+- **ui**: Light theme, keyboard and screen reader support, full translation (U4)
+
+### Fixes
+
+- **agent**: UI element cache is Windows-only (macOS/Linux builds)
+
+### Documentation
+
+- User guide, generated MCP reference, llms.txt (L1)
+
+### Maintenance
+
+- Cargo fmt
+
+## 0.1.0-beta.3 (2026-12-05)
+
+### Features
+
+- **ui**: First-launch welcome (U2)
+- **packaging**: Per-user Windows installer (P1)
+- **mcp**: Agent recordings and key frames (M10, V5)
+
+### Fixes
+
+- **update**: Installer update path is Windows-only (macOS/Linux builds)
+
+### Documentation
+
+- Threat model rows in order
+
+### Build and release
+
+- V0.1.0-beta.3 (installer, welcome, agent recordings)
+- **release**: Fix the installer step path (escape sequences broke the YAML)
+
+## 0.1.0-beta.2 (2026-12-04)
+
+### Features
+
+- Bootstrap Cargo workspace, CI and project docs (F1)
+- GUI spike Tauri 2 vs native egui + ADR-001 (F3)
+- Process architecture - tray app, mcp stdio helper, IPC ping (F2)
+- Secure local IPC - SID-scoped pipe DACL, peer audit, streaming (F4)
+- **capture**: CaptureBackend trait + display/window enumeration (C1)
+- **capture**: Dedicated Windows backend WGC + DXGI + GDI fallbacks (C2)
+- **capture**: Window capture with Win32 enum + DWM bounds (C4)
+- **capture**: C3 selection overlay + C5 region/desktop compositing and delay
+- **capture**: C9 export pipeline (formats, naming, metadata, output)
+- **app**: H5 tray icon, menu and Windows notifications
+- **app**: H1-H4 global hotkeys + clipboard handoff
+- H3/H4 fin + bundles B1/B2 (CF_HDROP, formats agent, sessions)
+- H2 profils post-capture nommés (Amis / Agent / Annoter)
+- A1-A7 coeur de l'editeur d'annotation (modele vectoriel, undo/redo, rendu tiny-skia)
+- A2/A4/A7/A9/A10 fenetre d'editeur d'annotation + profil Annoter
+- S1-S5 socle securite (modele de menace, denylist, masquage, audit, quotas)
+- M1-M4, M7, M12 serveur MCP rmcp + S4 runtime (kill switch, badge, confirmations)
+- M11 connecter un agent, U1 Settings (egui), U5 perf, P4 matrice QA
+- U2 fenêtre PixTray (galerie + réglages WebView2), profil Auto, annotate_capture
+- Éditeur fluide, annoter le presse-papiers, bundles annotables, mises à jour GitHub
+- PixTray Studio, l'éditeur passe en WebView2 (aperçu en direct, calques)
+- **i18n**: English source strings in Rust, French table
+- New logo, English-first README
+- **i18n**: PixTray window and Studio in English and French
+- GIF and video recording from the capture overlay
+- **mcp**: Report_bug tool; English-only contribution rules
+
+### Fixes
+
+- **ci**: Image png-only features, GPL/NCSA allowlist, xcap linux sysdeps
+- Rendre hotkeys/profiles cross-plateforme (CI unix)
+- Cfg par item dans hotkeys (deps arboard/global-hotkey Windows)
+- Impr écran ne faisait rien (overlay impossible dans le process du tray)
+- No console window, smooth capture overlay
+
+### Documentation
+
+- Agent workflow rules (AGENTS.md)
+- Asana skill paths in AGENTS.md (Claude Code compat)
+- README complet (badges, captures d'écran de démo), finitions galerie
+- **agents**: Dépôt public, archive privée, procédure de release
+- Every Markdown file and code comment in English
+
+### Build and release
+
+- Let rustup resolve the pinned toolchain from rust-toolchain.toml
+- Allow 0BSD license (doctest-file, recvmsg via interprocess)
+- Add libgbm-dev for xcap DRM backend on Ubuntu
+- **release**: Ship only commits whose CI is green instead of re-running tests
+- V0.1.0-beta.2 (GIF and video, report_bug)
+
+### Maintenance
+
+- Initial commit
+- Bump rusqlite to 0.41 (RUSTSEC-2026-0459, bundled SQLite 3.54.1)
+- Relicense to GPL-3.0-or-later (align with ZoneLock, allows direct code sharing)
+- Cargo fmt on c4 test additions
+- Reintegrer main (AGENTS.md) dans la pile F2-H2
+- Squash d'historique annule en une etape
+- Clippy pedantic sur le test E2E MCP
+- Version 0.1.0-beta.1 + workflow de release Windows sur tag
+
+### Other
+
+- Data model and storage (pixtray-store)
+- Config, logging, crash handler, zero telemetry
+- Bump time to 0.3.55 (RUSTSEC-2026-0009 DoS via stack exhaustion)
+- ZoneLock audit - reusable Windows pieces + decision
+- Merge pull request #18 from OhLasFar/task/h2-profiles
+- Merge pull request #1 from OhLasFar/task/f1-repo-workspace-ci
+- Merge pull request #6 from OhLasFar/chore/agents-md
+- Merge pull request #19 from OhLasFar/chore/restore-main
+- Merge pull request #20 from OhLasFar/task/a1-a7-annotate-core
+- Merge pull request #21 from OhLasFar/task/s1-s5-security
+- Merge pull request #22 from OhLasFar/task/m1-m12-mcp
+- Merge pull request #23 from OhLasFar/task/m11-u1-settings
+- Merge pull request #24 from OhLasFar/task/u2-ui-gallery
+
+

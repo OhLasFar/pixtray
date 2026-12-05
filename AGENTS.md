@@ -101,9 +101,11 @@ Asana skills every agent reads (Devin, Claude Code, Cursor, Grok):
   single `main` branch). The previous repo with PRs #1-#24 is
   `OhLasFar/pixtray-archive` (private, never push there).
 - Releases: tag `vX.Y.Z[-beta.N]` = the `Cargo.toml` version, pushed on a
-  commit whose CI is green; `.github/workflows/release.yml` builds and
-  publishes `pixtray.exe`, the zip and `SHA256SUMS.txt` (read by the
-  auto-update).
+  commit whose CI is green; `.github/workflows/release.yml` runs
+  cargo-deny, builds, signs if the certificate secrets exist, and opens a
+  DRAFT release (installer, exe, zip, THIRD_PARTY_LICENSES.html, CycloneDX
+  SBOM, `SHA256SUMS.txt` read by the auto-update, notes = release notes +
+  git-cliff log). LasFar publishes it. Steps: `docs/RELEASING.md` (P5).
 - MCP: `pixtray mcp` (rmcp 3.11), 23 tools in `pixtray-mcp/src/tools.rs` (stdio, or local HTTP with a token: `pixtray-mcp/src/http.rs`, M9),
   execution + policy in `pixtray-app/src/agent.rs`.
 - Shipped since the MVP: gallery (`gallery.rs`), PixTray Studio, Auto

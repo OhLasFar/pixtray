@@ -1,12 +1,23 @@
 name: Release
 
 # Pushing a tag `v*` builds the Windows release on GitHub (not on the
-# developer's laptop) and publishes it. Tags with a `-` (v0.1.0-beta.1)
-# are published as pre-releases. Tag a commit only once its CI is green.
+# developer's laptop) and opens a DRAFT GitHub Release with every
+# artifact (P5). LasFar reads it and presses Publish; until then the
+# auto-update cannot see it. Tags with a `-` (v0.1.0-beta.1) become
+# pre-releases. Tag a commit only once its CI is green.
+#
+# Dry run: Actions > Release > Run workflow builds the same files from
+# the chosen branch and uploads them as a workflow artifact, no release.
 
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build everything, upload as an artifact, create no release"
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -15,18 +26,45 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  windows:
-    name: build + publish (windows x64)
-    runs-on: windows-latest
+  deny:
+    # Licenses (no AGPL gifski / Cap, no GPL ffmpeg build), advisories,
+    # banned network crates, sources. Blocking: no release without it.
+    name: cargo-deny (blocking)
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check advisories bans licenses sources
 
-      - name: Version matches the tag
+  windows:
+    name: build + draft release (windows x64)
+    needs: deny
+    runs-on: windows-latest
+    env:
+      # Code signing (P2): set these two repository secrets to sign the
+      # exe and the installer. Without them the build stays unsigned.
+      SIGN_PFX: ${{ secrets.WINDOWS_SIGN_PFX_BASE64 }}
+      SIGN_PASSWORD: ${{ secrets.WINDOWS_SIGN_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # git-cliff reads the whole history and the tags
+
+      - name: Tag and version
+        id: v
         shell: pwsh
         run: |
-          $tag = "${{ github.ref_name }}".TrimStart("v")
           $ver = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
-          if ($tag -ne $ver) { throw "tag v$tag does not match Cargo.toml version $ver" }
+          if ("${{ github.ref_type }}" -eq "tag") {
+            $tag = "${{ github.ref_name }}"
+            if ($tag.TrimStart("v") -ne $ver) { throw "tag $tag does not match Cargo.toml version $ver" }
+          } else {
+            $tag = "v$ver"
+            if ("${{ inputs.dry_run }}" -ne "true") { throw "a run without a tag must be a dry run" }
+          }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "Building $tag (dry run: ${{ inputs.dry_run || false }})"
 
       - name: CI is green on this commit
         shell: pwsh
@@ -38,17 +76,37 @@ jobs:
           $runs = gh run list --workflow ci.yml --commit "${{ github.sha }}" --json conclusion --jq '.[].conclusion'
           if (-not ($runs -contains "success")) { throw "CI is not green on ${{ github.sha }} (got: $runs)" }
 
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: git-cliff,cargo-about,cargo-cyclonedx
+
       - name: Build
         run: cargo build --release -p pixtray-cli --locked
+
+      - name: Sign the exe
+        if: env.SIGN_PFX != ''
+        shell: pwsh
+        run: ./scripts/sign.ps1 target/release/pixtray.exe
 
       - name: Package
         shell: pwsh
         run: |
-          $name = "pixtray-${{ github.ref_name }}-windows-x64"
+          $tag = "${{ steps.v.outputs.tag }}"
+          $name = "pixtray-$tag-windows-x64"
           New-Item -ItemType Directory -Force -Path "dist/$name" | Out-Null
+
+          # Third-party licenses (cargo-about) and SBOM (CycloneDX).
+          cargo about generate about.hbs --manifest-path crates/pixtray-cli/Cargo.toml --locked --offline --fail -o dist/THIRD_PARTY_LICENSES.html
+          if ($LASTEXITCODE -ne 0) { throw "cargo about failed" }
+          cargo cyclonedx --manifest-path crates/pixtray-cli/Cargo.toml --format json --spec-version 1.5 --target x86_64-pc-windows-msvc --no-build-deps --override-filename pixtray.cdx
+          if ($LASTEXITCODE -ne 0) { throw "cargo cyclonedx failed" }
+          Move-Item crates/pixtray-cli/pixtray.cdx.json "dist/pixtray-$tag.cdx.json"
+
           Copy-Item target/release/pixtray.exe "dist/$name/"
-          Copy-Item LICENSE, README.md, SECURITY.md "dist/$name/"
-          Copy-Item "docs/release-notes/${{ github.ref_name }}.md" "dist/$name/NOTES.md"
+          Copy-Item LICENSE, README.md, SECURITY.md, CHANGELOG.md, dist/THIRD_PARTY_LICENSES.html "dist/$name/"
+          Copy-Item crates/pixtray-app/src/web/fonts/OFL.txt "dist/$name/OFL.txt"
+          $notes = "docs/release-notes/$tag.md"
+          if (Test-Path $notes) { Copy-Item $notes "dist/$name/NOTES.md" }
           Compress-Archive -Path "dist/$name/*" -DestinationPath "dist/$name.zip"
           Copy-Item target/release/pixtray.exe "dist/pixtray.exe"
 
@@ -58,25 +116,59 @@ jobs:
             choco install innosetup -y --no-progress | Out-Null
           }
           if (-not (Test-Path $iscc)) { throw "Inno Setup not found" }
-          $ver = "${{ github.ref_name }}".TrimStart("v")
-          & $iscc /Q "/DAppVersion=$ver" "/DSourceExe=$PWD/target/release/pixtray.exe" "/DOutputDir=$PWD/dist" packaging/windows/pixtray.iss
+          & $iscc /Q "/DAppVersion=$($tag.TrimStart('v'))" "/DSourceExe=$PWD/target/release/pixtray.exe" "/DOutputDir=$PWD/dist" packaging/windows/pixtray.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed ($LASTEXITCODE)" }
-          $setup = "pixtray-setup-${{ github.ref_name }}.exe"
+          $setup = "pixtray-setup-$tag.exe"
           if (-not (Test-Path "dist/$setup")) { throw "missing dist/$setup" }
+          Remove-Item -Recurse "dist/$name"
 
+      - name: Sign the installer
+        if: env.SIGN_PFX != ''
+        shell: pwsh
+        run: ./scripts/sign.ps1 "dist/pixtray-setup-${{ steps.v.outputs.tag }}.exe"
+
+      - name: Checksums and notes
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.v.outputs.tag }}"
           Push-Location dist
-          Get-FileHash "$name.zip", "pixtray.exe", $setup -Algorithm SHA256 |
+          Get-ChildItem -File | Where-Object Name -ne SHA256SUMS.txt | Get-FileHash -Algorithm SHA256 |
             ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
             Set-Content SHA256SUMS.txt -Encoding ascii
           Pop-Location
 
-      - name: Publish
+          # Hand-written notes first (docs/release-notes/<tag>.md), then
+          # the commit list since the previous tag (git-cliff).
+          $parts = @()
+          if (Test-Path "docs/release-notes/$tag.md") { $parts += Get-Content -Raw "docs/release-notes/$tag.md" }
+          else { $parts += "# PixTray $tag`n" }
+          if ("${{ github.ref_type }}" -eq "tag") { $log = git cliff --latest --strip all }
+          else { $log = git cliff --unreleased --tag $tag --strip all }
+          $parts += "`n## All changes`n`n" + (($log | Out-String) -replace '(?m)^## .*\r?\n', '')
+          if ($env:SIGN_PFX -eq '') {
+            $parts += "`n> This build is not code-signed yet: SmartScreen may ask `"Run anyway`". Check the files against ``SHA256SUMS.txt``.`n"
+          }
+          $parts += "`nAlso attached: ``THIRD_PARTY_LICENSES.html`` (cargo-about) and ``pixtray-$tag.cdx.json`` (CycloneDX SBOM).`n"
+          ($parts -join "`n") | Set-Content dist/RELEASE_NOTES.md -Encoding utf8
+          Get-Content dist/SHA256SUMS.txt
+          Get-Content dist/RELEASE_NOTES.md | Select-Object -First 40
+
+      - name: Upload (dry run)
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v4
+        with:
+          name: pixtray-${{ steps.v.outputs.tag }}-dry-run
+          path: dist/
+
+      - name: Draft release
+        if: github.ref_type == 'tag'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = "${{ github.ref_name }}"
-          $a = @($tag, "dist/pixtray-setup-$tag.exe", "dist/pixtray-$tag-windows-x64.zip", "dist/pixtray.exe", "dist/SHA256SUMS.txt",
-                 "--title", "PixTray $tag", "--notes-file", "docs/release-notes/$tag.md")
+          $tag = "${{ steps.v.outputs.tag }}"
+          $files = Get-ChildItem dist -File | Where-Object Name -ne RELEASE_NOTES.md | ForEach-Object FullName
+          $a = @($tag) + $files + @("--draft", "--title", "PixTray $tag", "--notes-file", "dist/RELEASE_NOTES.md")
           if ($tag.Contains("-")) { $a += "--prerelease" }
           gh release create @a
+          "Draft ready: open the release on GitHub, read it, then Publish."
