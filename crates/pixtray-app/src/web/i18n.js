@@ -6,6 +6,7 @@
 (() => {
 'use strict';
 const EN = {
+  'Projecteur': 'Spotlight', 'Loupe': 'Magnifier', 'Assombrir': 'Darken',
   'Planche': 'Contact sheet',
   // text search (U3)
   'Recherche dans le texte': 'Search in the text',

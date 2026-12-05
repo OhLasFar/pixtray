@@ -3352,6 +3352,22 @@ fn agent_shape(
         Some("pixelate") => {
             o.entry("block").or_insert(json!(14));
         }
+        Some("magnifier") => {
+            let zoom = o.get("zoom").and_then(Value::as_f64).unwrap_or(2.0);
+            o.insert("zoom".into(), json!(zoom.clamp(2.0, 4.0)));
+            if !o.contains_key("at")
+                && let Ok(r) =
+                    serde_json::from_value::<RectF>(o.get("rect").cloned().unwrap_or_default())
+            {
+                // Lens to the right of the area by default.
+                #[allow(clippy::cast_possible_truncation)]
+                let rad = pixtray_annotate::lens_radius(&r, zoom as f32);
+                o.insert(
+                    "at".into(),
+                    json!({"x": r.x + r.w + rad + 16.0, "y": r.y + r.h / 2.0}),
+                );
+            }
+        }
         _ => {}
     }
     let shape: pixtray_annotate::Shape =

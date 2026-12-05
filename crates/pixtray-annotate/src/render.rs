@@ -186,6 +186,79 @@ pub fn draw_object(pm: &mut Pixmap, obj: &Object) {
             bbox,
             comment: _,
         } => draw_step(pm, *n, *at, bbox.as_ref(), st),
+        Shape::Spotlight { rect: r, dim } => draw_spotlight(pm, r, *dim),
+        Shape::Magnifier { rect: r, at, zoom } => draw_magnifier(pm, r, *at, *zoom, st),
+    }
+}
+
+/// A8: darken everything outside `r`.
+fn draw_spotlight(pm: &mut Pixmap, r: &RectF, dim: f32) {
+    let (w, h) = (pm.width() as f32, pm.height() as f32);
+    let mut pb = PathBuilder::new();
+    if let (Some(all), Some(hole)) = (
+        tiny_skia::Rect::from_xywh(0.0, 0.0, w, h),
+        tiny_skia::Rect::from_xywh(
+            r.x.min(r.x + r.w),
+            r.y.min(r.y + r.h),
+            r.w.abs().max(1.0),
+            r.h.abs().max(1.0),
+        ),
+    ) {
+        pb.push_rect(all);
+        pb.push_rect(hole);
+    }
+    if let Some(path) = pb.finish() {
+        let mut p = Paint::default();
+        p.set_color_rgba8(0, 0, 0, (dim.clamp(0.1, 0.9) * 255.0).round() as u8);
+        p.anti_alias = true;
+        pm.fill_path(&path, &p, FillRule::EvenOdd, Tf::identity(), None);
+    }
+}
+
+/// A8: a round lens at `at` showing `r` enlarged `zoom` times, with a
+/// thin frame on the source area.
+fn draw_magnifier(pm: &mut Pixmap, r: &RectF, at: Pt, zoom: f32, st: &Style) {
+    let zoom = zoom.clamp(2.0, 4.0);
+    let rad = crate::model::lens_radius(r, zoom);
+    if rad < 1.0 {
+        return;
+    }
+    let snapshot = pm.clone();
+    let (cx, cy) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+    let Some(circle) = PathBuilder::from_circle(at.x, at.y, rad) else {
+        return;
+    };
+    if let Some(mut mask) = tiny_skia::Mask::new(pm.width(), pm.height()) {
+        mask.fill_path(&circle, FillRule::Winding, true, Tf::identity());
+        pm.draw_pixmap(
+            0,
+            0,
+            snapshot.as_ref(),
+            &tiny_skia::PixmapPaint {
+                quality: tiny_skia::FilterQuality::Bicubic,
+                ..tiny_skia::PixmapPaint::default()
+            },
+            Tf::from_row(zoom, 0.0, 0.0, zoom, at.x - cx * zoom, at.y - cy * zoom),
+            Some(&mask),
+        );
+    }
+    let p = paint(st.color);
+    pm.stroke_path(
+        &circle,
+        &p,
+        &stroke(st.width.max(2.0)),
+        Tf::identity(),
+        None,
+    );
+    if let Some(src) = rect(r) {
+        let path = PathBuilder::from_rect(src);
+        pm.stroke_path(
+            &path,
+            &p,
+            &stroke((st.width / 2.0).max(1.5)),
+            Tf::identity(),
+            None,
+        );
     }
 }
 

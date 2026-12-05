@@ -441,7 +441,7 @@ Draw boxes, arrows, text, numbered steps, or blur / pixelate / black out areas o
 | `include_image` | boolean | `true` |  |
 | `max_size` | integer | `1568` | 64 to 8192. |
 | `replace` | boolean | `false` | true = start from a clean image, false = add to the existing annotations |
-| `shapes` (required) | array |  | Drawn in order. Points are {x, y}; boxes are {x, y, w, h}; colours are "#RRGGBB" (default red). Kinds: rect {rect, radius?}, ellipse {rect}, line {from, to}, arrow {from, to (tip), bend?}, text {at, text, size?, bold?, bubble?}, step {at, comment?, bbox?} (numbered automatically), highlighter {points}, stroke {points}, blur {rect, sigma?}, pixelate {rect, block?}, redact {rect}. Every shape takes color? and width?; rect / ellipse take fill?. |
+| `shapes` (required) | array |  | Drawn in order. Points are {x, y}; boxes are {x, y, w, h}; colours are "#RRGGBB" (default red). Kinds: rect {rect, radius?}, ellipse {rect}, line {from, to}, arrow {from, to (tip), bend?}, text {at, text, size?, bold?, bubble?}, step {at, comment?, bbox?} (numbered automatically), highlighter {points}, stroke {points}, blur {rect, sigma?}, pixelate {rect, block?}, redact {rect}, spotlight {rect, dim? 0.1-0.9} (darkens everything else), magnifier {rect, zoom? 2-4, at?} (round lens showing rect enlarged, placed right of it by default). Every shape takes color? and width?; rect / ellipse take fill?. |
 
 Example `tools/call` params:
 

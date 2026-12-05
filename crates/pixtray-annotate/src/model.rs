@@ -195,6 +195,20 @@ pub enum ArrowStyle {
     Outline,
 }
 
+fn default_dim() -> f32 {
+    0.6
+}
+
+fn default_zoom() -> f32 {
+    2.0
+}
+
+/// Radius of a magnifier lens: half the enlarged area's longest side.
+#[must_use]
+pub fn lens_radius(rect: &RectF, zoom: f32) -> f32 {
+    rect.w.abs().max(rect.h.abs()) * zoom.clamp(2.0, 4.0) / 2.0
+}
+
 /// Geometry of one object. Coordinates in source pixels.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -288,6 +302,24 @@ pub enum Shape {
         /// Area.
         rect: RectF,
     },
+    /// A8: everything is darkened except this area.
+    Spotlight {
+        /// Area kept bright.
+        rect: RectF,
+        /// Darkening of the rest, 0.1-0.9.
+        #[serde(default = "default_dim")]
+        dim: f32,
+    },
+    /// A8: a round lens showing `rect` enlarged, centred on `at`.
+    Magnifier {
+        /// Area to enlarge.
+        rect: RectF,
+        /// Lens centre.
+        at: Pt,
+        /// Enlargement, 2-4.
+        #[serde(default = "default_zoom")]
+        zoom: f32,
+    },
     /// Numbered step marker (A6).
     Step {
         /// Number shown in the badge (renumbered on delete).
@@ -317,6 +349,8 @@ impl Shape {
             Shape::Blur { .. } => "blur",
             Shape::Pixelate { .. } => "pixelate",
             Shape::Redact { .. } => "redact",
+            Shape::Spotlight { .. } => "spotlight",
+            Shape::Magnifier { .. } => "magnifier",
             Shape::Step { .. } => "step",
         }
     }
@@ -347,7 +381,12 @@ impl Shape {
             | Shape::Ellipse { rect }
             | Shape::Blur { rect, .. }
             | Shape::Pixelate { rect, .. }
-            | Shape::Redact { rect } => mvr(rect),
+            | Shape::Redact { rect }
+            | Shape::Spotlight { rect, .. } => mvr(rect),
+            Shape::Magnifier { rect, at, .. } => {
+                mvr(rect);
+                mv(at);
+            }
             Shape::Line { from, to } | Shape::Arrow { from, to, .. } => {
                 mv(from);
                 mv(to);
@@ -392,7 +431,12 @@ impl Shape {
             | Shape::Ellipse { rect }
             | Shape::Blur { rect, .. }
             | Shape::Pixelate { rect, .. }
-            | Shape::Redact { rect } => mr(rect),
+            | Shape::Redact { rect }
+            | Shape::Spotlight { rect, .. } => mr(rect),
+            Shape::Magnifier { rect, at, .. } => {
+                mr(rect);
+                m(at);
+            }
             Shape::Line { from: a, to: b } | Shape::Arrow { from: a, to: b, .. } => {
                 m(a);
                 m(b);

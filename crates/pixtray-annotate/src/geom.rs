@@ -78,7 +78,22 @@ pub fn bounds(obj: &Object) -> RectF {
             RectF::bounding(points).inflate(pad)
         }
         Shape::Rect { rect, .. } | Shape::Ellipse { rect } => rect.inflate(pad),
-        Shape::Blur { rect, .. } | Shape::Pixelate { rect, .. } | Shape::Redact { rect } => *rect,
+        Shape::Blur { rect, .. }
+        | Shape::Pixelate { rect, .. }
+        | Shape::Redact { rect }
+        | Shape::Spotlight { rect, .. } => *rect,
+        Shape::Magnifier { rect, at, zoom } => {
+            let r = crate::model::lens_radius(rect, *zoom) + pad;
+            let lens = RectF::new(at.x - r, at.y - r, 2.0 * r, 2.0 * r);
+            let x = rect.x.min(lens.x);
+            let y = rect.y.min(lens.y);
+            RectF::new(
+                x,
+                y,
+                (rect.right()).max(lens.right()) - x,
+                (rect.bottom()).max(lens.bottom()) - y,
+            )
+        }
         Shape::Line { from, to } | Shape::Arrow { from, to, .. } => {
             RectF::from_points(*from, *to).inflate(pad + obj.style.width * 2.0)
         }

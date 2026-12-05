@@ -30,7 +30,7 @@ pub mod transform;
 pub use history::{Cmd, Editor};
 pub use model::{
     ArrowStyle, Color, DOC_VERSION, Document, Object, PALETTE, Pt, RectF, Shape, SourceRef, Style,
-    Transform,
+    Transform, lens_radius,
 };
 pub use render::{render, render_layers};
 

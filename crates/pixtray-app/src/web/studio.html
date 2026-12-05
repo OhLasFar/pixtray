@@ -159,7 +159,9 @@ const IC = {
   text: '<path d="M5 6V4h14v2M12 4v16M9 20h6"/>', step: '<circle cx="12" cy="12" r="9"/><path d="M11 9l2-1v8"/>',
   blur: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7" opacity=".5"/><circle cx="12" cy="12" r="10" opacity=".25"/>',
   pixel: '<rect x="4" y="4" width="7" height="7"/><rect x="13" y="13" width="7" height="7"/><rect x="13" y="4" width="7" height="7" opacity=".45"/><rect x="4" y="13" width="7" height="7" opacity=".45"/>',
-  redact: '<rect x="3" y="8" width="18" height="8" rx="1.5" fill="currentColor"/>', crop: '<path d="M6 2v14a2 2 0 0 0 2 2h14M2 6h14a2 2 0 0 1 2 2v14"/>',
+  redact: '<rect x="3" y="8" width="18" height="8" rx="1.5" fill="currentColor"/>',
+  spot: '<rect x="2" y="2" width="20" height="20" rx="2" opacity=".35" fill="currentColor"/><rect x="8" y="8" width="8" height="8" rx="1"/>',
+  zoom: '<circle cx="10" cy="10" r="6"/><path d="M14.5 14.5L21 21M10 7v6M7 10h6"/>', crop: '<path d="M6 2v14a2 2 0 0 0 2 2h14M2 6h14a2 2 0 0 1 2 2v14"/>',
   undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>', redo: '<path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/>',
   zin: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4M11 8v6M8 11h6"/>', zout: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4M8 11h6"/>',
   copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
@@ -319,6 +321,25 @@ function drawObj(ctx, o) {
     case 'blur': blurArea(ctx, o.rect, o.sigma); break;
     case 'pixelate': pixelArea(ctx, o.rect, o.block); break;
     case 'redact': { const a = clipRect(o.rect, ctx.canvas.width, ctx.canvas.height); if (a) { ctx.fillStyle = css({ ...st.color, a: 255 }); ctx.fillRect(...a); } break; }
+    case 'spotlight': {
+      // Same as render::draw_spotlight: black at `dim` outside the area.
+      const r = o.rect, W = ctx.canvas.width, H = ctx.canvas.height;
+      ctx.save(); ctx.fillStyle = `rgba(0,0,0,${Math.min(0.9, Math.max(0.1, o.dim ?? 0.6))})`;
+      ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.rect(r.x, r.y, Math.max(r.w, 1), Math.max(r.h, 1)); ctx.fill('evenodd'); ctx.restore(); break;
+    }
+    case 'magnifier': {
+      // Same as render::draw_magnifier: the area's square around its centre,
+      // enlarged into a round lens at `at`, framed in the style colour.
+      const r = o.rect, z = Math.min(4, Math.max(2, o.zoom || 2)), side = Math.max(Math.abs(r.w), Math.abs(r.h)), R = side * z / 2;
+      if (R < 1) break;
+      const cx = r.x + r.w / 2, cy = r.y + r.h / 2, t = document.createElement('canvas');
+      t.width = Math.max(1, Math.ceil(side)); t.height = t.width;
+      t.getContext('2d').drawImage(ctx.canvas, cx - side / 2, cy - side / 2, side, side, 0, 0, t.width, t.height);
+      ctx.save(); ctx.beginPath(); ctx.arc(o.at.x, o.at.y, R, 0, Math.PI * 2); ctx.clip();
+      ctx.imageSmoothingQuality = 'high'; ctx.drawImage(t, o.at.x - R, o.at.y - R, 2 * R, 2 * R); ctx.restore();
+      strokeSet(ctx, st.color, Math.max(st.width, 2)); ctx.beginPath(); ctx.arc(o.at.x, o.at.y, R, 0, Math.PI * 2); ctx.stroke();
+      strokeSet(ctx, st.color, Math.max(st.width / 2, 1.5)); ctx.strokeRect(r.x, r.y, r.w, r.h); break;
+    }
     case 'step': {
       ctx.fillStyle = css(st.color); strokeSet(ctx, st.color, Math.max(st.width, 2));
       if (o.bbox) { ctx.strokeRect(o.bbox.x, o.bbox.y, o.bbox.w, o.bbox.h); }
@@ -340,6 +361,7 @@ function bounds(o) {
     case 'stroke': case 'highlighter': return ptsBox(o.points, pad);
     case 'line': case 'arrow': return ptsBox([o.from, o.to], pad + (o.type === 'arrow' ? st.width * 2 : 0));
     case 'text': { const s = Math.max(4, o.size), [w, h] = measureText(o.text || ' ', s, o.bold), p = s * 0.4; return { x: o.at.x - p, y: o.at.y - p, w: w + 2 * p, h: h + 2 * p }; }
+    case 'magnifier': { const R = Math.max(Math.abs(o.rect.w), Math.abs(o.rect.h)) * Math.min(4, Math.max(2, o.zoom || 2)) / 2 + pad, r = norm(o.rect); const x = Math.min(r.x, o.at.x - R), y = Math.min(r.y, o.at.y - R); return { x, y, w: Math.max(r.x + r.w, o.at.x + R) - x, h: Math.max(r.y + r.h, o.at.y + R) - y }; }
     case 'step': { const r = stepR(st); const c = { x: o.at.x - r, y: o.at.y - r, w: 2 * r, h: 2 * r }; if (!o.bbox) return c; const b = norm(o.bbox); const x = Math.min(c.x, b.x), y = Math.min(c.y, b.y); return { x, y, w: Math.max(c.x + c.w, b.x + b.w) - x, h: Math.max(c.y + c.h, b.y + b.h) - y }; }
     default: return norm(o.rect);
   }
@@ -369,6 +391,13 @@ function remap(o, A, B) {
 }
 const snap15 = (a, b) => { const d = Math.hypot(b.x - a.x, b.y - a.y), ang = Math.round(Math.atan2(b.y - a.y, b.x - a.x) / (Math.PI / 12)) * Math.PI / 12; return { x: a.x + Math.cos(ang) * d, y: a.y + Math.sin(ang) * d }; };
 const square = (a, b) => { const s = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y)); return { x: a.x + Math.sign(b.x - a.x || 1) * s, y: a.y + Math.sign(b.y - a.y || 1) * s }; };
+// Default lens place: right of the area, else left, else below.
+function lensAt(r, z) {
+  const R = Math.max(r.w, r.h) * Math.min(4, Math.max(2, z)) / 2, W = src ? src.width : 1e9, H = src ? src.height : 1e9;
+  if (r.x + r.w + 16 + 2 * R <= W) return { x: r.x + r.w + 16 + R, y: Math.min(Math.max(r.y + r.h / 2, R), H - R) };
+  if (r.x - 16 - 2 * R >= 0) return { x: r.x - 16 - R, y: Math.min(Math.max(r.y + r.h / 2, R), H - R) };
+  return { x: r.x + r.w / 2, y: r.y + r.h + 16 + R };
+}
 const rectOf = (a, b) => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) });
 
 // ---------- canvases & view ----------
@@ -413,9 +442,9 @@ function resizeView() {
 const TOOLS = [
   ['select', 'Sélection', 'V'], ['-'], ['pen', 'Stylo', 'P'], ['marker', 'Surligneur', 'H'], ['eraser', 'Gomme', 'X'], ['-'],
   ['rect', 'Rectangle', 'R'], ['ellipse', 'Ellipse', 'E'], ['line', 'Ligne', 'L'], ['arrow', 'Flèche', 'A'], ['-'],
-  ['text', 'Texte', 'T'], ['step', 'Étape numérotée', 'N'], ['-'], ['blur', 'Flou', 'B'], ['pixel', 'Pixeliser', 'K'], ['redact', 'Masquer', 'M'], ['-'], ['crop', 'Recadrer', 'C'],
+  ['text', 'Texte', 'T'], ['step', 'Étape numérotée', 'N'], ['-'], ['blur', 'Flou', 'B'], ['pixel', 'Pixeliser', 'K'], ['redact', 'Masquer', 'M'], ['-'], ['spot', 'Projecteur', 'O'], ['zoom', 'Loupe', 'Z'], ['-'], ['crop', 'Recadrer', 'C'],
 ];
-const P = Object.assign({ tool: 'arrow', color: '#e53935', alpha: 100, width: 4, fill: false, radius: 6, head: 'filled', bend: 0, size: 28, bold: true, bubble: false, outline: true, sigma: 12, block: 14, redact: '#111111' }, JSON.parse(store.get('pt-studio') || '{}'));
+const P = Object.assign({ tool: 'arrow', color: '#e53935', alpha: 100, width: 4, fill: false, radius: 6, head: 'filled', bend: 0, size: 28, bold: true, bubble: false, outline: true, sigma: 12, block: 14, redact: '#111111', dim: 60, zoom: 2 }, JSON.parse(store.get('pt-studio') || '{}'));
 const saveP = () => store.set('pt-studio', JSON.stringify(P));
 let tool = P.tool, sel = [], drag = null, space = false, hover = null, pos = null, textEd = null;
 const style = () => ({ color: hex2c(P.color, Math.round(P.alpha * 2.55)), width: +P.width, ...(P.fill ? { fill: hex2c(P.color, 70) } : {}) });
@@ -474,6 +503,8 @@ function previewObj() {
         case 'blur': return { id: -1, type: 'blur', rect: rectOf(a, b), sigma: +P.sigma, style: st };
         case 'pixel': return { id: -1, type: 'pixelate', rect: rectOf(a, b), block: +P.block, style: st };
         case 'redact': return { id: -1, type: 'redact', rect: rectOf(a, b), style: { ...st, color: hex2c(P.redact) } };
+        case 'spot': return { id: -1, type: 'spotlight', rect: rectOf(a, b), dim: +P.dim / 100, style: st };
+        case 'zoom': { const r = rectOf(a, b); return { id: -1, type: 'magnifier', rect: r, zoom: +P.zoom, at: lensAt(r, +P.zoom), style: st }; }
         case 'step': return d.moved ? { id: -1, type: 'step', n: nextStep(), at: a, bbox: rectOf(a, b), style: st } : null;
       }
       return null;
@@ -581,7 +612,7 @@ function finish(e) {
   drag = d; let pv = previewObj(); drag = null;
   if (tool === 'step' && !pv) pv = { type: 'step', n: nextStep(), at: d.start, style: style() };
   if (!pv) { draw(); return; }
-  const small = ['rect', 'ellipse', 'line', 'arrow', 'blur', 'pixel', 'redact'].includes(tool) && !d.moved;
+  const small = ['rect', 'ellipse', 'line', 'arrow', 'blur', 'pixel', 'redact', 'spot', 'zoom'].includes(tool) && !d.moved;
   if (small) { draw(); return; }
   if (pv.type === 'stroke' || pv.type === 'highlighter') pv.points = pv.points.map(q => ({ x: +q.x.toFixed(2), y: +q.y.toFixed(2) }));
   const { id, z, ...shape } = pv; const st = shape.style; delete shape.style;
@@ -663,7 +694,7 @@ function renderOpts() {
   ci.addEventListener('input', () => { P.color = ci.value; saveP(); applySel(x => { x.style.color = hex2c(ci.value, x.style.color.a); }); });
   ci.addEventListener('change', renderOpts);
   sw.appendChild(ci);
-  const colorTools = !['blur', 'pixel', 'eraser', 'crop', 'redact'].includes(tool);
+  const colorTools = !['blur', 'pixel', 'eraser', 'crop', 'redact', 'spot'].includes(tool);
   if (colorTools) o.appendChild(sw);
   if (['pen', 'marker', 'rect', 'ellipse', 'line', 'arrow', 'step', 'select'].includes(tool)) o.appendChild(Opt('Épaisseur', ...Range('width', 1, 40, ' px', v => applySel(x => { x.style.width = v; }))));
   if (['pen', 'rect', 'ellipse', 'line', 'arrow', 'select'].includes(tool)) o.appendChild(Opt('Opacité', ...Range('alpha', 10, 100, ' %', v => applySel(x => { x.style.color = { ...x.style.color, a: Math.round(v * 2.55) }; }))));
@@ -680,6 +711,8 @@ function renderOpts() {
       Toggle('bubble', 'Bulle', v => applySel(x => { if (x.type === 'text') { if (v) x.bubble = hex2c('#ffffff', 235); else delete x.bubble; } })),
       Toggle('outline', 'Contour', v => applySel(x => { if (x.type === 'text') { if (v) x.outline = hex2c(lumHex(P.color) > 160 ? '#000000' : '#ffffff', 220); else delete x.outline; } })));
   }
+  if (tool === 'spot') o.appendChild(Opt('Assombrir', ...Range('dim', 10, 90, ' %', v => applySel(x => { if (x.type === 'spotlight') x.dim = v / 100; }))));
+  if (tool === 'zoom') o.appendChild(Opt('Zoom', ...Range('zoom', 2, 4, '×', v => applySel(x => { if (x.type === 'magnifier') { x.zoom = v; x.at = lensAt(x.rect, v); } }))));
   if (tool === 'blur') o.appendChild(Opt('Intensité', ...Range('sigma', MIN_SIGMA, 40, '', v => applySel(x => { if (x.type === 'blur') x.sigma = v; }))));
   if (tool === 'pixel') o.appendChild(Opt('Taille des blocs', ...Range('block', MIN_BLOCK, 48, ' px', v => applySel(x => { if (x.type === 'pixelate') x.block = v; }))));
   if (tool === 'redact') {
@@ -691,7 +724,7 @@ function renderOpts() {
   if (tool === 'eraser') o.appendChild(el('span', 'opt', 'Clique ou glisse sur un objet pour l’effacer'));
   if (tool === 'select') o.appendChild(el('span', 'opt', 'Glisser = déplacer · poignées = redimensionner (Maj = proportions) · Ctrl+D dupliquer · flèches = 1 px'));
 }
-const KIND = { stroke: ['Trait', 'pen'], highlighter: ['Surlignage', 'marker'], rect: ['Rectangle', 'rect'], ellipse: ['Ellipse', 'ellipse'], line: ['Ligne', 'line'], arrow: ['Flèche', 'arrow'], text: ['Texte', 'text'], blur: ['Flou', 'blur'], pixelate: ['Pixelisation', 'pixel'], redact: ['Masque', 'redact'], step: ['Étape', 'step'] };
+const KIND = { stroke: ['Trait', 'pen'], highlighter: ['Surlignage', 'marker'], rect: ['Rectangle', 'rect'], ellipse: ['Ellipse', 'ellipse'], line: ['Ligne', 'line'], arrow: ['Flèche', 'arrow'], text: ['Texte', 'text'], blur: ['Flou', 'blur'], pixelate: ['Pixelisation', 'pixel'], redact: ['Masque', 'redact'], step: ['Étape', 'step'], spotlight: ['Projecteur', 'spot'], magnifier: ['Loupe', 'zoom'] };
 function renderLayers() {
   const L = $('#layers'); L.textContent = ''; const list = sorted().reverse();
   $('#lcount').textContent = list.length;
@@ -763,7 +796,7 @@ document.addEventListener('mousedown', e => { if (menuEl && !menuEl.contains(e.t
 function transformOp(fn) { commit(() => { fn(doc.transform); }); fit(); }
 
 // ---------- keyboard ----------
-const KEYTOOL = { v: 'select', p: 'pen', h: 'marker', x: 'eraser', r: 'rect', e: 'ellipse', l: 'line', a: 'arrow', t: 'text', n: 'step', b: 'blur', k: 'pixel', m: 'redact', c: 'crop' };
+const KEYTOOL = { v: 'select', p: 'pen', h: 'marker', x: 'eraser', r: 'rect', e: 'ellipse', l: 'line', a: 'arrow', t: 'text', n: 'step', b: 'blur', k: 'pixel', m: 'redact', o: 'spot', z: 'zoom', c: 'crop' };
 document.addEventListener('keydown', e => {
   if (e.target.closest && e.target.closest('textarea,input,select')) return;
   const k = e.key.toLowerCase(), ctrl = e.ctrlKey || e.metaKey;

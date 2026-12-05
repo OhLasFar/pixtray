@@ -228,3 +228,59 @@ fn masked_area_contains_no_original_pixels() {
         }
     }
 }
+
+/// A8: spotlight keeps its area and darkens the rest by `dim`.
+#[test]
+fn spotlight_darkens_outside_only() {
+    use pixtray_annotate::{Color, Image, Op, RectF, Shape, Style, annotate};
+    let base = Image::filled(100, 80, Color::rgb(200, 200, 200));
+    let out = annotate(
+        &base,
+        &[Op::Draw {
+            shape: Shape::Spotlight {
+                rect: RectF::new(20.0, 20.0, 40.0, 30.0),
+                dim: 0.5,
+            },
+            style: Style::default(),
+        }],
+    )
+    .expect("render");
+    let px = |x: u32, y: u32| out.rgba[((y * out.w + x) * 4) as usize];
+    assert_eq!(px(40, 35), 200, "inside untouched");
+    let outside = px(5, 5);
+    assert!((95..=105).contains(&outside), "outside halved: {outside}");
+}
+
+/// A8: the magnifier lens shows the source area enlarged around its
+/// centre, framed in the style colour.
+#[test]
+fn magnifier_shows_the_area_enlarged() {
+    use pixtray_annotate::{Color, Image, Op, Pt, RectF, Shape, Style, annotate};
+    // Left half black, right half white; the area straddles the edge.
+    let mut base = Image::filled(200, 100, Color::WHITE);
+    for y in 0..100u32 {
+        for x in 0..100u32 {
+            let i = ((y * 200 + x) * 4) as usize;
+            base.rgba[i..i + 3].copy_from_slice(&[0, 0, 0]);
+        }
+    }
+    let out = annotate(
+        &base,
+        &[Op::Draw {
+            shape: Shape::Magnifier {
+                rect: RectF::new(90.0, 40.0, 20.0, 20.0),
+                at: Pt::new(150.0, 50.0),
+                zoom: 2.0,
+            },
+            style: Style::default(),
+        }],
+    )
+    .expect("render");
+    let px = |x: u32, y: u32| out.rgba[((y * out.w + x) * 4) as usize];
+    // Lens radius 20: 10 px left of its centre shows source x = 95 (black),
+    // 10 px right shows x = 105 (white); without the lens both were white.
+    assert!(px(140, 50) < 40, "left of lens centre is black: {}", px(140, 50));
+    assert!(px(160, 50) > 215, "right of lens centre is white: {}", px(160, 50));
+    // Outside the lens nothing moved.
+    assert_eq!(px(190, 10), 255);
+}
