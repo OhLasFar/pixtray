@@ -282,6 +282,8 @@ enum Msg {
     HttpCopy,
     /// M9: new HTTP token.
     HttpRegen,
+    /// B5: new link key, every bundle link stops working.
+    LinksRevoke,
     Refresh,
     Apply {
         config: Value,
@@ -444,6 +446,10 @@ fn handle(app: &App, msg: Msg) {
                 post(&json!({ "type": "state", "state": state_json(app) }));
                 toast(true, crate::i18n::t("New token: update your clients"));
             }
+            Err(e) => toast(false, &e),
+        },
+        Msg::LinksRevoke => match crate::mcp_http::revoke_links(&app.handle) {
+            Ok(()) => toast(true, crate::i18n::t("Bundle links revoked")),
             Err(e) => toast(false, &e),
         },
         Msg::ReclaimPrtsc => match crate::win_ui::set_print_screen_opens_snipping(false) {

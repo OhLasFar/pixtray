@@ -348,13 +348,19 @@ pub fn all() -> Vec<ToolDef> {
                     "bundle_id": {"type": "string", "description": "Bundle id, or \"active\" for the user's current session."},
                     "include_images": {"type": "boolean", "default": false},
                     "contact_sheet": {"type": "boolean", "default": false, "description": "Instead of one image per item: one numbered picture of all of them (fewer images, cheaper)."},
-                    "max_size": {"type": "integer", "minimum": 64, "maximum": 4096, "default": 1024}
+                    "max_size": {"type": "integer", "minimum": 64, "maximum": 4096, "default": 1024},
+                    "share_link": {"type": "boolean", "default": false, "description": "Also return signed http://127.0.0.1 links to the manifest and every image (masked), for an agent that cannot read this disk (SSH tunnel, remote box). Needs PixTray's local HTTP server on."},
+                    "link_minutes": {"type": "integer", "minimum": 1, "maximum": 60, "default": 60, "description": "How long the links work."}
                 }),
                 &["bundle_id"],
             ),
-            output: Some(
-                json!({"type": "object", "properties": {"bundle_id": {"type": "string"}, "path": {"type": "string"}, "manifest": {"type": "object"}}, "required": ["bundle_id", "path", "manifest"]}),
-            ),
+            output: Some(json!({"type": "object", "properties": {
+                    "bundle_id": {"type": "string"},
+                    "path": {"type": "string"},
+                    "wsl_path": {"type": ["string", "null"], "description": "The same folder from WSL (/mnt/c/...)."},
+                    "manifest": {"type": "object"},
+                    "share": {"type": ["object", "null"], "description": "With share_link: manifest_url, items[{n, file, url}], expires_at (Unix ms), ssh_tunnel."}
+                }, "required": ["bundle_id", "path", "manifest"]})),
             read_only: true,
         },
         ToolDef {

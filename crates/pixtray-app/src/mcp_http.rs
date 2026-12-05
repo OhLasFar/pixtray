@@ -52,6 +52,30 @@ pub fn regenerate(cfg: &ConfigHandle) -> Result<(), String> {
     cfg.save(&c).map_err(|e| e.to_string())
 }
 
+/// B5: the key that signs bundle links, made on first use.
+pub fn link_key(cfg: &ConfigHandle) -> Result<String, String> {
+    if let Some(k) = cfg.get().mcp.http.link_key.filter(|k| k.len() >= 32) {
+        return Ok(k);
+    }
+    revoke_links(cfg)?;
+    cfg.get()
+        .mcp
+        .http
+        .link_key
+        .ok_or_else(|| "no link key".to_string())
+}
+
+/// B5: a new link key: every bundle link handed out so far stops working.
+pub fn revoke_links(cfg: &ConfigHandle) -> Result<(), String> {
+    let mut c = cfg.get();
+    let k = pixtray_mcp::http::new_token();
+    if k.is_empty() {
+        return Err("no random source".into());
+    }
+    c.mcp.http.link_key = Some(k);
+    cfg.save(&c).map_err(|e| e.to_string())
+}
+
 struct Running {
     key: (u16, String),
     stop: CancellationToken,

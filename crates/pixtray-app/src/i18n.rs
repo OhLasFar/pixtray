@@ -159,6 +159,7 @@ const FR: &[(&str, &str)] = &[
         "Capture ouverte dans l'éditeur",
     ),
     ("Image copied", "Image copiée"),
+    ("Bundle links revoked", "Liens de bundles révoqués"),
     (
         "Heads up: protected content came out black in this capture",
         "Attention : un contenu protégé est sorti en noir dans cette capture",

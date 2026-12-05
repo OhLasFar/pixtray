@@ -143,6 +143,33 @@ prepare a bug report for PixTray. Full list and arguments:
 What it cannot do: click, type, move the mouse, run anything, touch your
 clipboard, reach the network.
 
+### Agents in WSL, over SSH or in a container
+
+- **WSL**: nothing to set up. `bundle_get` returns `wsl_path`, the same
+  folder as `/mnt/c/...`, and the agent shortcut can copy WSL paths
+  (Settings > After-capture profile).
+- **SSH, a remote box, a container that cannot see your disk**: turn on
+  Settings > Agents > **HTTP access**. An agent can then ask
+  `bundle_get` with `share_link: true` and gets signed links such as
+  `http://127.0.0.1:39120/b/<bundle>?t=<token>` for the manifest and
+  every image. The images are masked exactly like the agent would see
+  them in PixTray, and a link opens only that bundle, for one hour at
+  most. **Revoke all links** (same card) kills every link at once.
+- PixTray only listens on `127.0.0.1`. To reach it from the remote
+  machine, open a reverse tunnel from this PC when you connect:
+
+  ```sh
+  ssh -R 39120:127.0.0.1:39120 you@remote-host
+  ```
+
+  On the remote host, `http://127.0.0.1:39120/b/...` now reaches
+  PixTray through the tunnel; nothing is open to the network. Use your
+  port if you changed it.
+- WSL 2 does not share `127.0.0.1` with Windows by default: read the
+  files through `/mnt/c`, or use `networkingMode=mirrored` in
+  `.wslconfig` if the agent there must use the HTTP links.
+- Cloud upload (S3, R2, Drive) is not built in.
+
 ## Command line and watch mode
 
 `pixtray.exe` is also a command-line tool (add it to PATH from the

@@ -253,6 +253,9 @@ pub struct McpHttpConfig {
     pub port: u16,
     /// Bearer token required on every request when HTTP is on.
     pub token: Option<String>,
+    /// B5: key that signs bundle links (`/b/<id>?t=...`). A new key
+    /// revokes every link handed out so far.
+    pub link_key: Option<String>,
 }
 
 /// History retention (drives `pixtray-store` purge scheduling).
@@ -350,6 +353,7 @@ impl Default for McpHttpConfig {
             bind: "127.0.0.1".to_string(),
             port: 39120,
             token: None,
+            link_key: None,
         }
     }
 }

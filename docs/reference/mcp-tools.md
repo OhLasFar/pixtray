@@ -367,7 +367,9 @@ A bundle's manifest (items, sizes, window info, the user's numbered annotations)
 | `bundle_id` (required) | string |  | Bundle id, or "active" for the user's current session. |
 | `contact_sheet` | boolean | `false` | Instead of one image per item: one numbered picture of all of them (fewer images, cheaper). |
 | `include_images` | boolean | `false` |  |
+| `link_minutes` | integer | `60` | How long the links work. 1 to 60. |
 | `max_size` | integer | `1024` | 64 to 4096. |
+| `share_link` | boolean | `false` | Also return signed http://127.0.0.1 links to the manifest and every image (masked), for an agent that cannot read this disk (SSH tunnel, remote box). Needs PixTray's local HTTP server on. |
 
 Example `tools/call` params:
 
@@ -380,7 +382,7 @@ Example `tools/call` params:
 }
 ```
 
-`structuredContent`: `bundle_id`, `manifest`, `path`.
+`structuredContent`: `bundle_id`, `manifest`, `path`, `share`, `wsl_path`.
 
 ## `bundle_list`
 

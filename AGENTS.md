@@ -112,7 +112,7 @@ Asana skills every agent reads (Devin, Claude Code, Cursor, Grok):
   (`pixtray-media`, `recorder.rs`), English / French interface,
   `report_bug`, first-launch welcome (U2), per-user installer
   (`packaging/windows/pixtray.iss`, P1), agent recordings with key frames
-  (`start_recording` / `stop_recording` / `extract_frames`, M10), `ocr` (M6), `wait_for_stable` / `diff_captures` (M5), `get_ui_elements` + element captures (C6), resources / prompts (M8), `pixtray watch` + `get_watch_latest` (M13), pin / colour picker / ruler (C10), hard cases (C8: `protected_content` + warnings on protected or blank frames, HDR tone mapping in `pixtray-capture/src/hard.rs`).
+  (`start_recording` / `stop_recording` / `extract_frames`, M10), `ocr` (M6), `wait_for_stable` / `diff_captures` (M5), `get_ui_elements` + element captures (C6), resources / prompts (M8), `pixtray watch` + `get_watch_latest` (M13), pin / colour picker / ruler (C10), hard cases (C8: `protected_content` + warnings on protected or blank frames, HDR tone mapping in `pixtray-capture/src/hard.rs`), signed bundle links for SSH / remote agents (B5: `bundle_get share_link`, `/b/<id>?t=` in `pixtray-mcp/src/http.rs` + `links.rs`, served masked by `agent.rs link_read`).
 - Still open: E3 (name, trademarks, domains: LasFar's decision), manual
   validation (stylus, real clients, DPI, firewall), then v1 (C6, M5, M6,
   M9...).

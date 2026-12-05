@@ -998,7 +998,8 @@ RENDER.agents = main => {
   const bh = body(ch, true);
   const badge = st === 'listening' ? Badge('ok', 'en écoute', true) : st.startsWith('error') ? Badge('bad', 'erreur', true) : Badge('muted', 'arrêté', true);
   bh.append(Row('Serveur HTTP', st.startsWith('error') ? st.replace(/^error: /, '') : (st === 'listening' ? h.url : 'Désactivé.'), badge, Switch('mcp.http.enabled', 'Serveur HTTP')),
-    Row('Port', 'Sur 127.0.0.1 uniquement. Change-le si un autre programme l’utilise.', Num('mcp.http.port', 1024, 65535, '')));
+    Row('Port', 'Sur 127.0.0.1 uniquement. Change-le si un autre programme l’utilise.', Num('mcp.http.port', 1024, 65535, '')),
+    Row('Liens de bundles', 'Un agent en SSH ou sur une autre machine peut recevoir un lien signé vers un bundle (images masquées, valable 1 h au plus).', Btn('Révoquer tous les liens', 'ghost sm', () => Dialog({ title: 'Révoquer tous les liens ?', body: 'Chaque lien de bundle déjà donné à un agent cessera de fonctionner tout de suite.', ok: 'Révoquer', onOk: () => send({ type: 'links_revoke' }) }), 'x')));
   p.appendChild(ch);
 
   const c3 = Card('Confirmations et limites'); const t3 = el('div', 'tiles');

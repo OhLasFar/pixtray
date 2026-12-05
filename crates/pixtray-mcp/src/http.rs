@@ -8,6 +8,12 @@
 //! are rate limited (429). Each MCP session gets its own IPC connection to
 //! the app, exactly like the stdio helper, so the policy, confirmations
 //! and audit are the same. The token never reaches a log line.
+//!
+//! B5: `GET /b/<bundle_id>[/<file>]?t=<signed token>` serves a bundle to
+//! an agent that cannot read the Windows disk (SSH tunnel, remote box).
+//! No bearer token there: the signed, short-lived token is the credential
+//! (see [`crate::links`]). The app checks it and masks the images, so a
+//! link shows exactly what `bundle_get` would.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -15,7 +21,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::body::Body;
-use axum::extract::{Request, State};
+use axum::extract::{Path, Request, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::Response;
@@ -128,6 +134,13 @@ async fn guard(State(gate): State<Arc<Gate>>, req: Request, next: Next) -> Respo
     if !origin_ok(req.headers().get(header::ORIGIN)) {
         return status(StatusCode::FORBIDDEN, "origin not allowed");
     }
+    // B5 links carry their own signed token instead of the bearer one.
+    if req.uri().path().starts_with("/b/") {
+        if !gate.allow() {
+            return status(StatusCode::TOO_MANY_REQUESTS, "slow down");
+        }
+        return next.run(req).await;
+    }
     if !authorized(req.headers().get(header::AUTHORIZATION), &gate.token) {
         return status(StatusCode::UNAUTHORIZED, "bearer token required");
     }
@@ -135,6 +148,79 @@ async fn guard(State(gate): State<Arc<Gate>>, req: Request, next: Next) -> Respo
         return status(StatusCode::TOO_MANY_REQUESTS, "slow down");
     }
     next.run(req).await
+}
+
+type Connect = Arc<dyn Fn() -> std::io::Result<pixtray_ipc::Connection> + Send + Sync>;
+
+/// `t=` from a query string.
+fn query_token(q: Option<&str>) -> String {
+    q.unwrap_or("")
+        .split('&')
+        .find_map(|kv| kv.strip_prefix("t="))
+        .unwrap_or("")
+        .chars()
+        .take(200)
+        .collect()
+}
+
+/// B5: ask the app for a bundle part over IPC (blocking, off the runtime).
+async fn bundle_part(connect: Connect, id: String, file: Option<String>, t: String) -> Response {
+    let res = tokio::task::spawn_blocking(move || {
+        let mut conn = connect().map_err(|e| ("UNAVAILABLE".to_string(), e.to_string()))?;
+        pixtray_ipc::call(
+            &mut conn,
+            "bundle.link_read",
+            serde_json::json!({ "bundle_id": id, "file": file, "t": t }),
+        )
+        .map(|r| r.result.unwrap_or_default())
+        .map_err(|e| match e {
+            pixtray_ipc::Error::Rpc(r) => (r.code, r.message),
+            other => ("UNAVAILABLE".to_string(), other.to_string()),
+        })
+    })
+    .await;
+    let v = match res {
+        Ok(Ok(v)) => v,
+        Ok(Err((code, _))) => {
+            let (s, msg) = match code.as_str() {
+                "LINK_EXPIRED" => (StatusCode::GONE, "link expired"),
+                "LINK_INVALID" | "DENIED_BY_POLICY" => (StatusCode::FORBIDDEN, "link refused"),
+                "NOT_FOUND" | "INVALID_ARGUMENT" => (StatusCode::NOT_FOUND, "not found"),
+                "MCP_DISABLED" => (StatusCode::SERVICE_UNAVAILABLE, "agents are off"),
+                _ => (StatusCode::SERVICE_UNAVAILABLE, "PixTray is not answering"),
+            };
+            return status(s, msg);
+        }
+        Err(_) => return status(StatusCode::INTERNAL_SERVER_ERROR, "internal error"),
+    };
+    let mime = v
+        .get("mime")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("application/octet-stream")
+        .to_string();
+    let body = if let Some(t) = v.get("text").and_then(serde_json::Value::as_str) {
+        t.as_bytes().to_vec()
+    } else {
+        {
+            use base64::Engine as _;
+            let data = v
+                .get("data")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("");
+            let Ok(b) = base64::engine::general_purpose::STANDARD.decode(data) else {
+                return status(StatusCode::INTERNAL_SERVER_ERROR, "internal error");
+            };
+            b
+        }
+    };
+    let mut r = Response::new(Body::from(body));
+    if let Ok(h) = HeaderValue::from_str(&mime) {
+        r.headers_mut().insert(header::CONTENT_TYPE, h);
+    }
+    // Links are short-lived and masked on the fly: never cache them.
+    r.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    r
 }
 
 /// Serve MCP on `127.0.0.1:port/mcp` until `stop` is cancelled. Each
@@ -145,6 +231,7 @@ pub async fn serve(
     stop: CancellationToken,
     connect: impl Fn() -> std::io::Result<pixtray_ipc::Connection> + Send + Sync + 'static,
 ) -> std::io::Result<()> {
+    let connect: Connect = Arc::new(connect);
     if token.len() < 32 {
         return Err(std::io::Error::other(
             "refusing to serve HTTP without a strong token",
@@ -158,8 +245,9 @@ pub async fn serve(
             "https://localhost:*",
         ])
         .with_max_request_body_bytes(1024 * 1024);
+    let c_mcp = connect.clone();
     let service = StreamableHttpService::new(
-        move || connect().map(crate::server::PixServer::new),
+        move || c_mcp().map(crate::server::PixServer::new),
         Arc::new(LocalSessionManager::default()),
         config,
     );
@@ -167,8 +255,25 @@ pub async fn serve(
         token,
         window: AtomicU64::new(0),
     });
+    let (c1, c2) = (connect.clone(), connect);
     let app = axum::Router::new()
         .nest_service("/mcp", service)
+        .route(
+            "/b/{id}",
+            axum::routing::get(move |Path(id): Path<String>, req: Request| {
+                let t = query_token(req.uri().query());
+                bundle_part(c1.clone(), id, None, t)
+            }),
+        )
+        .route(
+            "/b/{id}/{file}",
+            axum::routing::get(
+                move |Path((id, file)): Path<(String, String)>, req: Request| {
+                    let t = query_token(req.uri().query());
+                    bundle_part(c2.clone(), id, Some(file), t)
+                },
+            ),
+        )
         .layer(axum::middleware::from_fn_with_state(gate, guard));
     // Loopback only, whatever the config says.
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
@@ -181,6 +286,14 @@ pub async fn serve(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn link_token_from_query() {
+        assert_eq!(query_token(Some("t=123.abc")), "123.abc");
+        assert_eq!(query_token(Some("x=1&t=9.f")), "9.f");
+        assert_eq!(query_token(None), "");
+        assert_eq!(query_token(Some("tt=1")), "");
+    }
 
     #[test]
     fn tokens_are_long_and_random() {

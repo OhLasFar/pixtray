@@ -345,6 +345,18 @@ fn handle_request(req: &Request, cfg: &pixtray_core::ConfigHandle) -> Response {
             tray::install_update();
             Response::ok(req.id, json!("installing"))
         }
+        // B5: a signed bundle link opened through the HTTP server.
+        "bundle.link_read" => match agent::hub() {
+            Some(h) => match h.link_read(&req.params) {
+                Ok(v) => Response::ok(req.id, v),
+                Err(e) => Response::err(req.id, e.code, e.message),
+            },
+            None => Response::err(req.id, "MCP_DISABLED", "agent hub not started"),
+        },
+        "mcp.links_revoke" => match mcp_http::revoke_links(cfg) {
+            Ok(()) => Response::ok(req.id, json!("revoked")),
+            Err(e) => Response::err(req.id, "INTERNAL", e),
+        },
         "mcp.call" => match agent::hub() {
             Some(h) => match h.call(&req.params) {
                 Ok(v) => Response::ok(req.id, v),

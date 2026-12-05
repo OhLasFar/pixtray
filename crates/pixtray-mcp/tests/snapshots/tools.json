@@ -1024,11 +1024,23 @@
             "default": false,
             "type": "boolean"
           },
+          "link_minutes": {
+            "default": 60,
+            "description": "How long the links work.",
+            "maximum": 60,
+            "minimum": 1,
+            "type": "integer"
+          },
           "max_size": {
             "default": 1024,
             "maximum": 4096,
             "minimum": 64,
             "type": "integer"
+          },
+          "share_link": {
+            "default": false,
+            "description": "Also return signed http://127.0.0.1 links to the manifest and every image (masked), for an agent that cannot read this disk (SSH tunnel, remote box). Needs PixTray's local HTTP server on.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1047,6 +1059,20 @@
           },
           "path": {
             "type": "string"
+          },
+          "share": {
+            "description": "With share_link: manifest_url, items[{n, file, url}], expires_at (Unix ms), ssh_tunnel.",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "wsl_path": {
+            "description": "The same folder from WSL (/mnt/c/...).",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [

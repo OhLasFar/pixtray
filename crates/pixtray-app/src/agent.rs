@@ -1360,6 +1360,8 @@ impl Agents {
                 }
             }
         }
+        let share = self.share_links(cfg, b.manifest(), args)?;
+        let wsl = wsl_path(&dir);
         let mut images = Vec::new();
         let mut links = Vec::new();
         // B4: one numbered picture of every item instead of N images.
@@ -1401,7 +1403,7 @@ impl Agents {
                     b.manifest().id,
                     sheets.len()
                 ),
-                json!({"bundle_id": b.manifest().id, "path": dir.display().to_string(), "manifest": manifest}),
+                json!({"bundle_id": b.manifest().id, "path": dir.display().to_string(), "wsl_path": wsl, "manifest": manifest, "share": share}),
                 images,
                 links,
             ));
@@ -1430,10 +1432,162 @@ impl Agents {
                 b.manifest().id,
                 dir.display()
             ),
-            json!({"bundle_id": b.manifest().id, "path": dir.display().to_string(), "manifest": manifest}),
+            json!({"bundle_id": b.manifest().id, "path": dir.display().to_string(), "wsl_path": wsl, "manifest": manifest, "share": share}),
             images,
             links,
         ))
+    }
+
+    /// B5: signed links to the bundle over the local HTTP server, for an
+    /// agent that cannot read this disk (SSH tunnel, remote box).
+    fn share_links(
+        &self,
+        cfg: &Config,
+        m: &pixtray_bundle::Manifest,
+        args: &Value,
+    ) -> Result<Option<Value>, ToolError> {
+        if !args
+            .get("share_link")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
+            return Ok(None);
+        }
+        if !cfg.mcp.http.enabled {
+            return Err(err(
+                "HTTP_OFF",
+                "bundle links need PixTray's local HTTP server: ask the user to turn it on (PixTray > Agents > HTTP access)",
+            ));
+        }
+        let key = crate::mcp_http::link_key(&self.cfg).map_err(|e| err("INTERNAL", e))?;
+        let minutes = args
+            .get("link_minutes")
+            .and_then(Value::as_u64)
+            .unwrap_or(60)
+            .clamp(1, 60);
+        let exp = unix_secs() + minutes * 60;
+        let t = pixtray_mcp::links::sign(&key, &m.id, exp);
+        let port = cfg.mcp.http.port;
+        let base = format!("http://127.0.0.1:{port}/b/{}", m.id);
+        Ok(Some(json!({
+            "manifest_url": format!("{base}?t={t}"),
+            "items": m.items.iter().enumerate().map(|(i, it)| json!({
+                "n": i + 1,
+                "file": it.file,
+                "url": format!("{base}/{}?t={t}", i + 1),
+            })).collect::<Vec<_>>(),
+            "expires_at": exp * 1000,
+            "ssh_tunnel": format!("ssh -R {port}:127.0.0.1:{port} <host where the agent runs>"),
+            "note": "Images are masked like bundle_get. The links stop working at expires_at or when the user revokes them.",
+        })))
+    }
+
+    /// B5: IPC `bundle.link_read`, called by the HTTP server for
+    /// `/b/<id>[/<n>]?t=...`. The signed token is the credential; the
+    /// manifest and images go through the same masking as `bundle_get`.
+    pub fn link_read(&self, params: &Value) -> Result<Value, ToolError> {
+        let id = params
+            .get("bundle_id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let file = params
+            .get("file")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        let mut tr = Trace {
+            target: Some(format!("bundle {id} via link")),
+            ..Trace::default()
+        };
+        let res = self.link_read_inner(&id, file.as_deref(), params, &mut tr);
+        let _ = self.audit.append(&AuditEntry {
+            ts: pixtray_store::Store::now_ms(),
+            client: "bundle-link".into(),
+            client_version: String::new(),
+            pid: None,
+            tool: "bundle_link".into(),
+            params: json!({"bundle_id": id, "item": file}),
+            target_resolved: tr.target,
+            result: match &res {
+                Ok(_) => "ok".into(),
+                Err(e) => e.code.to_string(),
+            },
+            bytes: tr.bytes,
+            redactions_count: tr.redactions,
+        });
+        res
+    }
+
+    fn link_read_inner(
+        &self,
+        id: &str,
+        file: Option<&str>,
+        params: &Value,
+        tr: &mut Trace,
+    ) -> Result<Value, ToolError> {
+        let cfg = self.cfg.get();
+        if !cfg.mcp.enabled {
+            return Err(err("MCP_DISABLED", "agents are off in PixTray"));
+        }
+        let t = params.get("t").and_then(Value::as_str).unwrap_or("");
+        let key = cfg
+            .mcp
+            .http
+            .link_key
+            .clone()
+            .filter(|k| k.len() >= 32)
+            .ok_or_else(|| err("LINK_INVALID", "no link was handed out"))?;
+        match pixtray_mcp::links::verify(&key, id, t, unix_secs()) {
+            Ok(()) => {}
+            Err(pixtray_mcp::links::Refusal::Expired) => {
+                return Err(err("LINK_EXPIRED", "this link has expired"));
+            }
+            Err(pixtray_mcp::links::Refusal::Invalid) => {
+                return Err(err("LINK_INVALID", "this link is not valid"));
+            }
+        }
+        if id == "active" {
+            return Err(err("INVALID_ARGUMENT", "links name a bundle id"));
+        }
+        let dir = self.bundle_dir(id)?;
+        let b = pixtray_bundle::Bundle::open(&dir).map_err(|e| err("NOT_FOUND", e))?;
+        let red = Self::redactor(&cfg)?;
+        let Some(n) = file else {
+            let mut manifest = serde_json::to_value(b.manifest()).unwrap_or(Value::Null);
+            if let Some(items) = manifest.get_mut("items").and_then(Value::as_array_mut) {
+                for (i, it) in items.iter_mut().enumerate() {
+                    if let Some(title) = it.get("window_title").and_then(Value::as_str) {
+                        let masked = red.redact_text(title).0;
+                        it["window_title"] = json!(masked);
+                    }
+                    it["url"] = json!(format!("/b/{id}/{}?t={t}", i + 1));
+                }
+            }
+            let text = serde_json::to_string_pretty(&manifest).unwrap_or_default();
+            tr.bytes = text.len() as u64;
+            return Ok(json!({"mime": "application/json", "text": text}));
+        };
+        let idx: usize = n
+            .parse()
+            .ok()
+            .filter(|i| (1..=b.manifest().items.len()).contains(i))
+            .ok_or_else(|| err("NOT_FOUND", "no such item"))?;
+        let item = &b.manifest().items[idx - 1];
+        let path = dir.join(&item.file);
+        let image = path
+            .extension()
+            .map(|e| e.to_string_lossy().to_lowercase())
+            .is_some_and(|e| matches!(e.as_str(), "png" | "jpg" | "jpeg" | "webp"));
+        if !image {
+            // Recordings cannot be masked frame by frame here: not shared.
+            return Err(err("NOT_FOUND", "only images are shared by link"));
+        }
+        let (img, rcount) = self.load_masked(&path, &cfg, &red)?;
+        tr.redactions = rcount;
+        let (_, _, data, mime) = agent_copy(&img, img.w.max(img.h), "png", 100, None)?;
+        tr.bytes = data.len() as u64;
+        tr.target = Some(format!("bundle {id} item {idx} via link"));
+        Ok(json!({"mime": mime, "data": data}))
     }
 
     fn bundle_list(&self, args: &Value) -> ToolResult {
@@ -3394,6 +3548,28 @@ fn agent_shape(
 
 fn answer(text: String, structured: Value, images: Vec<Value>, links: Vec<Value>) -> Value {
     json!({"text": text, "structured": structured, "images": images, "links": links, "is_error": false})
+}
+
+fn unix_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// B5: the same folder seen from WSL (`C:\x` -> `/mnt/c/x`).
+fn wsl_path(p: &Path) -> Option<String> {
+    let s = p.display().to_string();
+    let s = s.strip_prefix(r"\\?\").unwrap_or(&s);
+    let mut chars = s.chars();
+    let drive = chars.next().filter(char::is_ascii_alphabetic)?;
+    if chars.next() != Some(':') {
+        return None;
+    }
+    Some(format!(
+        "/mnt/{}{}",
+        drive.to_ascii_lowercase(),
+        chars.as_str().replace('\\', "/")
+    ))
 }
 
 fn link(path: &Path, mime: &str) -> Value {
