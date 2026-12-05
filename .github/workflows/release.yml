@@ -96,7 +96,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path "dist/$name" | Out-Null
 
           # Third-party licenses (cargo-about) and SBOM (CycloneDX).
-          cargo about generate about.hbs --manifest-path crates/pixtray-cli/Cargo.toml --locked --offline --fail -o dist/THIRD_PARTY_LICENSES.html
+          cargo about generate about.hbs --manifest-path crates/pixtray-cli/Cargo.toml --locked --fail -o dist/THIRD_PARTY_LICENSES.html
           if ($LASTEXITCODE -ne 0) { throw "cargo about failed" }
           cargo cyclonedx --manifest-path crates/pixtray-cli/Cargo.toml --format json --spec-version 1.5 --target x86_64-pc-windows-msvc --no-build-deps --override-filename pixtray.cdx
           if ($LASTEXITCODE -ne 0) { throw "cargo cyclonedx failed" }
