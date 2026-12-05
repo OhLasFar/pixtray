@@ -274,6 +274,10 @@ enum Msg {
     Ready,
     /// U2: turn off Windows' "Print Screen opens the Snipping Tool".
     ReclaimPrtsc,
+    /// B4: contact sheet of the selection.
+    ContactSheet {
+        ids: Vec<String>,
+    },
     /// M9: copy the HTTP client command, token included (never shown).
     HttpCopy,
     /// M9: new HTTP token.
@@ -401,6 +405,19 @@ fn handle(app: &App, msg: Msg) {
             post(&json!({ "type": "state", "state": state_json(app), "goto": app.pending }));
         }
         Msg::Refresh => post(&json!({ "type": "state", "state": state_json(app) })),
+        Msg::ContactSheet { ids } => {
+            if let Some(files) = ok_or_toast(crate::gallery::make_contact_sheet(&app.store, &ids)) {
+                post(&json!({ "type": "state", "state": state_json(app),
+                    "goto": {"page": "captures", "select": files.first().map(|p| p.display().to_string())} }));
+                toast(
+                    true,
+                    &crate::i18n::tf(
+                        "Contact sheet of {} made",
+                        &[&plural(ids.len(), "capture", "captures")],
+                    ),
+                );
+            }
+        }
         Msg::HttpCopy => match crate::mcp_http::client_command(&app.handle) {
             Some(cmd) => {
                 if ok_or_toast(

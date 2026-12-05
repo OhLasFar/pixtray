@@ -1348,6 +1348,50 @@ impl Agents {
         }
         let mut images = Vec::new();
         let mut links = Vec::new();
+        // B4: one numbered picture of every item instead of N images.
+        if args
+            .get("contact_sheet")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
+            let mut items = Vec::new();
+            for it in &b.manifest().items {
+                let p = dir.join(&it.file);
+                links.push(link(&p, mime_for(&p)));
+                let (img, rcount) = self.load_masked(&p, cfg, &red)?;
+                tr.redactions += rcount;
+                items.push(pixtray_annotate::sheet::SheetItem {
+                    image: img,
+                    caption: it
+                        .window_title
+                        .as_deref()
+                        .map_or_else(|| it.file.clone(), |t| red.redact_text(t).0)
+                        .chars()
+                        .take(80)
+                        .collect::<String>(),
+                });
+            }
+            let sheets =
+                pixtray_annotate::sheet::contact_sheets(&items, pixtray_annotate::sheet::SHEET_MAX)
+                    .map_err(|e| err("INTERNAL", e.to_string()))?;
+            for s in &sheets {
+                let (_, _, data, mime) = agent_copy(s, max.max(1568), "webp", 82, None)?;
+                tr.bytes += data.len() as u64;
+                images.push(json!({"data": data, "mime": mime}));
+            }
+            let n = b.manifest().items.len();
+            tr.target = Some(format!("bundle {} (contact sheet)", b.manifest().id));
+            return Ok(answer(
+                format!(
+                    "bundle {} with {n} item(s) as {} contact sheet(s), numbered like the manifest items",
+                    b.manifest().id,
+                    sheets.len()
+                ),
+                json!({"bundle_id": b.manifest().id, "path": dir.display().to_string(), "manifest": manifest}),
+                images,
+                links,
+            ));
+        }
         let mut budget: usize = 6 * 1024 * 1024;
         for it in &b.manifest().items {
             let p = dir.join(&it.file);

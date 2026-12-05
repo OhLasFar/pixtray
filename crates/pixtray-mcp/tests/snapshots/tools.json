@@ -949,6 +949,11 @@
             "description": "Bundle id, or \"active\" for the user's current session.",
             "type": "string"
           },
+          "contact_sheet": {
+            "default": false,
+            "description": "Instead of one image per item: one numbered picture of all of them (fewer images, cheaper).",
+            "type": "boolean"
+          },
           "include_images": {
             "default": false,
             "type": "boolean"

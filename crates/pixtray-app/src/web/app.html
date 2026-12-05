@@ -693,6 +693,7 @@ function renderSelbar() {
     Btn('Copier', 'ghost', () => act('copy_image', ids), 'copy'),
     Btn(n > 1 ? 'Références' : 'Référence', 'primary', () => act('copy_ref', ids), 'at'),
     Btn('Bundle', 'ghost', () => askBundle(ids), 'box'),
+    Btn('Planche', 'ghost', () => send({ type: 'contact_sheet', ids }), 'grid'),
     Btn('Déplacer', 'ghost', e => { const r = e.currentTarget.getBoundingClientRect(); moveMenu(r.left, r.top - 8 - 40 * (S.gallery.folders.length + 3), ids); }, 'fplus'),
     Btn('Supprimer', 'ghost', () => askDelete(ids), 'trash'),
     Btn('', 'ghost', () => { sel.clear(); syncSel(); }, 'x'));

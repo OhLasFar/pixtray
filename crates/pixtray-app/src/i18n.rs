@@ -357,6 +357,12 @@ const FR: &[(&str, &str)] = &[
         "cannot start the installer ({})",
         "impossible de lancer l'installeur ({})",
     ),
+    // contact sheets (B4)
+    ("Contact sheet of {} made", "Planche contact de {} créée"),
+    (
+        "No image in the selection.",
+        "Aucune image dans la sélection.",
+    ),
     // MCP over HTTP (M9)
     (
         "Command copied (it contains the token: keep it private)",

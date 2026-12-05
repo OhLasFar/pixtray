@@ -135,6 +135,68 @@ fn to_item(root: &Path, c: &Capture) -> Item {
     }
 }
 
+/// B4: contact sheet items from image files (captions = file names).
+#[must_use]
+pub fn sheet_items(paths: &[PathBuf]) -> Vec<pixtray_annotate::sheet::SheetItem> {
+    paths
+        .iter()
+        .filter_map(|p| {
+            let img = image::open(p).ok()?.to_rgba8();
+            let (w, h) = img.dimensions();
+            Some(pixtray_annotate::sheet::SheetItem {
+                image: pixtray_annotate::Image::new(w, h, img.into_raw()).ok()?,
+                caption: p
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+            })
+        })
+        .collect()
+}
+
+/// B4: contact sheet(s) of the selected captures, saved in My captures;
+/// returns the new files.
+pub fn make_contact_sheet(store: &Store, ids: &[String]) -> Result<Vec<PathBuf>, String> {
+    let caps: Vec<Capture> = ids
+        .iter()
+        .map(|id| get(store, id))
+        .collect::<Result<_, _>>()?;
+    let paths: Vec<PathBuf> = caps
+        .iter()
+        .filter(|c| c.kind == pixtray_store::CaptureKind::Image)
+        .map(|c| c.path.clone())
+        .collect();
+    let items = sheet_items(&paths);
+    if items.is_empty() {
+        return Err(crate::i18n::t("No image in the selection.").into());
+    }
+    let sheets =
+        pixtray_annotate::sheet::contact_sheets(&items, pixtray_annotate::sheet::SHEET_MAX)
+            .map_err(|e| e.to_string())?;
+    let stamp = Store::new_id();
+    let mut out = Vec::new();
+    for (i, s) in sheets.iter().enumerate() {
+        let name = if sheets.len() == 1 {
+            format!("contact-sheet-{stamp}.png")
+        } else {
+            format!("contact-sheet-{stamp}-{}.png", i + 1)
+        };
+        let path = store.captures_dir().join(name);
+        let png = s.encode_png().map_err(|e| e.to_string())?;
+        std::fs::write(&path, &png).map_err(|e| e.to_string())?;
+        let _ = store.insert_capture(&pixtray_store::NewCapture {
+            kind: pixtray_store::CaptureKind::Image,
+            path: path.clone(),
+            w: Some(s.w),
+            h: Some(s.h),
+            size_bytes: Some(png.len() as u64),
+            ..Default::default()
+        });
+        out.push(path);
+    }
+    Ok(out)
+}
+
 /// Every capture whose file still exists, plus the folders.
 pub fn list(store: &Store) -> Result<Listing, String> {
     let root = store.root();
@@ -442,6 +504,22 @@ pub fn make_bundle(store: &Store, ids: &[String], name: Option<&str>) -> Result<
             },
         )?;
         let _ = store.add_to_bundle(&bundle_row, &c.id, u32::try_from(pos).unwrap_or(u32::MAX));
+    }
+    // B4: the whole bundle in one picture, next to the manifest.
+    let images: Vec<PathBuf> = caps
+        .iter()
+        .filter(|c| c.kind == pixtray_store::CaptureKind::Image)
+        .map(|c| c.path.clone())
+        .collect();
+    if images.len() > 1
+        && let Ok(sheets) = pixtray_annotate::sheet::contact_sheets(
+            &sheet_items(&images),
+            pixtray_annotate::sheet::SHEET_MAX,
+        )
+        && let Some(first) = sheets.first()
+        && let Ok(png) = first.encode_png()
+    {
+        let _ = std::fs::write(b.dir().join("contact-sheet.png"), png);
     }
     let dir = b.seal()?;
     let manifest = serde_json::to_value(b.manifest()).map_err(|e| e.to_string())?;

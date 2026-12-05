@@ -335,11 +335,12 @@ pub fn all() -> Vec<ToolDef> {
         ToolDef {
             name: "bundle_get",
             title: "Read a bundle",
-            description: "A bundle's manifest (items, sizes, window info, the user's numbered annotations) plus links to every image. Set include_images to also receive the images (downscaled, masked): one call reads a whole bundle.",
+            description: "A bundle's manifest (items, sizes, window info, the user's numbered annotations) plus links to every image. Set include_images to also receive the images (downscaled, masked), or contact_sheet for one numbered picture of them all: one call reads a whole bundle.",
             input: obj(
                 json!({
                     "bundle_id": {"type": "string", "description": "Bundle id, or \"active\" for the user's current session."},
                     "include_images": {"type": "boolean", "default": false},
+                    "contact_sheet": {"type": "boolean", "default": false, "description": "Instead of one image per item: one numbered picture of all of them (fewer images, cheaper)."},
                     "max_size": {"type": "integer", "minimum": 64, "maximum": 4096, "default": 1024}
                 }),
                 &["bundle_id"],

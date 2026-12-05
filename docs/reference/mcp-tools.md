@@ -360,11 +360,12 @@ Example `tools/call` params:
 
 **Read a bundle** · read-only
 
-A bundle's manifest (items, sizes, window info, the user's numbered annotations) plus links to every image. Set include_images to also receive the images (downscaled, masked): one call reads a whole bundle.
+A bundle's manifest (items, sizes, window info, the user's numbered annotations) plus links to every image. Set include_images to also receive the images (downscaled, masked), or contact_sheet for one numbered picture of them all: one call reads a whole bundle.
 
 | Argument | Type | Default | Details |
 |---|---|---|---|
 | `bundle_id` (required) | string |  | Bundle id, or "active" for the user's current session. |
+| `contact_sheet` | boolean | `false` | Instead of one image per item: one numbered picture of all of them (fewer images, cheaper). |
 | `include_images` | boolean | `false` |  |
 | `max_size` | integer | `1024` | 64 to 4096. |
 

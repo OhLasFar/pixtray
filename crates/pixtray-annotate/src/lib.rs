@@ -22,6 +22,7 @@ pub mod geom;
 mod history;
 mod model;
 pub mod render;
+pub mod sheet;
 pub mod steps;
 pub mod text;
 pub mod transform;

@@ -6,6 +6,7 @@
 (() => {
 'use strict';
 const EN = {
+  'Planche': 'Contact sheet',
   // text search (U3)
   'Recherche dans le texte': 'Search in the text',
   'PixTray lit le texte de tes captures sur ce PC (OCR de Windows, rien n’est envoyé) pour que la recherche de Mes captures le trouve. Les secrets sont masqués avant d’être enregistrés.': 'PixTray reads the text of your captures on this PC (Windows OCR, nothing is sent) so the My captures search finds it. Secrets are masked before it is stored.',
