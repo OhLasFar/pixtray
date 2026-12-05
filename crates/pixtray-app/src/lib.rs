@@ -17,6 +17,7 @@ pub mod i18n;
 pub mod logo;
 pub mod mcp_http;
 pub mod overlay;
+pub mod pin;
 pub mod recorder;
 pub mod script;
 pub mod settings;
@@ -58,6 +59,57 @@ pub fn attach_parent_console() {
 
 /// A `pixtray` child process without a console window: the exe is a
 /// console program (for `pixtray mcp` / the CLI), so a child started from
+/// Start `exe args` fully detached, inheriting no handle: a long-lived
+/// window (a pin) must not keep our stdout pipe open, or whoever reads it
+/// (the tray) would wait until that window closes.
+#[cfg(target_os = "windows")]
+#[allow(unsafe_code)]
+pub fn spawn_detached(exe: &std::path::Path, args: &[&str]) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{
+        CREATE_NO_WINDOW, CreateProcessW, DETACHED_PROCESS, PROCESS_INFORMATION, STARTUPINFOW,
+    };
+    let quote = |s: &str| format!("\"{}\"", s.replace('"', ""));
+    let line = std::iter::once(quote(&exe.display().to_string()))
+        .chain(args.iter().map(|a| quote(a)))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut cmd: Vec<u16> = std::ffi::OsStr::new(&line)
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let cb = u32::try_from(std::mem::size_of::<STARTUPINFOW>()).unwrap_or(0);
+    // SAFETY: zeroed POD structs with `cb` set; the command line buffer is
+    // NUL-terminated and mutable as CreateProcessW requires; both returned
+    // handles are closed.
+    unsafe {
+        let si = STARTUPINFOW {
+            cb,
+            ..std::mem::zeroed()
+        };
+        let mut pi = std::mem::zeroed::<PROCESS_INFORMATION>();
+        let ok = CreateProcessW(
+            std::ptr::null(),
+            cmd.as_mut_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            0,
+            DETACHED_PROCESS | CREATE_NO_WINDOW,
+            std::ptr::null(),
+            std::ptr::null(),
+            &raw const si,
+            &raw mut pi,
+        );
+        if ok == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    }
+    Ok(())
+}
+
 /// the tray would otherwise flash a terminal (Print Screen, editor, UI).
 #[must_use]
 pub fn child(exe: &std::path::Path) -> std::process::Command {

@@ -79,9 +79,14 @@ Isolated instances (`PIXTRAY_INSTANCE`) never show it.
 ## Capture overlay
 
 Print Screen dims every screen. A bar at the top of the screen under the
-cursor picks the output (**Screenshot** by default, **GIF**, **Video**) and
-the shape (**Region**, **Window**, **Screen**), like the Snipping Tool;
-keys C / G / V and R / W / S. The area being dragged has a pink border and
+cursor picks the output (**Screenshot** by default, **GIF**, **Video**,
+**Pin**) and the shape or tool (**Region**, **Window**, **Screen**,
+**Color**, **Ruler**), like the Snipping Tool; keys C / G / V / P and
+R / W / S / I / L. Color copies the pixel under the click as HEX, RGB and
+HSL; Ruler shows the distance while dragging and copies it on release; a
+pinned capture floats where it was taken (drag to move, wheel to zoom,
+Ctrl+wheel for opacity, T to let clicks through, Ctrl+C to copy, Esc or a
+double click to close). The overlay never appears in captures. The area being dragged has a pink border and
 a live "width × height" label. GIF and Video then record with a pink frame
 and a timer / Stop control, both excluded from the recording.
 

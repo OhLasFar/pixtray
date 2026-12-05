@@ -447,6 +447,11 @@ pub fn cli_capture(kind: &'static str, profile: crate::hotkeys::Profile, bundle:
                 if printed.is_empty() {
                     return; // cancelled
                 }
+                // C10: picker / ruler results are text already copied.
+                if let Some(info) = printed.strip_prefix("info: ") {
+                    notify("PixTray", &crate::i18n::tf("Copied: {}", &[&info]));
+                    return;
+                }
                 let recording = std::path::Path::new(&printed).extension().is_some_and(|e| {
                     e.eq_ignore_ascii_case("gif") || e.eq_ignore_ascii_case("mp4")
                 });

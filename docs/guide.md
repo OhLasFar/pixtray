@@ -58,7 +58,17 @@ Print Screen dims every screen and shows a bar at the top:
 - shape: **Region** (drag), **Window** (click one), **Screen** (keys R / W
   / S).
 
-The size of the area shows while you drag. Esc cancels. The tray menu also
+The size of the area shows while you drag. Esc cancels.
+
+The same bar has three tools:
+
+- **Pin** (P): the capture floats on top of everything, where it was
+  taken. Drag to move it, wheel to zoom, Ctrl+wheel for opacity, T to let
+  clicks go through it, Ctrl+C to copy it, Esc or a double click to close.
+- **Color** (I): click a pixel to copy its colour (`#RRGGBB`, `rgb()`,
+  `hsl()`).
+- **Ruler** (L): drag between two points; the distance shows live and is
+  copied on release. The tray menu also
 has Region / Window / Screen captures and a timer.
 
 ## GIF and video

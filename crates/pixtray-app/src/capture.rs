@@ -67,6 +67,10 @@ pub enum Picked {
     Image(CaptureTarget, Frame),
     /// GIF or video of this screen area.
     Record(pixtray_media::Area, pixtray_media::MediaKind),
+    /// C10: screenshot to pin on screen at its place.
+    Pin(CaptureTarget, Frame),
+    /// C10: colour or measurement, already on the clipboard.
+    Info(String),
 }
 
 /// Screen area of a target, for recordings.
@@ -109,7 +113,15 @@ pub fn interactive(
         return Ok(None);
     };
     tracing::info!(ready_ms = sel.ready_ms, "overlay ready");
+    if let Some(text) = sel.info {
+        let _ = arboard::Clipboard::new().and_then(|mut c| c.set_text(text.clone()));
+        return Ok(Some(Picked::Info(text)));
+    }
     let kind = match sel.output {
+        crate::overlay::Output::Pin => {
+            let frame = backend.capture(&sel.target, &opts())?;
+            return Ok(Some(Picked::Pin(sel.target, frame)));
+        }
         crate::overlay::Output::Shot => {
             let frame = backend.capture(&sel.target, &opts())?;
             return Ok(Some(Picked::Image(sel.target, frame)));

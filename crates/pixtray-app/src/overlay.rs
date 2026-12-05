@@ -24,6 +24,8 @@ pub enum Output {
     Gif,
     /// MP4 video recording.
     Video,
+    /// C10: the capture floats on screen, topmost.
+    Pin,
 }
 
 /// Outcome of an overlay session.
@@ -34,6 +36,49 @@ pub struct Selection {
     pub output: Output,
     /// Trigger-to-visible latency (spec target: < 150 ms).
     pub ready_ms: f64,
+    /// C10 picker / ruler: text to copy instead of a capture.
+    pub info: Option<String>,
+}
+
+/// `#RRGGBB  rgb(r, g, b)  hsl(h, s%, l%)` for the colour picker.
+#[must_use]
+#[allow(clippy::many_single_char_names)]
+pub fn color_text(r: u8, g: u8, b: u8) -> String {
+    let (rf, gf, bf) = (
+        f32::from(r) / 255.0,
+        f32::from(g) / 255.0,
+        f32::from(b) / 255.0,
+    );
+    let max = rf.max(gf).max(bf);
+    let min = rf.min(gf).min(bf);
+    let l = f32::midpoint(max, min);
+    let d = max - min;
+    let (h, s) = if d <= f32::EPSILON {
+        (0.0, 0.0)
+    } else {
+        let s = d / (1.0 - (2.0 * l - 1.0).abs());
+        let h = if (max - rf).abs() <= f32::EPSILON {
+            60.0 * (((gf - bf) / d).rem_euclid(6.0))
+        } else if (max - gf).abs() <= f32::EPSILON {
+            60.0 * ((bf - rf) / d + 2.0)
+        } else {
+            60.0 * ((rf - gf) / d + 4.0)
+        };
+        (h, s)
+    };
+    format!(
+        "#{r:02X}{g:02X}{b:02X}  rgb({r}, {g}, {b})  hsl({:.0}, {:.0}%, {:.0}%)",
+        h,
+        s * 100.0,
+        l * 100.0
+    )
+}
+
+/// `120 × 45 px · 128.2 px` for the ruler.
+#[must_use]
+pub fn measure_text(dx: i32, dy: i32) -> String {
+    let len = f64::from(dx).hypot(f64::from(dy));
+    format!("{} × {} px · {len:.1} px", dx.abs(), dy.abs())
 }
 
 #[cfg(target_os = "windows")]
@@ -45,7 +90,8 @@ pub struct Selection {
     clippy::borrow_as_ptr,
     clippy::ptr_as_ptr,
     clippy::too_many_lines,
-    clippy::missing_panics_doc
+    clippy::missing_panics_doc,
+    clippy::many_single_char_names
 )]
 mod imp {
     use super::{CaptureTarget, Display, Output, Rect, Selection, WindowInfo};
@@ -64,6 +110,10 @@ mod imp {
         Region,
         Window,
         Screen,
+        /// C10: colour under the cursor.
+        Picker,
+        /// C10: distance between two points.
+        Ruler,
     }
 
     struct OverlayWindow {
@@ -83,7 +133,7 @@ mod imp {
     }
 
     type Sel = Option<(f64, f64, f64, f64)>;
-    type Drawn = (Sel, Sel, u8, Option<(u8, u8, u8)>);
+    type Drawn = (Sel, Sel, u8, Option<(u8, u8, u8)>, Option<(i32, i32, u32)>);
 
     struct App {
         t0: Instant,
@@ -100,6 +150,8 @@ mod imp {
         bar_on: Option<WindowId>,
         /// Bar button under the cursor.
         hover: Option<usize>,
+        /// Picker / ruler text to hand back.
+        info: Option<String>,
     }
 
     /// One bar button.
@@ -118,15 +170,47 @@ mod imp {
         hover: Option<usize>,
     }
 
-    const BAR_BTNS: [(BarBtn, &str); 7] = [
+    const BAR_BTNS: [(BarBtn, &str); 10] = [
         (BarBtn::Out(Output::Shot), "Screenshot"),
         (BarBtn::Out(Output::Gif), "GIF"),
         (BarBtn::Out(Output::Video), "Video"),
+        (BarBtn::Out(Output::Pin), "Pin"),
         (BarBtn::Shape(Mode::Region), "Region"),
         (BarBtn::Shape(Mode::Window), "Window"),
         (BarBtn::Shape(Mode::Screen), "Screen"),
+        (BarBtn::Shape(Mode::Picker), "Color"),
+        (BarBtn::Shape(Mode::Ruler), "Ruler"),
         (BarBtn::Close, "Esc"),
     ];
+
+    /// Keep the overlay out of every screen grab (the picker reads the
+    /// true colour under it; captures never contain it).
+    fn exclude_from_capture(w: &Window) {
+        if let Ok(h) = w.window_handle()
+            && let RawWindowHandle::Win32(h) = h.as_raw()
+        {
+            // SAFETY: our own live window handle; the call only sets a flag.
+            #[allow(unsafe_code)]
+            unsafe {
+                windows_sys::Win32::UI::WindowsAndMessaging::SetWindowDisplayAffinity(
+                    h.hwnd.get() as *mut std::ffi::c_void,
+                    windows_sys::Win32::UI::WindowsAndMessaging::WDA_EXCLUDEFROMCAPTURE,
+                );
+            }
+        }
+    }
+
+    /// Colour of one screen pixel (the overlay is excluded from grabs).
+    fn pixel_at(x: i32, y: i32) -> Option<(u8, u8, u8)> {
+        let mut g = pixtray_media::grab::Grabber::with(
+            pixtray_media::Area { x, y, w: 1, h: 1 },
+            false,
+            false,
+        )
+        .ok()?;
+        let px = g.grab().ok()?;
+        Some((px[2], px[1], px[0]))
+    }
 
     /// Button rects `(x0, y0, x1, y1)` in window pixels, centred at the
     /// top; a wider gap between the groups.
@@ -145,11 +229,11 @@ mod imp {
                 pixtray_annotate::text::measure(crate::i18n::t(l), size, true).0 + 2.0 * pad
             })
             .collect();
-        let total: f32 = widths.iter().sum::<f32>() + gap * 4.0 + group * 2.0;
+        let total: f32 = widths.iter().sum::<f32>() + gap * 7.0 + group * 2.0;
         let mut x = ((win_w as f32 - total) / 2.0).max(8.0);
         let mut out = Vec::new();
         for (i, (b, _)) in BAR_BTNS.iter().enumerate() {
-            if i == 3 || i == 6 {
+            if i == 4 || i == 9 {
                 x += group;
             } else if i > 0 {
                 x += gap;
@@ -225,6 +309,7 @@ mod imp {
                     .with_position(PhysicalPosition::new(b.left, b.top));
                 match el.create_window(attrs) {
                     Ok(w) => {
+                        exclude_from_capture(&w);
                         let ow = OverlayWindow {
                             window: w,
                             disp: b,
@@ -290,7 +375,8 @@ mod imp {
                     let vx = ow.disp.left + position.x as i32;
                     let vy = ow.disp.top + position.y as i32;
                     match self.mode {
-                        Mode::Region => {
+                        Mode::Picker => {}
+                        Mode::Region | Mode::Ruler => {
                             if let Some((x0, y0)) = self.drag_from {
                                 ow.selection = Some((
                                     f64::from(x0 - ow.disp.left),
@@ -370,6 +456,20 @@ mod imp {
                                 }
                             }
                             match self.mode {
+                                Mode::Picker => {
+                                    let vx = ow.disp.left + ow.cursor.0 as i32;
+                                    let vy = ow.disp.top + ow.cursor.1 as i32;
+                                    if let Some((r, g, b)) = pixel_at(vx, vy) {
+                                        self.info = Some(super::color_text(r, g, b));
+                                    }
+                                    el.exit();
+                                }
+                                Mode::Ruler => {
+                                    self.drag_from = Some((
+                                        ow.disp.left + ow.cursor.0 as i32,
+                                        ow.disp.top + ow.cursor.1 as i32,
+                                    ));
+                                }
                                 Mode::Region => {
                                     // Drag start in virtual-desktop px.
                                     self.drag_from = Some((
@@ -408,6 +508,14 @@ mod imp {
                             }
                         }
                         (MouseButton::Left, ElementState::Released) => {
+                            if self.mode == Mode::Ruler
+                                && let Some((x0, y0)) = self.drag_from
+                            {
+                                let x1 = ow.disp.left + ow.cursor.0 as i32;
+                                let y1 = ow.disp.top + ow.cursor.1 as i32;
+                                self.info = Some(super::measure_text(x1 - x0, y1 - y0));
+                                el.exit();
+                            }
                             if self.mode == Mode::Region && self.drag_from.is_some() {
                                 if let Some(s) = ow.selection {
                                     let r = Self::to_virtual(ow, s);
@@ -433,6 +541,9 @@ mod imp {
                             "r" => self.mode = Mode::Region,
                             "w" => self.mode = Mode::Window,
                             "s" => self.mode = Mode::Screen,
+                            "p" => self.output = Output::Pin,
+                            "i" => self.mode = Mode::Picker,
+                            "l" => self.mode = Mode::Ruler,
                             _ => {}
                         },
                         _ => {}
@@ -466,13 +577,24 @@ mod imp {
             output: Output::Shot,
             bar_on: None,
             hover: None,
+            info: None,
         };
         el.run_app(&mut app).map_err(|e| e.to_string())?;
         let output = app.output;
+        let ready_ms = app.ready_ms.unwrap_or(f64::NAN);
+        if let Some(info) = app.info {
+            return Ok(Some(Selection {
+                target: CaptureTarget::VirtualDesktop,
+                output,
+                ready_ms,
+                info: Some(info),
+            }));
+        }
         Ok(app.result.map(|target| Selection {
             target,
             output,
-            ready_ms: app.ready_ms.unwrap_or(f64::NAN),
+            ready_ms,
+            info: None,
         }))
     }
 
@@ -600,16 +722,29 @@ mod imp {
             Mode::Region => 0,
             Mode::Window => 1,
             Mode::Screen => 2,
+            Mode::Picker => 3,
+            Mode::Ruler => 4,
         };
         let bar_tag = bar.map(|b| {
             let o = match b.output {
                 Output::Shot => 0,
                 Output::Gif => 1,
                 Output::Video => 2,
+                Output::Pin => 3,
             };
             (o, mode_tag, b.hover.map_or(255, |h| h as u8))
         });
-        let state: Drawn = (ow.selection, ow.snap, mode_tag, bar_tag);
+        // The picker follows the cursor and the pixel under it.
+        let probe = (mode == Mode::Picker).then(|| {
+            let (cx, cy) = (ow.cursor.0 as i32, ow.cursor.1 as i32);
+            let c = pixel_at(ow.disp.left + cx, ow.disp.top + cy).unwrap_or((0, 0, 0));
+            (
+                cx,
+                cy,
+                (u32::from(c.0) << 16) | (u32::from(c.1) << 8) | u32::from(c.2),
+            )
+        });
+        let state: Drawn = (ow.selection, ow.snap, mode_tag, bar_tag, probe);
         if ow.drawn == Some(state) {
             return Ok(());
         }
@@ -629,9 +764,58 @@ mod imp {
         let green = bgra(52, 211, 153, 255);
         {
             let px = surf.pixels();
-            px.fill(bgra(10, 8, 14, 120));
+            // Picker / ruler: almost clear (alpha 1 still takes the mouse).
+            let tool = matches!(mode, Mode::Picker | Mode::Ruler);
+            px.fill(if tool {
+                bgra(0, 0, 0, 1)
+            } else {
+                bgra(10, 8, 14, 120)
+            });
             let bw = (2.0 * sf).round().max(2.0) as i32;
-            for (sel, color) in [(ow.selection, pink), (ow.snap, green)] {
+            if mode == Mode::Ruler
+                && let Some((x0, y0, x1, y1)) = ow.selection
+            {
+                // A thick pink segment with square ends.
+                let steps = ((x1 - x0).abs().max((y1 - y0).abs()) as i32).max(1);
+                for k in 0..=steps {
+                    let t = f64::from(k) / f64::from(steps);
+                    let (x, y) = ((x0 + (x1 - x0) * t) as i32, (y0 + (y1 - y0) * t) as i32);
+                    fill(
+                        px,
+                        w,
+                        h,
+                        (x - bw / 2, y - bw / 2, x + bw - bw / 2, y + bw - bw / 2),
+                        pink,
+                    );
+                }
+                for (x, y) in [(x0 as i32, y0 as i32), (x1 as i32, y1 as i32)] {
+                    fill(
+                        px,
+                        w,
+                        h,
+                        (x - 3 * bw, y - 3 * bw, x + 3 * bw, y + 3 * bw),
+                        pink,
+                    );
+                }
+            }
+            if let Some((cx, cy, rgb)) = probe {
+                // Swatch next to the cursor.
+                let s = (34.0 * sf) as i32;
+                let (sx, sy) = (cx + (18.0 * sf) as i32, cy + (18.0 * sf) as i32);
+                let (r, g, b) = ((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8);
+                fill(
+                    px,
+                    w,
+                    h,
+                    (sx - bw, sy - bw, sx + s + bw, sy + s + bw),
+                    bgra(255, 255, 255, 255),
+                );
+                fill(px, w, h, (sx, sy, sx + s, sy + s), bgra(r, g, b, 255));
+            }
+            for (sel, color) in [
+                (if tool { None } else { ow.selection }, pink),
+                (ow.snap, green),
+            ] {
                 let Some(s) = sel else { continue };
                 let (x0, y0, x1, y1) = norm(s);
                 fill(px, w, h, (x0, y0, x1, y1), 0);
@@ -669,7 +853,28 @@ mod imp {
                 [255, 255, 255, 255],
             );
         };
-        if let Some(s) = ow.selection {
+        if let Some((cx, cy, rgb)) = probe {
+            let text = super::color_text((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8);
+            let size = 13.0 * sf;
+            label(
+                surf,
+                cx as f32 + 58.0 * sf,
+                cy as f32 + 20.0 * sf,
+                &text,
+                size,
+            );
+        } else if mode == Mode::Ruler
+            && let Some((x0, y0, x1, y1)) = ow.selection
+        {
+            let text = super::measure_text((x1 - x0) as i32, (y1 - y0) as i32);
+            label(
+                surf,
+                x1 as f32 + 14.0 * sf,
+                y1 as f32 + 14.0 * sf,
+                &text,
+                13.0 * sf,
+            );
+        } else if let Some(s) = ow.selection {
             let (x0, y0, x1, y1) = norm(s);
             let text = format!("{} × {}", x1 - x0, y1 - y0);
             let size = 13.0 * sf;
@@ -684,6 +889,8 @@ mod imp {
                 Mode::Region => crate::i18n::t("Drag to select · W window · S screen · Esc cancel"),
                 Mode::Window => crate::i18n::t("Click a window · R region · S screen · Esc cancel"),
                 Mode::Screen => crate::i18n::t("Click a screen · R region · W window · Esc cancel"),
+                Mode::Picker => crate::i18n::t("Click to copy the colour · Esc cancel"),
+                Mode::Ruler => crate::i18n::t("Drag to measure · release copies it · Esc cancel"),
             };
             if bar.is_some() {
                 let size = 12.5 * sf;
@@ -808,4 +1015,23 @@ pub fn select(
     _windows: Vec<WindowInfo>,
 ) -> Result<Option<Selection>, String> {
     Err("interactive overlay is Windows-only for MVP".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn colour_and_measure_texts() {
+        assert_eq!(
+            color_text(255, 45, 149),
+            "#FF2D95  rgb(255, 45, 149)  hsl(330, 100%, 59%)"
+        );
+        assert_eq!(color_text(0, 0, 0), "#000000  rgb(0, 0, 0)  hsl(0, 0%, 0%)");
+        assert_eq!(
+            color_text(65, 105, 225),
+            "#4169E1  rgb(65, 105, 225)  hsl(225, 73%, 57%)"
+        );
+        assert_eq!(measure_text(300, -400), "300 × 400 px · 500.0 px");
+    }
 }

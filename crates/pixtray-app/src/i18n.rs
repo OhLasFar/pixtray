@@ -357,6 +357,19 @@ const FR: &[(&str, &str)] = &[
         "cannot start the installer ({})",
         "impossible de lancer l'installeur ({})",
     ),
+    // overlay tools (C10)
+    ("Pin", "Épingler"),
+    ("Color", "Couleur"),
+    ("Ruler", "Règle"),
+    (
+        "Click to copy the colour · Esc cancel",
+        "Clic pour copier la couleur · Échap annuler",
+    ),
+    (
+        "Drag to measure · release copies it · Esc cancel",
+        "Glisse pour mesurer · relâcher copie la mesure · Échap annuler",
+    ),
+    ("Copied: {}", "Copié : {}"),
     // contact sheets (B4)
     ("Contact sheet of {} made", "Planche contact de {} créée"),
     (

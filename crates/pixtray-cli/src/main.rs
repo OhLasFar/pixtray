@@ -152,6 +152,14 @@ enum Command {
         #[arg(long)]
         agent: Option<String>,
     },
+    /// C10: show an image pinned on screen (topmost, movable, zoomable).
+    Pin {
+        /// Image file.
+        image: std::path::PathBuf,
+        /// Top-left corner `x,y` in virtual-desktop pixels.
+        #[arg(long, default_value = "100,100", allow_hyphen_values = true)]
+        at: String,
+    },
     /// Open the annotation editor on a PNG capture.
     Edit {
         /// Capture file.
@@ -276,6 +284,19 @@ fn main() -> Result<()> {
             write,
             test,
         }) => run_connect(client.as_deref(), write, test),
+        Some(Command::Pin { image, at }) => {
+            let mut it = at
+                .split(',')
+                .map(|v| v.trim().parse::<i32>().unwrap_or(100));
+            let at = (it.next().unwrap_or(100), it.next().unwrap_or(100));
+            #[cfg(target_os = "windows")]
+            return pixtray_app::pin::run(&image, at).map_err(anyhow::Error::msg);
+            #[cfg(not(target_os = "windows"))]
+            {
+                let _ = (image, at);
+                bail!("pinning is Windows-only for now")
+            }
+        }
         Some(Command::Record {
             kind,
             area,
@@ -404,6 +425,7 @@ fn run_connect(client: Option<&str>, write: bool, test: bool) -> Result<()> {
     Ok(())
 }
 
+#[allow(clippy::too_many_lines)]
 fn run_capture(args: CaptureArgs<'_>) -> Result<()> {
     use std::time::Duration;
 
@@ -419,6 +441,8 @@ fn run_capture(args: CaptureArgs<'_>) -> Result<()> {
     let delay = Duration::from_secs(args.delay_secs);
     let backend = pixtray_app::capture::default_backend();
 
+    // C10: a pinned capture opens on screen once it is saved.
+    let mut pin_after: Option<(i32, i32)> = None;
     let (target, frame) = match kind {
         CaptureKind::Display | CaptureKind::AllDisplays => (
             if kind == CaptureKind::AllDisplays {
@@ -437,6 +461,15 @@ fn run_capture(args: CaptureArgs<'_>) -> Result<()> {
                 Some(pixtray_app::capture::Picked::Image(t, f)) => (t, f),
                 Some(pixtray_app::capture::Picked::Record(area, kind)) => {
                     return record_in_child(area, kind, args.profile);
+                }
+                Some(pixtray_app::capture::Picked::Info(text)) => {
+                    // Colour or measurement, already on the clipboard.
+                    println!("info: {text}");
+                    return Ok(());
+                }
+                Some(pixtray_app::capture::Picked::Pin(t, f)) => {
+                    pin_after = Some(f.origin);
+                    (t, f)
                 }
             }
         }
@@ -498,6 +531,23 @@ fn run_capture(args: CaptureArgs<'_>) -> Result<()> {
     catalog_capture(&frame, win.as_ref(), &path);
 
     println!("{}", path.display());
+    if let Some((x, y)) = pin_after {
+        // Detached and without our pipes: the tray waits for this process.
+        let exe = std::env::current_exe()?;
+        #[cfg(target_os = "windows")]
+        pixtray_app::spawn_detached(
+            &exe,
+            &[
+                "pin",
+                &path.display().to_string(),
+                "--at",
+                &format!("{x},{y}"),
+            ],
+        )?;
+        #[cfg(not(target_os = "windows"))]
+        let _ = (exe, x, y);
+        return Ok(());
+    }
 
     // H2: named post-capture pipeline (tray passes its active profile).
     if let Some(name) = args.profile {
