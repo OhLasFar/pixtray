@@ -279,8 +279,16 @@ fn magnifier_shows_the_area_enlarged() {
     let px = |x: u32, y: u32| out.rgba[((y * out.w + x) * 4) as usize];
     // Lens radius 20: 10 px left of its centre shows source x = 95 (black),
     // 10 px right shows x = 105 (white); without the lens both were white.
-    assert!(px(140, 50) < 40, "left of lens centre is black: {}", px(140, 50));
-    assert!(px(160, 50) > 215, "right of lens centre is white: {}", px(160, 50));
+    assert!(
+        px(140, 50) < 40,
+        "left of lens centre is black: {}",
+        px(140, 50)
+    );
+    assert!(
+        px(160, 50) > 215,
+        "right of lens centre is white: {}",
+        px(160, 50)
+    );
     // Outside the lens nothing moved.
     assert_eq!(px(190, 10), 255);
 }
