@@ -33,6 +33,21 @@ jobs:
       - uses: taiki-e/install-action@nextest
       - run: cargo nextest run --workspace --all-targets
 
+  installer:
+    # Compiles the Inno Setup script (P1) so a broken installer is caught
+    # before a release tag; any exe stands in for pixtray.exe here.
+    name: installer script
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          & $iscc /Q "/DAppVersion=0.0.0-ci" "/DSourceExe=$env:WINDIR\System32\whoami.exe" "/DOutputDir=$PWD\dist" packaging\windows\pixtray.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed ($LASTEXITCODE)" }
+          Get-Item dist\pixtray-setup-v0.0.0-ci.exe
+
   deny:
     name: cargo-deny (licenses + advisories)
     runs-on: ubuntu-latest

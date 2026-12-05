@@ -51,8 +51,21 @@ jobs:
           Copy-Item "docs/release-notes/${{ github.ref_name }}.md" "dist/$name/NOTES.md"
           Compress-Archive -Path "dist/$name/*" -DestinationPath "dist/$name.zip"
           Copy-Item target/release/pixtray.exe "dist/pixtray.exe"
+
+          # Per-user installer (P1), Inno Setup.
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress | Out-Null
+          }
+          if (-not (Test-Path $iscc)) { throw "Inno Setup not found" }
+          $ver = "${{ github.ref_name }}".TrimStart("v")
+          & $iscc /Q "/DAppVersion=$ver" "/DSourceExe=$PWD	argetelease\pixtray.exe" "/DOutputDir=$PWD\dist" packaging\windows\pixtray.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed ($LASTEXITCODE)" }
+          $setup = "pixtray-setup-${{ github.ref_name }}.exe"
+          if (-not (Test-Path "dist/$setup")) { throw "missing dist/$setup" }
+
           Push-Location dist
-          Get-FileHash "$name.zip", "pixtray.exe" -Algorithm SHA256 |
+          Get-FileHash "$name.zip", "pixtray.exe", $setup -Algorithm SHA256 |
             ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
             Set-Content SHA256SUMS.txt -Encoding ascii
           Pop-Location
@@ -63,7 +76,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "${{ github.ref_name }}"
-          $a = @($tag, "dist/pixtray-$tag-windows-x64.zip", "dist/pixtray.exe", "dist/SHA256SUMS.txt",
+          $a = @($tag, "dist/pixtray-setup-$tag.exe", "dist/pixtray-$tag-windows-x64.zip", "dist/pixtray.exe", "dist/SHA256SUMS.txt",
                  "--title", "PixTray $tag", "--notes-file", "docs/release-notes/$tag.md")
           if ($tag.Contains("-")) { $a += "--prerelease" }
           gh release create @a

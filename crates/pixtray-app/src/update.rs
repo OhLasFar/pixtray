@@ -12,6 +12,12 @@
 //! Channel: a beta build (`0.1.0-beta.1`) is offered the next beta or the
 //! stable release, a stable build only stable releases.
 //!
+//! Install (installed copy, P1): when `unins000.exe` sits next to the exe
+//! and the release has `pixtray-setup-v<version>.exe`, download the setup,
+//! verify it the same way and run it silently with `/RELAUNCH=1`; it stops
+//! this `PixTray`, updates the files and the "Installed apps" entry, and
+//! starts the new version.
+//!
 //! Install (portable exe): rename the running exe to `pixtray.exe.old`,
 //! write the new one in place, start it with `--after-update <pid>` (it
 //! waits for us to exit, then deletes `.old`), quit. Processes still
@@ -33,6 +39,12 @@ pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 /// Release asset that replaces the running exe.
 pub const EXE_ASSET: &str = "pixtray.exe";
 const SUMS_ASSET: &str = "SHA256SUMS.txt";
+
+/// Installer asset of a release (P1).
+#[must_use]
+pub fn setup_asset(version: &str) -> String {
+    format!("pixtray-setup-v{version}.exe")
+}
 const DAY_MS: i64 = 24 * 3600 * 1000;
 
 // ------------------------------------------------------------------ pure
@@ -137,6 +149,9 @@ pub struct Release {
     pub exe_url: Option<String>,
     /// `SHA256SUMS.txt` download.
     pub sums_url: Option<String>,
+    /// Installer download, for installed copies.
+    #[serde(default)]
+    pub setup_url: Option<String>,
 }
 
 /// Newest release in the GitHub `releases` list that `current` should be
@@ -161,8 +176,10 @@ pub fn pick_release(json: &str, current: &str) -> Result<Option<Release>, String
                 .map(|a| a.browser_download_url.clone())
                 .filter(|u| u.starts_with("https://github.com/"))
         };
+        let version = r.tag_name.trim_start_matches(['v', 'V']).to_string();
         Release {
-            version: r.tag_name.trim_start_matches(['v', 'V']).to_string(),
+            setup_url: url_of(&setup_asset(&version)),
+            version,
             exe_url: url_of(EXE_ASSET),
             sums_url: url_of(SUMS_ASSET),
             page: if r.html_url.starts_with("https://github.com/") {
@@ -315,6 +332,15 @@ pub fn install_now() -> Result<String, String> {
     s.state = "installing".into();
     s.message = crate::i18n::tf("Installing PixTray {}…", &[&rel.version]);
     save(&s);
+    if let (true, Some(setup_url)) = (installed(), rel.setup_url.clone()) {
+        let result = install_with_setup(&rel.version, &setup_url, &sums_url);
+        if let Err(e) = &result {
+            s.state = "error".into();
+            s.message = crate::i18n::tf("Update failed: {}", &[&e]);
+            save(&s);
+        }
+        return result;
+    }
     let result = (|| {
         let sums = net::get(&sums_url, "*/*").and_then(|b| {
             String::from_utf8(b).map_err(|_| crate::i18n::t("unreadable checksums").to_string())
@@ -346,6 +372,40 @@ pub fn install_now() -> Result<String, String> {
         save(&s);
     }
     result
+}
+
+/// Installed by the setup (P1): its uninstaller sits next to the exe.
+fn installed() -> bool {
+    std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(|d| d.join("unins000.exe").is_file()))
+        .unwrap_or(false)
+}
+
+/// Download, verify and start the release's installer silently.
+fn install_with_setup(version: &str, url: &str, sums_url: &str) -> Result<String, String> {
+    let name = setup_asset(version);
+    let sums = net::get(sums_url, "*/*").and_then(|b| {
+        String::from_utf8(b).map_err(|_| crate::i18n::t("unreadable checksums").to_string())
+    })?;
+    let want = sum_for(&sums, &name).ok_or(crate::i18n::t("no checksum for the installer"))?;
+    let bytes = net::get(url, "application/octet-stream")?;
+    if pixtray_bundle::sha256_hex(&bytes) != want {
+        return Err(crate::i18n::t("the download does not match its checksum").to_string());
+    }
+    let path = std::env::temp_dir().join(&name);
+    std::fs::write(&path, &bytes)
+        .map_err(|e| crate::i18n::tf("cannot write the installer ({})", &[&e]))?;
+    crate::child(&path)
+        .args([
+            "/VERYSILENT",
+            "/SUPPRESSMSGBOXES",
+            "/NORESTART",
+            "/RELAUNCH=1",
+        ])
+        .spawn()
+        .map_err(|e| crate::i18n::tf("cannot start the installer ({})", &[&e]))?;
+    Ok(version.to_string())
 }
 
 /// `pixtray --after-update <pid>`: wait for the old process to exit (it
@@ -521,6 +581,7 @@ mod tests {
     const LIST: &str = r#"[
       {"tag_name":"v0.2.0","html_url":"https://github.com/OhLasFar/pixtray/releases/tag/v0.2.0","prerelease":false,
        "assets":[{"name":"pixtray.exe","browser_download_url":"https://github.com/OhLasFar/pixtray/releases/download/v0.2.0/pixtray.exe"},
+                 {"name":"pixtray-setup-v0.2.0.exe","browser_download_url":"https://github.com/OhLasFar/pixtray/releases/download/v0.2.0/pixtray-setup-v0.2.0.exe"},
                  {"name":"SHA256SUMS.txt","browser_download_url":"https://github.com/OhLasFar/pixtray/releases/download/v0.2.0/SHA256SUMS.txt"}]},
       {"tag_name":"v0.3.0-beta.1","prerelease":true,"assets":[]},
       {"tag_name":"v9.0.0","draft":true,"assets":[]},
@@ -543,6 +604,11 @@ mod tests {
                 .is_some_and(|u| u.ends_with("/pixtray.exe"))
         );
         assert!(r.sums_url.is_some());
+        assert!(
+            r.setup_url
+                .as_deref()
+                .is_some_and(|u| u.ends_with("/pixtray-setup-v0.2.0.exe"))
+        );
         assert!(pick_release(LIST, "0.2.0").expect("ok").is_none());
         // Links outside github.com are dropped.
         let one = r#"[{"tag_name":"v0.1.0-beta.2","prerelease":true,"assets":[{"name":"pixtray.exe","browser_download_url":"https://evil.example/x"}]}]"#;
@@ -550,6 +616,7 @@ mod tests {
             .expect("ok")
             .expect("newer");
         assert!(r.exe_url.is_none());
+        assert!(r.setup_url.is_none());
         assert!(pick_release("not json", "0.1.0").is_err());
     }
 

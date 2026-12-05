@@ -344,6 +344,19 @@ const FR: &[(&str, &str)] = &[
         " and the last 200 log lines",
         " et les 200 dernières lignes du journal",
     ),
+    // installer updates (P1)
+    (
+        "no checksum for the installer",
+        "pas de somme de contrôle pour l'installeur",
+    ),
+    (
+        "cannot write the installer ({})",
+        "impossible d'écrire l'installeur ({})",
+    ),
+    (
+        "cannot start the installer ({})",
+        "impossible de lancer l'installeur ({})",
+    ),
     // welcome (U2)
     (
         "Print Screen now goes to PixTray. If Windows still opens the Snipping Tool, sign out and back in.",

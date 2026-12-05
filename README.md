@@ -141,11 +141,18 @@ Report a vulnerability: [SECURITY.md](SECURITY.md).
 
 ## Install
 
-1. Download `pixtray.exe` (or the zip) from the
-   [releases](https://github.com/OhLasFar/pixtray/releases).
-2. Run it: the pink icon appears in the tray (under "^" if Windows hides
-   it; drag it next to the clock).
+1. Download `pixtray-setup-v….exe` from the
+   [releases](https://github.com/OhLasFar/pixtray/releases) and run it.
+   No admin rights needed: it installs for your account only, with
+   optional "Start with Windows" and "Add to PATH" (for `pixtray mcp`).
+   Prefer no installer? Take `pixtray.exe` or the zip (portable).
+2. The welcome walks you through the shortcuts, the profile and the
+   agents; then the pink icon stays in the tray (under "^" if Windows
+   hides it; drag it next to the clock).
 3. Left click = your captures and the settings. Right click = the menu.
+
+Uninstall from Windows Settings > Apps. Your captures and settings stay
+unless you choose to delete them.
 
 Windows 10 22H2 or 11, 64-bit. The interface is in English and French
 and follows the Windows language (Settings > General to change it).

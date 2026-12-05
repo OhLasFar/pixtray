@@ -186,6 +186,27 @@ pub fn set_print_screen_opens_snipping(on: bool) -> Result<(), String> {
     }
 }
 
+/// Is there a `PixTray` value under the per-user `Run` key (set by the
+/// app or by the installer)?
+pub fn autostart_enabled() -> bool {
+    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_SZ, RegGetValueW};
+    let key = wide(r"Software\Microsoft\Windows\CurrentVersion\Run");
+    let name = wide("PixTray");
+    // SAFETY: NUL-terminated key/name; null data pointer = existence probe.
+    let r = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            name.as_ptr(),
+            RRF_RT_REG_SZ,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    r == 0
+}
+
 /// Start with Windows (U1): add or remove `PixTray` under the per-user
 /// `Run` key, pointing at `exe` (quoted).
 pub fn set_autostart(enabled: bool, exe: &std::path::Path) -> Result<(), String> {

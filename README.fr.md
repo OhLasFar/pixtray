@@ -142,11 +142,18 @@ Signaler une faille : [SECURITY.md](SECURITY.md).
 
 ## Installer
 
-1. Télécharger `pixtray.exe` (ou le zip) depuis les
-   [releases](https://github.com/OhLasFar/pixtray/releases).
-2. Le lancer : l'icône rose apparaît dans le tray (sous « ^ » si Windows la
-   cache, glisse-la à côté de l'horloge).
+1. Télécharger `pixtray-setup-v….exe` depuis les
+   [releases](https://github.com/OhLasFar/pixtray/releases) et le lancer.
+   Pas besoin d'être admin : il s'installe pour ton compte seulement, avec
+   en option « Lancer avec Windows » et « Ajouter au PATH » (pour
+   `pixtray mcp`). Sans installeur : `pixtray.exe` ou le zip (portable).
+2. L'accueil présente les raccourcis, le profil et les agents ; ensuite
+   l'icône rose reste dans le tray (sous « ^ » si Windows la cache,
+   glisse-la à côté de l'horloge).
 3. Clic gauche = tes captures et les réglages. Clic droit = le menu.
+
+Désinstaller depuis Paramètres Windows > Applications. Tes captures et
+réglages restent, sauf si tu choisis de les supprimer.
 
 Windows 10 22H2 ou 11, 64 bits. Les mises à jour s'installent ensuite
 toutes seules (vérification de la somme SHA-256 avant de remplacer l'exe).

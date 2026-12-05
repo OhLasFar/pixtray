@@ -170,6 +170,8 @@ fn on_thumbs() {
 fn config_for_page(cfg: &Config) -> Value {
     let mut c = cfg.clone();
     c.mcp.http.token = None;
+    // The Run key is the truth (the installer can set it too).
+    c.general.start_with_windows = crate::win_ui::autostart_enabled();
     serde_json::to_value(c).unwrap_or_default()
 }
 
@@ -769,7 +771,7 @@ fn apply_config(app: &App, value: Value) {
             return refuse(crate::i18n::tf("Invalid shortcut: {}", &[&k]));
         }
     }
-    if cfg.general.start_with_windows != current.general.start_with_windows
+    if cfg.general.start_with_windows != crate::win_ui::autostart_enabled()
         && let Err(e) = crate::win_ui::set_autostart(cfg.general.start_with_windows, &app.exe)
     {
         return refuse(crate::i18n::tf("Start with Windows: {}", &[&e]));
