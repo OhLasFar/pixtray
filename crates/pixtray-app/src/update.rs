@@ -375,6 +375,7 @@ pub fn install_now() -> Result<String, String> {
 }
 
 /// Installed by the setup (P1): its uninstaller sits next to the exe.
+#[cfg(target_os = "windows")]
 fn installed() -> bool {
     std::env::current_exe()
         .ok()
@@ -383,6 +384,7 @@ fn installed() -> bool {
 }
 
 /// Download, verify and start the release's installer silently.
+#[cfg(target_os = "windows")]
 fn install_with_setup(version: &str, url: &str, sums_url: &str) -> Result<String, String> {
     let name = setup_asset(version);
     let sums = net::get(sums_url, "*/*").and_then(|b| {
