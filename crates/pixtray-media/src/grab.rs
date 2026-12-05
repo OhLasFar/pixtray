@@ -30,12 +30,22 @@ pub struct Grabber {
     old: HGDIOBJ,
     bits: *mut u8,
     len: usize,
+    cursor: bool,
 }
 
 impl Grabber {
     pub fn new(area: Area) -> Result<Self> {
-        // H.264 wants even sizes; GIF does not care.
-        let (w, h) = ((area.w & !1).max(2), (area.h & !1).max(2));
+        Self::with(area, true, true)
+    }
+
+    /// `even`: round the size down to even numbers (H.264); `cursor`:
+    /// draw the mouse pointer in.
+    pub fn with(area: Area, even: bool, cursor: bool) -> Result<Self> {
+        let (w, h) = if even {
+            ((area.w & !1).max(2), (area.h & !1).max(2))
+        } else {
+            (area.w.max(1), area.h.max(1))
+        };
         let area = Area { w, h, ..area };
         // SAFETY: see module docs.
         unsafe {
@@ -73,6 +83,7 @@ impl Grabber {
                 old,
                 bits: bits.cast(),
                 len: (w * h * 4) as usize,
+                cursor,
             })
         }
     }
@@ -102,7 +113,7 @@ impl Grabber {
                 cbSize: u32::try_from(std::mem::size_of::<CURSORINFO>()).unwrap_or(24),
                 ..Default::default()
             };
-            if GetCursorInfo(&raw mut ci).is_ok() && ci.flags == CURSOR_SHOWING {
+            if self.cursor && GetCursorInfo(&raw mut ci).is_ok() && ci.flags == CURSOR_SHOWING {
                 let icon = HICON(ci.hCursor.0);
                 let mut ii = ICONINFO::default();
                 if GetIconInfo(icon, &raw mut ii).is_ok() {

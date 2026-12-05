@@ -76,6 +76,7 @@ pub struct Agents {
     clients: Mutex<HashSet<String>>,
     capture_lock: Mutex<()>,
     recordings: Mutex<std::collections::HashMap<String, AgentRec>>,
+    ui_cache: Mutex<std::collections::HashMap<String, UiCache>>,
 }
 
 /// Per-call bookkeeping for the audit line.
@@ -103,6 +104,7 @@ impl Agents {
             clients: Mutex::new(HashSet::new()),
             capture_lock: Mutex::new(()),
             recordings: Mutex::new(std::collections::HashMap::new()),
+            ui_cache: Mutex::new(std::collections::HashMap::new()),
         }
     }
 
@@ -202,6 +204,8 @@ impl Agents {
             "ocr" => self.ocr_tool(client, &cfg, args, tr),
             "wait_for_stable" => self.wait_for_stable(client, &cfg, args, tr),
             "diff_captures" => self.diff_captures(client, &cfg, args, tr),
+            #[cfg(target_os = "windows")]
+            "get_ui_elements" => self.get_ui_elements(client, &cfg, args),
             other => Err(err("NOT_FOUND", format!("unknown tool {other}"))),
         }
     }
@@ -464,7 +468,90 @@ impl Agents {
             .map_err(|e| err("CAPTURE_FAILED", e.to_string()))?;
 
         // Resolve the target before any delay so errors come back fast.
+        // C6: an element target captures its window, then crops to it.
+        let mut crop: Option<(Rect, String)> = None;
+        // C6 fast path: an element nothing covers is grabbed directly (GDI,
+        // a few ms) instead of capturing its whole window through WGC.
+        let mut fast: Option<Rect> = None;
         let (ct, win, display): (CaptureTarget, Option<WindowInfo>, Option<Display>) = match kind {
+            #[cfg(target_os = "windows")]
+            "element" => {
+                let w = Self::resolve_window(client, &policy, &target, backend.as_ref()).or_else(
+                    |e| {
+                        // A bare point: the topmost visible window under it.
+                        let (Some(x), Some(y)) = (
+                            target.get("x").and_then(Value::as_i64),
+                            target.get("y").and_then(Value::as_i64),
+                        ) else {
+                            return Err(e);
+                        };
+                        let mut wins = backend
+                            .windows()
+                            .map_err(|e| err("CAPTURE_FAILED", e.to_string()))?;
+                        wins.sort_by_key(|w| w.z_order);
+                        let (x, y) = (i32::try_from(x).unwrap_or(0), i32::try_from(y).unwrap_or(0));
+                        let w = wins
+                            .into_iter()
+                            .find(|w| {
+                                !w.minimized
+                                    && x >= w.bounds.left
+                                    && x < w.bounds.right
+                                    && y >= w.bounds.top
+                                    && y < w.bounds.bottom
+                            })
+                            .ok_or_else(|| err("NOT_FOUND", "no window at this point"))?;
+                        if policy.blocks(Some(client), &win_info(&w)) {
+                            return Err(err(
+                                "DENIED_BY_POLICY",
+                                "the user's security policy hides this window from agents",
+                            ));
+                        }
+                        Ok(w)
+                    },
+                )?;
+                if w.minimized {
+                    return Err(err(
+                        "WINDOW_MINIMIZED",
+                        "the window is minimized; call focus_window first",
+                    ));
+                }
+                let el = self.find_element(client, &w, &target)?;
+                if el.offscreen {
+                    return Err(err(
+                        "OFFSCREEN",
+                        "the element is scrolled or hidden out of view",
+                    ));
+                }
+                let m = target
+                    .get("margin")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0)
+                    .clamp(0, 200);
+                let m = i32::try_from(m).unwrap_or(0);
+                let (l, t, r, b) = el.bounds;
+                if r <= l || b <= t {
+                    return Err(err("OFFSCREEN", "the element has no visible size"));
+                }
+                let want = Rect::new(l - m, t - m, r + m, b + m);
+                if let Some(vis) = want.intersection(&w.bounds) {
+                    let covered = backend.windows().map_or(true, |all| {
+                        all.iter().any(|o| {
+                            o.hwnd != w.hwnd
+                                && !o.minimized
+                                && o.z_order < w.z_order
+                                && o.bounds.intersection(&vis).is_some()
+                        })
+                    });
+                    if !covered {
+                        fast = Some(vis);
+                    }
+                }
+                crop = Some((
+                    Rect::new(l - m, t - m, r + m, b + m),
+                    format!("{} \"{}\"", el.control_type, red.redact_text(&el.name).0),
+                ));
+                (CaptureTarget::Window(w.hwnd), Some(w), None)
+            }
             "screen" => {
                 let d = pick_display(&displays, target.get("display_id").and_then(Value::as_str))?;
                 if cfg.security.confirm.full_screen {
@@ -553,12 +640,20 @@ impl Agents {
             let _g = self.capture_lock.lock();
             AGENT_BUSY.fetch_add(1, Ordering::SeqCst);
             LAST_AGENT_CAPTURE.store(pixtray_store::Store::now_ms(), Ordering::SeqCst);
-            let f = backend.capture(&ct, &opts);
+            let f = fast
+                .and_then(|r| {
+                    let scale = displays
+                        .iter()
+                        .find(|d| d.bounds_physical.intersection(&r).is_some())
+                        .map_or(1.0, |d| d.scale);
+                    grab_rect(r, scale, opts.cursor)
+                })
+                .map_or_else(|| backend.capture(&ct, &opts), Ok);
             AGENT_BUSY.fetch_sub(1, Ordering::SeqCst);
             f.map_err(|e| err(capture_code(&e), e.to_string()))?
         };
         let mut img = frame_image(&frame)?;
-        let origin = frame.origin;
+        let mut origin = frame.origin;
 
         // --- masking before anything is written or returned (S2 + S3) ---
         let mut redactions: Vec<Value> = Vec::new();
@@ -638,6 +733,42 @@ impl Agents {
             }
         }
         redact_regions(&mut img, &rects, RedactMode::Box);
+
+        // --- C6: crop to the element (before OCR: much less to read) ---
+        if let Some((r, what)) = &crop {
+            let full = Rect::new(
+                origin.0,
+                origin.1,
+                origin.0 + i32::try_from(img.w).unwrap_or(i32::MAX),
+                origin.1 + i32::try_from(img.h).unwrap_or(i32::MAX),
+            );
+            let c = r
+                .intersection(&full)
+                .ok_or_else(|| err("OFFSCREEN", "the element is outside its window"))?;
+            let (dx, dy) = (c.left - origin.0, c.top - origin.1);
+            img = crop_image(
+                &img,
+                u32::try_from(dx).unwrap_or(0),
+                u32::try_from(dy).unwrap_or(0),
+                u32::try_from(c.width()).unwrap_or(0),
+                u32::try_from(c.height()).unwrap_or(0),
+            )?;
+            origin = (c.left, c.top);
+            for v in &mut redactions {
+                if let Some(b) = v.get_mut("bbox") {
+                    for (k, d) in [("x", dx), ("y", dy)] {
+                        if let Some(n) = b.get(k).and_then(Value::as_f64) {
+                            b[k] = json!(n - f64::from(d));
+                        }
+                    }
+                }
+            }
+            tr.target = Some(format!(
+                "{} / {what}",
+                tr.target.clone().unwrap_or_default()
+            ));
+        }
+
         if redact {
             let (n, note) = ocr_redact(&mut img, cfg, &red, &mut redactions);
             let _ = n;
@@ -2573,6 +2704,255 @@ impl Agents {
             ),
             json!({"changed_ratio": ratio, "regions": list, "w": b.w, "h": b.h}),
             images,
+            vec![],
+        ))
+    }
+}
+
+/// UI elements an agent listed recently (C6): ids stay valid a minute.
+#[derive(Default)]
+struct UiCache {
+    at: Option<Instant>,
+    hwnd: u64,
+    items: Vec<pixtray_security::win::UiElement>,
+}
+
+/// A screen rectangle grabbed with GDI as a capture frame (C6 fast path);
+/// `None` lets the caller fall back to the normal backend.
+#[cfg(target_os = "windows")]
+fn grab_rect(r: Rect, scale: f64, cursor: bool) -> Option<pixtray_capture::Frame> {
+    let area = pixtray_media::Area {
+        x: r.left,
+        y: r.top,
+        w: u32::try_from(r.width()).ok()?,
+        h: u32::try_from(r.height()).ok()?,
+    };
+    let mut g = pixtray_media::grab::Grabber::with(area, false, cursor).ok()?;
+    let (w, h) = g.size();
+    let mut px = g.grab().ok()?.to_vec();
+    for p in px.chunks_exact_mut(4) {
+        p.swap(0, 2);
+        p[3] = 255;
+    }
+    Some(pixtray_capture::Frame {
+        data: pixtray_capture::FrameData::Rgba8(px),
+        w,
+        h,
+        scale,
+        origin: (r.left, r.top),
+        timestamp: std::time::SystemTime::now(),
+        backend: "gdi",
+    })
+}
+
+#[cfg(not(target_os = "windows"))]
+fn grab_rect(_: Rect, _: f64, _: bool) -> Option<pixtray_capture::Frame> {
+    None
+}
+
+/// Copy of `img` limited to `r` (image pixels, clamped).
+fn crop_image(img: &Image, x: u32, y: u32, w: u32, h: u32) -> Result<Image, ToolError> {
+    let (x, y) = (x.min(img.w), y.min(img.h));
+    let (w, h) = (w.min(img.w - x), h.min(img.h - y));
+    if w == 0 || h == 0 {
+        return Err(err(
+            "OFFSCREEN",
+            "the element is outside the captured window",
+        ));
+    }
+    let mut px = Vec::with_capacity((w * h * 4) as usize);
+    for row in y..y + h {
+        let i = ((row * img.w + x) * 4) as usize;
+        px.extend_from_slice(&img.rgba[i..i + (w * 4) as usize]);
+    }
+    Image::new(w, h, px).map_err(|e| err("INTERNAL", e.to_string()))
+}
+
+impl Agents {
+    /// Elements of `w` (C6), cached a minute per client for element ids.
+    #[cfg(target_os = "windows")]
+    fn ui_tree(
+        &self,
+        client: &str,
+        w: &WindowInfo,
+        fresh: bool,
+    ) -> Result<Vec<pixtray_security::win::UiElement>, ToolError> {
+        if !fresh
+            && let Ok(c) = self.ui_cache.lock()
+            && let Some(e) = c.get(client)
+            && e.hwnd == w.hwnd
+            && e.at.is_some_and(|t| t.elapsed() < Duration::from_secs(60))
+        {
+            return Ok(e.items.clone());
+        }
+        let items = pixtray_security::win::ui_elements(w.hwnd, 12, 3000)
+            .map_err(|e| err("CAPTURE_FAILED", format!("UI Automation: {e}")))?;
+        if let Ok(mut c) = self.ui_cache.lock() {
+            c.insert(
+                client.to_string(),
+                UiCache {
+                    at: Some(Instant::now()),
+                    hwnd: w.hwnd,
+                    items: items.clone(),
+                },
+            );
+        }
+        Ok(items)
+    }
+
+    /// The element a capture target names: `element_id` from
+    /// `get_ui_elements`, or `automation_id` / `name` / `control_type`, or
+    /// a screen point `x`, `y` (smallest element under it).
+    #[cfg(target_os = "windows")]
+    fn find_element(
+        &self,
+        client: &str,
+        w: &WindowInfo,
+        target: &Value,
+    ) -> Result<pixtray_security::win::UiElement, ToolError> {
+        let s = |k: &str| {
+            target
+                .get(k)
+                .and_then(Value::as_str)
+                .filter(|v| !v.is_empty())
+        };
+        if let Some(id) = s("element_id") {
+            let n: usize = id
+                .trim_start_matches('e')
+                .parse()
+                .map_err(|_| err("INVALID_ARGUMENT", "element_id looks like e12"))?;
+            let items = self.ui_tree(client, w, false)?;
+            let old = items.get(n).cloned().ok_or_else(|| {
+                err(
+                    "NOT_FOUND",
+                    "unknown element_id; call get_ui_elements again",
+                )
+            })?;
+            // Fresh bounds: one direct query when it has an AutomationId,
+            // else walk the tree again.
+            if !old.automation_id.is_empty()
+                && let Ok(Some(e)) =
+                    pixtray_security::win::find_by_automation_id(w.hwnd, &old.automation_id)
+                && e.control_type == old.control_type
+            {
+                return Ok(e);
+            }
+            let now = self.ui_tree(client, w, true)?;
+            return Ok(now
+                .into_iter()
+                .find(|e| {
+                    e.automation_id == old.automation_id
+                        && e.name == old.name
+                        && e.control_type == old.control_type
+                        && e.depth == old.depth
+                })
+                .unwrap_or(old));
+        }
+        if let Some(a) = s("automation_id")
+            && let Ok(Some(e)) = pixtray_security::win::find_by_automation_id(w.hwnd, a)
+            && s("control_type").is_none_or(|c| e.control_type.eq_ignore_ascii_case(c))
+            && s("name").is_none_or(|n| e.name.to_lowercase().contains(&n.to_lowercase()))
+        {
+            return Ok(e);
+        }
+        let items = self.ui_tree(client, w, true)?;
+        if let (Some(x), Some(y)) = (
+            target.get("x").and_then(Value::as_i64),
+            target.get("y").and_then(Value::as_i64),
+        ) {
+            let (x, y) = (i32::try_from(x).unwrap_or(0), i32::try_from(y).unwrap_or(0));
+            return items
+                .into_iter()
+                .filter(|e| {
+                    let (l, t, r, b) = e.bounds;
+                    x >= l && x < r && y >= t && y < b && !e.offscreen
+                })
+                .min_by_key(|e| {
+                    let (l, t, r, b) = e.bounds;
+                    i64::from(r - l) * i64::from(b - t)
+                })
+                .ok_or_else(|| err("NOT_FOUND", "no UI element at this point"));
+        }
+        let (aid, name, ctype) = (
+            s("automation_id"),
+            s("name").map(str::to_lowercase),
+            s("control_type"),
+        );
+        if aid.is_none() && name.is_none() && ctype.is_none() {
+            return Err(err(
+                "INVALID_ARGUMENT",
+                "element target needs element_id, automation_id, name, control_type or x/y",
+            ));
+        }
+        items
+            .into_iter()
+            .find(|e| {
+                aid.is_none_or(|a| e.automation_id == a)
+                    && name
+                        .as_ref()
+                        .is_none_or(|n| e.name.to_lowercase().contains(n))
+                    && ctype.is_none_or(|c| e.control_type.eq_ignore_ascii_case(c))
+            })
+            .ok_or_else(|| err("NOT_FOUND", "no matching UI element in this window"))
+    }
+
+    /// C6 / M2: the UI elements of a window, for targeting a capture.
+    #[cfg(target_os = "windows")]
+    fn get_ui_elements(&self, client: &str, cfg: &Config, args: &Value) -> ToolResult {
+        let policy = Self::policy(cfg)?;
+        let red = Self::redactor(cfg)?;
+        let backend = crate::capture::default_backend();
+        let w = Self::resolve_window(client, &policy, args, backend.as_ref())?;
+        let t0 = Instant::now();
+        let items = self.ui_tree(client, &w, true)?;
+        let filter = args
+            .get("filter")
+            .and_then(Value::as_str)
+            .map(str::to_lowercase);
+        let ctype = args.get("control_type").and_then(Value::as_str);
+        let offscreen = args
+            .get("include_offscreen")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let limit = args
+            .get("limit")
+            .and_then(Value::as_u64)
+            .unwrap_or(150)
+            .clamp(1, 1000) as usize;
+        let list: Vec<Value> = items
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| offscreen || !e.offscreen)
+            .filter(|(_, e)| ctype.is_none_or(|c| e.control_type.eq_ignore_ascii_case(c)))
+            .filter(|(_, e)| {
+                filter.as_ref().is_none_or(|f| {
+                    e.name.to_lowercase().contains(f) || e.automation_id.to_lowercase().contains(f)
+                })
+            })
+            .filter(|(_, e)| e.bounds.2 > e.bounds.0 && e.bounds.3 > e.bounds.1)
+            .take(limit)
+            .map(|(i, e)| {
+                json!({
+                    "element_id": format!("e{i}"),
+                    "name": red.redact_text(&e.name).0,
+                    "automation_id": e.automation_id,
+                    "control_type": e.control_type,
+                    "bounds": {"x": e.bounds.0, "y": e.bounds.1, "w": e.bounds.2 - e.bounds.0, "h": e.bounds.3 - e.bounds.1},
+                    "enabled": e.enabled,
+                    "offscreen": e.offscreen,
+                    "depth": e.depth,
+                })
+            })
+            .collect();
+        Ok(answer(
+            format!(
+                "{} element(s) of {} ({} ms); capture one with target {{type: \"element\", window_id, element_id}}",
+                list.len(),
+                w.process,
+                t0.elapsed().as_millis()
+            ),
+            json!({"window_id": format!("0x{:X}", w.hwnd), "elements": list}),
+            vec![],
             vec![],
         ))
     }

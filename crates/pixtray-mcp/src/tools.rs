@@ -153,7 +153,7 @@ pub fn all() -> Vec<ToolDef> {
         ToolDef {
             name: "capture",
             title: "Capture screen, region or window",
-            description: "Capture a screen, a region, a window (no focus change; works for occluded windows) or the focused window. Returns a downscaled image (max_size, default 1568 px, webp) plus the path of the full-resolution PNG and structured metadata. Secrets are masked before you see the image. Expensive: prefer a window over the whole screen.",
+            description: "Capture a screen, a region, a window (no focus change; works for occluded windows), the focused window or one UI element of a window (see get_ui_elements). Returns a downscaled image (max_size, default 1568 px, webp) plus the path of the full-resolution PNG and structured metadata. Secrets are masked before you see the image. Expensive: prefer a window over the whole screen.",
             input: obj(
                 json!({
                     "target": {
@@ -162,7 +162,8 @@ pub fn all() -> Vec<ToolDef> {
                             {"type": "object", "properties": {"type": {"const": "screen"}, "display_id": {"type": "string"}}, "required": ["type"]},
                             {"type": "object", "properties": {"type": {"const": "region"}, "x": {"type": "integer"}, "y": {"type": "integer"}, "w": {"type": "integer", "minimum": 1}, "h": {"type": "integer", "minimum": 1}, "display_id": {"type": "string", "description": "When set, x/y are relative to this display."}}, "required": ["type", "x", "y", "w", "h"]},
                             {"type": "object", "properties": {"type": {"const": "window"}, "window_id": {"type": "string"}, "title": {"type": "string"}, "process": {"type": "string"}}, "required": ["type"]},
-                            {"type": "object", "properties": {"type": {"const": "focused_window"}}, "required": ["type"]}
+                            {"type": "object", "properties": {"type": {"const": "focused_window"}}, "required": ["type"]},
+                            {"type": "object", "description": "One UI element of a window (see get_ui_elements), cropped from a window capture.", "properties": {"type": {"const": "element"}, "window_id": {"type": "string"}, "title": {"type": "string"}, "process": {"type": "string"}, "element_id": {"type": "string"}, "automation_id": {"type": "string"}, "name": {"type": "string"}, "control_type": {"type": "string"}, "x": {"type": "integer", "description": "Screen point: the smallest element under it."}, "y": {"type": "integer"}, "margin": {"type": "integer", "minimum": 0, "maximum": 200, "default": 0}}, "required": ["type"]}
                         ]
                     },
                     "max_size": {"type": "integer", "minimum": 64, "maximum": 8192, "default": 1568, "description": "Longest side of the returned image."},
@@ -179,6 +180,31 @@ pub fn all() -> Vec<ToolDef> {
                 &["target"],
             ),
             output: Some(capture_meta_schema()),
+            read_only: true,
+        },
+        ToolDef {
+            name: "get_ui_elements",
+            title: "List the UI elements of a window",
+            description: "The accessibility tree of a window (UI Automation): buttons, fields, panes... with name, automation_id, control_type and screen bounds. Use an element_id (valid about a minute) or automation_id / name / control_type in capture with target {type: \"element\"} to capture just that element. Deep trees (browsers) are cut at 12 levels / 3000 elements.",
+            input: {
+                let mut p = window_ref_props();
+                p["filter"] =
+                    json!({"type": "string", "description": "Substring of name or automation_id."});
+                p["control_type"] = json!({"type": "string", "description": "Button, Edit, Pane, ListItem, MenuItem..."});
+                p["include_offscreen"] = json!({"type": "boolean", "default": false});
+                p["limit"] =
+                    json!({"type": "integer", "minimum": 1, "maximum": 1000, "default": 150});
+                obj(p, &[])
+            },
+            output: Some(json!({"type": "object", "properties": {
+                "window_id": {"type": "string"},
+                "elements": {"type": "array", "items": {"type": "object", "properties": {
+                    "element_id": {"type": "string"}, "name": {"type": "string"},
+                    "automation_id": {"type": "string"}, "control_type": {"type": "string"},
+                    "bounds": rect_schema(), "enabled": {"type": "boolean"},
+                    "offscreen": {"type": "boolean"}, "depth": {"type": "integer"}
+                }}}
+            }, "required": ["elements"]})),
             read_only: true,
         },
         ToolDef {

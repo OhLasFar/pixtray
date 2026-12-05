@@ -171,3 +171,213 @@ pub fn password_fields(hwnd: u64) -> Vec<(i32, i32, i32, i32)> {
     };
     run().unwrap_or_default()
 }
+
+/// One UI Automation element (C6).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UiElement {
+    /// Accessible name.
+    pub name: String,
+    /// `AutomationId` (stable across runs in most apps).
+    pub automation_id: String,
+    /// Control type (`Button`, `Edit`...).
+    pub control_type: String,
+    /// Screen bounds `left, top, right, bottom` (physical px).
+    pub bounds: (i32, i32, i32, i32),
+    /// Scrolled or hidden out of view.
+    pub offscreen: bool,
+    /// Accepts input.
+    pub enabled: bool,
+    /// Depth under the window (1 = direct child).
+    pub depth: u32,
+}
+
+/// UIA control type id to its name.
+#[must_use]
+pub fn control_type_name(id: i32) -> &'static str {
+    const NAMES: [&str; 41] = [
+        "Button",
+        "Calendar",
+        "CheckBox",
+        "ComboBox",
+        "Edit",
+        "Hyperlink",
+        "Image",
+        "ListItem",
+        "List",
+        "Menu",
+        "MenuBar",
+        "MenuItem",
+        "ProgressBar",
+        "RadioButton",
+        "ScrollBar",
+        "Slider",
+        "Spinner",
+        "StatusBar",
+        "Tab",
+        "TabItem",
+        "Text",
+        "ToolBar",
+        "ToolTip",
+        "Tree",
+        "TreeItem",
+        "Custom",
+        "Group",
+        "Thumb",
+        "DataGrid",
+        "DataItem",
+        "Document",
+        "SplitButton",
+        "Window",
+        "Pane",
+        "Header",
+        "HeaderItem",
+        "Table",
+        "TitleBar",
+        "Separator",
+        "SemanticZoom",
+        "AppBar",
+    ];
+    usize::try_from(id - 50_000)
+        .ok()
+        .and_then(|i| NAMES.get(i).copied())
+        .unwrap_or("Unknown")
+}
+
+/// Elements of a top-level window, breadth first through the control
+/// view, at most `max_depth` levels and `max_count` elements (browsers
+/// have huge trees). Properties come from one cache request per level.
+#[allow(unsafe_code, clippy::cast_possible_truncation)]
+pub fn ui_elements(hwnd: u64, max_depth: u32, max_count: usize) -> Result<Vec<UiElement>, String> {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::System::Com::{
+        CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
+    };
+    use windows::Win32::UI::Accessibility::{
+        CUIAutomation, IUIAutomation, IUIAutomationElement, TreeScope_Children,
+        UIA_AutomationIdPropertyId, UIA_BoundingRectanglePropertyId, UIA_ControlTypePropertyId,
+        UIA_IsEnabledPropertyId, UIA_IsOffscreenPropertyId, UIA_NamePropertyId,
+    };
+
+    // SAFETY: COM init on this thread (an existing apartment is fine);
+    // the UIA calls are ordinary COM calls on owned interfaces and the
+    // HWND is only an identifier for UIA.
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let uia: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)
+            .map_err(|e| e.to_string())?;
+        let cache = uia.CreateCacheRequest().map_err(|e| e.to_string())?;
+        for p in [
+            UIA_NamePropertyId,
+            UIA_AutomationIdPropertyId,
+            UIA_ControlTypePropertyId,
+            UIA_BoundingRectanglePropertyId,
+            UIA_IsOffscreenPropertyId,
+            UIA_IsEnabledPropertyId,
+        ] {
+            cache.AddProperty(p).map_err(|e| e.to_string())?;
+        }
+        let cond = uia.ControlViewCondition().map_err(|e| e.to_string())?;
+        let root = uia
+            .ElementFromHandle(HWND(hwnd as usize as *mut _))
+            .map_err(|e| e.to_string())?;
+        let mut out = Vec::new();
+        let mut level: Vec<IUIAutomationElement> = vec![root];
+        for depth in 1..=max_depth {
+            let mut next = Vec::new();
+            for parent in &level {
+                let Ok(kids) = parent.FindAllBuildCache(TreeScope_Children, &cond, &cache) else {
+                    continue;
+                };
+                let n = kids.Length().unwrap_or(0);
+                for i in 0..n {
+                    let Ok(el) = kids.GetElement(i) else { continue };
+                    let r = el.CachedBoundingRectangle().unwrap_or_default();
+                    out.push(UiElement {
+                        name: el.CachedName().map(|s| s.to_string()).unwrap_or_default(),
+                        automation_id: el
+                            .CachedAutomationId()
+                            .map(|s| s.to_string())
+                            .unwrap_or_default(),
+                        control_type: control_type_name(
+                            el.CachedControlType().map(|c| c.0).unwrap_or(0),
+                        )
+                        .to_string(),
+                        bounds: (r.left, r.top, r.right, r.bottom),
+                        offscreen: el
+                            .CachedIsOffscreen()
+                            .is_ok_and(windows::core::BOOL::as_bool),
+                        enabled: el.CachedIsEnabled().is_ok_and(windows::core::BOOL::as_bool),
+                        depth,
+                    });
+                    if out.len() >= max_count {
+                        return Ok(out);
+                    }
+                    next.push(el);
+                }
+            }
+            if next.is_empty() {
+                break;
+            }
+            level = next;
+        }
+        Ok(out)
+    }
+}
+
+/// First element under a window with this `AutomationId` (C6 fast path:
+/// one UIA query instead of walking the tree).
+#[allow(unsafe_code, clippy::cast_possible_truncation)]
+pub fn find_by_automation_id(hwnd: u64, automation_id: &str) -> Result<Option<UiElement>, String> {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::System::Com::{
+        CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
+    };
+    use windows::Win32::System::Variant::VARIANT;
+    use windows::Win32::UI::Accessibility::{
+        CUIAutomation, IUIAutomation, TreeScope_Descendants, UIA_AutomationIdPropertyId,
+        UIA_BoundingRectanglePropertyId, UIA_ControlTypePropertyId, UIA_IsEnabledPropertyId,
+        UIA_IsOffscreenPropertyId, UIA_NamePropertyId,
+    };
+    // SAFETY: as in `ui_elements`.
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let uia: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)
+            .map_err(|e| e.to_string())?;
+        let cache = uia.CreateCacheRequest().map_err(|e| e.to_string())?;
+        for p in [
+            UIA_NamePropertyId,
+            UIA_AutomationIdPropertyId,
+            UIA_ControlTypePropertyId,
+            UIA_BoundingRectanglePropertyId,
+            UIA_IsOffscreenPropertyId,
+            UIA_IsEnabledPropertyId,
+        ] {
+            cache.AddProperty(p).map_err(|e| e.to_string())?;
+        }
+        let root = uia
+            .ElementFromHandle(HWND(hwnd as usize as *mut _))
+            .map_err(|e| e.to_string())?;
+        let cond = uia
+            .CreatePropertyCondition(
+                UIA_AutomationIdPropertyId,
+                &VARIANT::from(windows::core::BSTR::from(automation_id)),
+            )
+            .map_err(|e| e.to_string())?;
+        let Ok(el) = root.FindFirstBuildCache(TreeScope_Descendants, &cond, &cache) else {
+            return Ok(None);
+        };
+        let r = el.CachedBoundingRectangle().unwrap_or_default();
+        Ok(Some(UiElement {
+            name: el.CachedName().map(|s| s.to_string()).unwrap_or_default(),
+            automation_id: automation_id.to_string(),
+            control_type: control_type_name(el.CachedControlType().map(|c| c.0).unwrap_or(0))
+                .to_string(),
+            bounds: (r.left, r.top, r.right, r.bottom),
+            offscreen: el
+                .CachedIsOffscreen()
+                .is_ok_and(windows::core::BOOL::as_bool),
+            enabled: el.CachedIsEnabled().is_ok_and(windows::core::BOOL::as_bool),
+            depth: 0,
+        }))
+    }
+}

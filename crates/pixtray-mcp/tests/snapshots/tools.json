@@ -329,6 +329,52 @@
                   "type"
                 ],
                 "type": "object"
+              },
+              {
+                "description": "One UI element of a window (see get_ui_elements), cropped from a window capture.",
+                "properties": {
+                  "automation_id": {
+                    "type": "string"
+                  },
+                  "control_type": {
+                    "type": "string"
+                  },
+                  "element_id": {
+                    "type": "string"
+                  },
+                  "margin": {
+                    "default": 0,
+                    "maximum": 200,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "process": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "element"
+                  },
+                  "window_id": {
+                    "type": "string"
+                  },
+                  "x": {
+                    "description": "Screen point: the smallest element under it.",
+                    "type": "integer"
+                  },
+                  "y": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
               }
             ]
           }
@@ -457,6 +503,111 @@
       },
       "read_only": true,
       "title": "Capture screen, region or window"
+    },
+    {
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "control_type": {
+            "description": "Button, Edit, Pane, ListItem, MenuItem...",
+            "type": "string"
+          },
+          "filter": {
+            "description": "Substring of name or automation_id.",
+            "type": "string"
+          },
+          "include_offscreen": {
+            "default": false,
+            "type": "boolean"
+          },
+          "limit": {
+            "default": 150,
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "process": {
+            "description": "Executable name, e.g. chrome.exe.",
+            "type": "string"
+          },
+          "title": {
+            "description": "Case-insensitive substring of the window title.",
+            "type": "string"
+          },
+          "window_id": {
+            "description": "Id from list_windows (hex HWND, e.g. 0x3A0B2).",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "name": "get_ui_elements",
+      "output": {
+        "properties": {
+          "elements": {
+            "items": {
+              "properties": {
+                "automation_id": {
+                  "type": "string"
+                },
+                "bounds": {
+                  "properties": {
+                    "h": {
+                      "type": "integer"
+                    },
+                    "w": {
+                      "type": "integer"
+                    },
+                    "x": {
+                      "type": "integer"
+                    },
+                    "y": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "x",
+                    "y",
+                    "w",
+                    "h"
+                  ],
+                  "type": "object"
+                },
+                "control_type": {
+                  "type": "string"
+                },
+                "depth": {
+                  "type": "integer"
+                },
+                "element_id": {
+                  "type": "string"
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "offscreen": {
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "window_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "elements"
+        ],
+        "type": "object"
+      },
+      "read_only": true,
+      "title": "List the UI elements of a window"
     },
     {
       "input": {
