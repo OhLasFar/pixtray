@@ -13,12 +13,63 @@ use crate::redact::{BoxF, OcrLine, OcrWord};
     clippy::cast_sign_loss
 )]
 pub fn ocr(rgba: &[u8], w: u32, h: u32) -> Result<Vec<OcrLine>, String> {
+    ocr_lang(rgba, w, h, None)
+}
+
+/// OCR languages installed in Windows (BCP-47 tags, e.g. `en-US`).
+pub fn ocr_languages() -> Vec<String> {
+    use windows::Media::Ocr::OcrEngine;
+    OcrEngine::AvailableRecognizerLanguages()
+        .map(|v| {
+            v.into_iter()
+                .filter_map(|l| l.LanguageTag().ok().map(|t| t.to_string()))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// OCR with a given language (`fr`, `en-US`...) or the user's profile
+/// languages when `None`. An uninstalled language is an error that says
+/// how to add it. Lines read twice where tiles overlap are dropped.
+#[allow(
+    clippy::cast_possible_wrap,
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
+pub fn ocr_lang(rgba: &[u8], w: u32, h: u32, lang: Option<&str>) -> Result<Vec<OcrLine>, String> {
+    let lines = ocr_tiles(rgba, w, h, lang)?;
+    Ok(crate::redact::dedupe_lines(lines))
+}
+
+#[allow(
+    clippy::cast_possible_wrap,
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
+fn ocr_tiles(rgba: &[u8], w: u32, h: u32, lang: Option<&str>) -> Result<Vec<OcrLine>, String> {
     use windows::Graphics::Imaging::{BitmapPixelFormat, SoftwareBitmap};
     use windows::Media::Ocr::OcrEngine;
     use windows::Storage::Streams::DataWriter;
 
     let max = OcrEngine::MaxImageDimension().map_err(|e| e.to_string())?;
-    let engine = OcrEngine::TryCreateFromUserProfileLanguages().map_err(|e| e.to_string())?;
+    let engine = match lang {
+        None => OcrEngine::TryCreateFromUserProfileLanguages().map_err(|e| e.to_string())?,
+        Some(tag) => {
+            let l = windows::Globalization::Language::CreateLanguage(
+                &windows::core::HSTRING::from(tag),
+            )
+            .map_err(|_| format!("unknown language tag {tag:?}"))?;
+            if !OcrEngine::IsLanguageSupported(&l).unwrap_or(false) {
+                return Err(format!(
+                    "OCR_LANGUAGE_MISSING: no {tag} OCR in Windows (installed: {}). Add it in Settings > Time & language > Language & region > add the language with Optical character recognition.",
+                    ocr_languages().join(", ")
+                ));
+            }
+            OcrEngine::TryCreateFromLanguage(&l).map_err(|e| e.to_string())?
+        }
+    };
     let mut out = Vec::new();
     // Tiles overlap by 64 px so a line cut by a tile edge is read whole
     // by the neighbour tile; duplicates only cost an extra mask.

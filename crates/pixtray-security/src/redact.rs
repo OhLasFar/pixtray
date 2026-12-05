@@ -355,9 +355,93 @@ pub struct OcrLine {
     pub words: Vec<OcrWord>,
 }
 
+impl OcrLine {
+    /// The line's text (words joined by spaces).
+    #[must_use]
+    pub fn text(&self) -> String {
+        self.words
+            .iter()
+            .map(|w| w.text.as_str())
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    /// Union of the word boxes.
+    #[must_use]
+    pub fn bbox(&self) -> BoxF {
+        let mut it = self.words.iter().map(|w| w.rect);
+        let Some(first) = it.next() else {
+            return BoxF {
+                x: 0.0,
+                y: 0.0,
+                w: 0.0,
+                h: 0.0,
+            };
+        };
+        let (mut l, mut t, mut r, mut b) = (first.x, first.y, first.x + first.w, first.y + first.h);
+        for x in it {
+            l = l.min(x.x);
+            t = t.min(x.y);
+            r = r.max(x.x + x.w);
+            b = b.max(x.y + x.h);
+        }
+        BoxF {
+            x: l,
+            y: t,
+            w: r - l,
+            h: b - t,
+        }
+    }
+}
+
+/// Drop lines read twice (OCR tiles overlap): same text, overlapping box.
+#[must_use]
+pub fn dedupe_lines(lines: Vec<OcrLine>) -> Vec<OcrLine> {
+    let mut out: Vec<OcrLine> = Vec::with_capacity(lines.len());
+    for l in lines {
+        let (t, b) = (l.text(), l.bbox());
+        let dup = out.iter().any(|o| {
+            let ob = o.bbox();
+            o.text() == t
+                && b.x < ob.x + ob.w
+                && ob.x < b.x + b.w
+                && b.y < ob.y + ob.h
+                && ob.y < b.y + b.h
+        });
+        if !dup {
+            out.push(l);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dedupes_lines_from_overlapping_tiles() {
+        let line = |x: f32, text: &str| OcrLine {
+            words: vec![OcrWord {
+                text: text.into(),
+                rect: BoxF {
+                    x,
+                    y: 10.0,
+                    w: 50.0,
+                    h: 12.0,
+                },
+            }],
+        };
+        let out = dedupe_lines(vec![
+            line(0.0, "hello"),
+            line(4.0, "hello"),
+            line(300.0, "hello"),
+            line(0.0, "other"),
+        ]);
+        assert_eq!(out.len(), 3);
+        assert_eq!(out[0].text(), "hello");
+        assert!((out[0].bbox().w - 50.0).abs() < f32::EPSILON);
+    }
 
     fn r() -> Redactor {
         Redactor::new(&RedactConfig::default()).expect("rules")
