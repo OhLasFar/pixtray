@@ -8,7 +8,10 @@
 #![allow(
     unsafe_code,
     clippy::cast_possible_truncation,
-    clippy::cast_possible_wrap
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    clippy::many_single_char_names,
+    clippy::too_many_lines
 )]
 
 use std::path::Path;
@@ -175,5 +178,136 @@ impl Sink for Mp4Sink {
             r?;
         }
         Ok(self.size)
+    }
+}
+
+/// Decode `path` with the Media Foundation source reader (video
+/// processing on, so any H.264 comes out as RGB32) and hand sampled
+/// frames to `f` as top-down RGBA.
+pub fn read_frames(path: &Path, step: Duration, f: &mut crate::frames::OnFrame<'_>) -> Result<()> {
+    use windows::Win32::Media::MediaFoundation::{
+        IMF2DBuffer, IMFSample, MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING,
+        MF_SOURCE_READER_FIRST_VIDEO_STREAM, MF_SOURCE_READERF_ENDOFSTREAM,
+        MFCreateSourceReaderFromURL,
+    };
+    use windows::core::Interface;
+
+    // SAFETY: see the module comment; everything stays on this thread
+    // between CoInitializeEx and CoUninitialize.
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        MFStartup(MF_VERSION, MFSTARTUP_FULL).map_err(enc)?;
+        let result = (|| -> Result<()> {
+            let mut attrs: Option<IMFAttributes> = None;
+            MFCreateAttributes(&raw mut attrs, 1).map_err(enc)?;
+            let attrs = attrs.ok_or_else(|| Error::Encode("no attributes".into()))?;
+            attrs
+                .SetUINT32(&MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, 1)
+                .map_err(enc)?;
+            // Media Foundation does not take `\\?\` verbatim paths (what
+            // canonicalize returns).
+            let p = path.to_string_lossy();
+            let p = p.strip_prefix(r"\\?\").unwrap_or(&p);
+            let reader = MFCreateSourceReaderFromURL(&HSTRING::from(p), &attrs).map_err(enc)?;
+            let stream = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
+            let mt = MFCreateMediaType().map_err(enc)?;
+            mt.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)
+                .map_err(enc)?;
+            mt.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_RGB32)
+                .map_err(enc)?;
+            reader.SetCurrentMediaType(stream, None, &mt).map_err(enc)?;
+            let cur = reader.GetCurrentMediaType(stream).map_err(enc)?;
+            let size = cur.GetUINT64(&MF_MT_FRAME_SIZE).map_err(enc)?;
+            let (w, h) = ((size >> 32) as u32, (size & 0xFFFF_FFFF) as u32);
+            if w == 0 || h == 0 {
+                return Err(Error::Encode("empty video".into()));
+            }
+            let stride = cur
+                .GetUINT32(&MF_MT_DEFAULT_STRIDE)
+                .map_or((w * 4) as i32, |v| v as i32);
+            let stride = if stride.unsigned_abs() < w * 4 {
+                (w * 4) as i32
+            } else {
+                stride
+            };
+            let mut rgba = vec![0u8; (w * h * 4) as usize];
+            let mut next = Duration::ZERO;
+            loop {
+                let mut flags = 0u32;
+                let mut ts = 0i64;
+                let mut sample: Option<IMFSample> = None;
+                reader
+                    .ReadSample(
+                        stream,
+                        0,
+                        None,
+                        Some(&raw mut flags),
+                        Some(&raw mut ts),
+                        Some(&raw mut sample),
+                    )
+                    .map_err(enc)?;
+                if flags & (MF_SOURCE_READERF_ENDOFSTREAM.0 as u32) != 0 {
+                    break;
+                }
+                let Some(sample) = sample else { continue };
+                let t = Duration::from_nanos(u64::try_from(ts).unwrap_or(0) * 100);
+                if t < next {
+                    continue;
+                }
+                while next <= t {
+                    next += step.max(Duration::from_millis(1));
+                }
+                // The first buffer keeps its 2D interface (real pitch); a
+                // contiguous copy would lose it.
+                let buf = sample.GetBufferByIndex(0).map_err(enc)?;
+                let row = (w * 4) as usize;
+                if let Ok(b2) = buf.cast::<IMF2DBuffer>() {
+                    let mut p: *mut u8 = std::ptr::null_mut();
+                    let mut pitch = 0i32;
+                    b2.Lock2D(&raw mut p, &raw mut pitch).map_err(enc)?;
+                    for y in 0..h as usize {
+                        // A negative pitch (bottom-up) walks backwards from p.
+                        let src = p.offset(y as isize * pitch as isize);
+                        let line = std::slice::from_raw_parts(src, row);
+                        bgra_to_rgba(line, &mut rgba[y * row..(y + 1) * row]);
+                    }
+                    let _ = b2.Unlock2D();
+                } else {
+                    let mut p: *mut u8 = std::ptr::null_mut();
+                    let mut len = 0u32;
+                    buf.Lock(&raw mut p, None, Some(&raw mut len))
+                        .map_err(enc)?;
+                    let data = std::slice::from_raw_parts(p, len as usize);
+                    // Decoders pad rows (and sometimes the height) to 16
+                    // pixels: 600 px wide comes back with a 2432-byte pitch.
+                    let len = len as usize;
+                    let pitch = [h as usize, (h as usize + 15) & !15]
+                        .into_iter()
+                        .find(|&hh| len % hh == 0 && len / hh >= row)
+                        .map_or(stride.unsigned_abs() as usize, |hh| len / hh);
+                    for y in 0..h as usize {
+                        // Negative default stride = bottom-up rows.
+                        let src = if stride < 0 { h as usize - 1 - y } else { y };
+                        if let Some(line) = data.get(src * pitch..src * pitch + row) {
+                            bgra_to_rgba(line, &mut rgba[y * row..(y + 1) * row]);
+                        }
+                    }
+                    let _ = buf.Unlock();
+                }
+                if !f(t, w, h, &rgba) {
+                    break;
+                }
+            }
+            Ok(())
+        })();
+        let _ = MFShutdown();
+        CoUninitialize();
+        result
+    }
+}
+
+fn bgra_to_rgba(src: &[u8], dst: &mut [u8]) {
+    for (s, d) in src.chunks_exact(4).zip(dst.chunks_exact_mut(4)) {
+        d.copy_from_slice(&[s[2], s[1], s[0], 255]);
     }
 }

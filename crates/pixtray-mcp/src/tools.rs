@@ -40,6 +40,9 @@ map a point in the returned image back to screen pixels (screen = origin + point
 Bugs: if a PixTray tool fails in a way that looks like a PixTray bug (not a refusal by the \
 user's policy), offer the user to report it with report_bug. Write the report in English, show it \
 to the user and file it only with their OK.\n\
+Recording: to understand an interaction that moves (an animation, a flow, a bug that only shows \
+while something happens), start_recording, let it happen, stop_recording, then extract_frames \
+(mode scene) instead of many captures. The user sees and can stop every recording.\n\
 Annotating: annotate_capture draws on a capture (boxes, arrows, text, numbered steps, blur) in \
 ORIGINAL capture pixels (original = point in the returned image / scale_factor_applied). It edits \
 the user's own copy in PixTray, never their apps; they can reopen and change it in the editor.";
@@ -366,6 +369,78 @@ pub fn all() -> Vec<ToolDef> {
                     "annotations": {"type": "array", "items": {"type": "object"}}
                 }, "required": ["capture_id", "source_capture_id", "path", "objects"]})),
             read_only: false,
+        },
+        ToolDef {
+            name: "start_recording",
+            title: "Start recording the screen",
+            description: "Record a short interaction (GIF or MP4) of a screen, region or window, so you can then look at its key frames with extract_frames. The user confirms first and sees a pink frame with a Stop button the whole time (they can end it). Windows hidden from agents are blacked out in the file. Returns recording_id; call stop_recording when the interaction is over (it also stops by itself after max_duration_s). One recording at a time.",
+            input: obj(
+                json!({
+                    "target": {
+                        "description": "What to record (same shapes as capture).",
+                        "oneOf": [
+                            {"type": "object", "properties": {"type": {"const": "screen"}, "display_id": {"type": "string"}}, "required": ["type"]},
+                            {"type": "object", "properties": {"type": {"const": "region"}, "x": {"type": "integer"}, "y": {"type": "integer"}, "w": {"type": "integer", "minimum": 16}, "h": {"type": "integer", "minimum": 16}, "display_id": {"type": "string"}}, "required": ["type", "x", "y", "w", "h"]},
+                            {"type": "object", "properties": {"type": {"const": "window"}, "window_id": {"type": "string"}, "title": {"type": "string"}, "process": {"type": "string"}}, "required": ["type"]},
+                            {"type": "object", "properties": {"type": {"const": "focused_window"}}, "required": ["type"]}
+                        ]
+                    },
+                    "format": {"type": "string", "enum": ["gif", "mp4"], "default": "gif"},
+                    "max_duration_s": {"type": "integer", "minimum": 1, "maximum": 120, "default": 30, "description": "GIF at most 60."}
+                }),
+                &["target"],
+            ),
+            output: Some(json!({"type": "object", "properties": {
+                "recording_id": {"type": "string"},
+                "max_duration_s": {"type": "integer"},
+                "format": {"type": "string"},
+                "area": rect_schema()
+            }, "required": ["recording_id"]})),
+            read_only: false,
+        },
+        ToolDef {
+            name: "stop_recording",
+            title: "Stop a recording",
+            description: "Stop the recording started with start_recording (or collect it if it already ended) and save it in the user's captures. Returns capture_id, path, duration_ms and frames.",
+            input: obj(
+                json!({"recording_id": {"type": "string"}}),
+                &["recording_id"],
+            ),
+            output: Some(json!({"type": "object", "properties": {
+                "capture_id": {"type": "string"},
+                "path": {"type": "string"},
+                "duration_ms": {"type": "integer"},
+                "frames": {"type": "integer"},
+                "w": {"type": "integer"},
+                "h": {"type": "integer"}
+            }, "required": ["capture_id", "path"]})),
+            read_only: false,
+        },
+        ToolDef {
+            name: "extract_frames",
+            title: "Key frames of a recording",
+            description: "Return the key frames of a GIF or MP4 capture as images with their time. mode scene (default): the first frame, the screen after each change once it settled, and the last frame. every_n: one frame every n seconds. timestamps: the frames nearest to timestamps_ms. Secrets are masked. save=true also stores each frame as a capture (capture_id per frame, usable with bundle_add).",
+            input: obj(
+                json!({
+                    "capture_id": {"type": "string"},
+                    "mode": {"type": "string", "enum": ["scene", "every_n", "timestamps"], "default": "scene"},
+                    "n": {"type": "number", "minimum": 0.1, "description": "every_n: seconds between frames."},
+                    "timestamps_ms": {"type": "array", "items": {"type": "integer", "minimum": 0}},
+                    "max_frames": {"type": "integer", "minimum": 1, "maximum": 16, "default": 6},
+                    "max_size": {"type": "integer", "minimum": 128, "maximum": 1920, "default": 1280},
+                    "save": {"type": "boolean", "default": false}
+                }),
+                &["capture_id"],
+            ),
+            output: Some(json!({"type": "object", "properties": {
+                "capture_id": {"type": "string"},
+                "duration_ms": {"type": "integer"},
+                "frames": {"type": "array", "items": {"type": "object", "properties": {
+                    "t_ms": {"type": "integer"}, "w": {"type": "integer"}, "h": {"type": "integer"},
+                    "capture_id": {"type": ["string", "null"]}, "path": {"type": "string"}
+                }}}
+            }, "required": ["frames"]})),
+            read_only: true,
         },
         ToolDef {
             name: "report_bug",

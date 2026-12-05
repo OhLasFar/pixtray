@@ -357,6 +357,12 @@ const FR: &[(&str, &str)] = &[
         "cannot start the installer ({})",
         "impossible de lancer l'installeur ({})",
     ),
+    // agent recordings (M10)
+    ("PixTray: recording", "PixTray : enregistrement"),
+    (
+        "“{}” wants to record {} for up to {} s. A pink frame shows the area; click Stop or press Esc to end it.",
+        "« {} » veut enregistrer {} pendant {} s au plus. Un cadre rose montre la zone ; clique sur Stop ou appuie sur Échap pour arrêter.",
+    ),
     // welcome (U2)
     (
         "Print Screen now goes to PixTray. If Windows still opens the Snipping Tool, sign out and back in.",

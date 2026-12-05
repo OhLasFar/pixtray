@@ -21,6 +21,18 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use pixtray_media::{Area, MediaKind, Recorder, Recording};
+
+/// Settings for one recording.
+#[derive(Debug, Clone, Default)]
+pub struct RecordOpts {
+    /// Stop by itself after this long.
+    pub max: Option<Duration>,
+    /// Stop when this file appears (an agent's `stop_recording`).
+    pub stop_file: Option<std::path::PathBuf>,
+    /// Recording for this MCP client: windows hidden from it are blacked
+    /// out live in the file.
+    pub agent: Option<String>,
+}
 use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Transform};
 use winit::application::ApplicationHandler;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
@@ -52,6 +64,8 @@ struct App {
     result: Option<Result<Recording, String>>,
     stopping: bool,
     last_tick: Instant,
+    media: pixtray_media::Options,
+    stop_file: Option<std::path::PathBuf>,
 }
 
 /// `WDA_EXCLUDEFROMCAPTURE`: keep a window out of every screen capture.
@@ -268,7 +282,7 @@ impl ApplicationHandler for App {
         };
         let cx = x + (w - cw) / 2;
         self.make(el, (cx, cy), (cw as u32, ch as u32), true);
-        match Recorder::start(a, self.kind, &self.out) {
+        match Recorder::start_with(a, self.kind, &self.out, self.media.clone()) {
             Ok(r) => self.rec = Some(r),
             Err(e) => {
                 self.result = Some(Err(e.to_string()));
@@ -297,7 +311,9 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
-        if self.rec.as_ref().is_some_and(Recorder::finished) {
+        if self.rec.as_ref().is_some_and(Recorder::finished)
+            || self.stop_file.as_ref().is_some_and(|f| f.exists())
+        {
             self.stop(el);
             return;
         }
@@ -313,9 +329,39 @@ impl ApplicationHandler for App {
     }
 }
 
-/// Record `area` into `out` until the user stops; blocks.
-pub fn run(area: Area, kind: MediaKind, out: &std::path::Path) -> Result<Recording, String> {
+/// Record `area` into `out` until the user (or the agent, or the time
+/// cap) stops it; blocks.
+pub fn run(
+    area: Area,
+    kind: MediaKind,
+    out: &std::path::Path,
+    opts: &RecordOpts,
+) -> Result<Recording, String> {
     let el = EventLoop::new().map_err(|e| e.to_string())?;
+    let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let mask = opts.agent.as_ref().map(|client| {
+        let cfg = pixtray_store::default_root()
+            .ok()
+            .and_then(|r| pixtray_core::ConfigHandle::open(r.join("config.toml")).ok())
+            .map(|(c, _)| c);
+        let first = cfg
+            .as_ref()
+            .map_or_else(Vec::new, |c| crate::agent::blocked_rects(client, &c.get()));
+        let m: pixtray_media::Mask = std::sync::Arc::new(std::sync::Mutex::new(first));
+        let (m2, d2, client) = (m.clone(), done.clone(), client.clone());
+        std::thread::spawn(move || {
+            while !d2.load(std::sync::atomic::Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(300));
+                if let Some(c) = &cfg {
+                    let r = crate::agent::blocked_rects(&client, &c.get());
+                    if let Ok(mut g) = m2.lock() {
+                        *g = r;
+                    }
+                }
+            }
+        });
+        m
+    });
     let mut app = App {
         area,
         kind,
@@ -325,11 +371,21 @@ pub fn run(area: Area, kind: MediaKind, out: &std::path::Path) -> Result<Recordi
         result: None,
         stopping: false,
         last_tick: Instant::now(),
+        media: pixtray_media::Options {
+            max: opts.max,
+            mask,
+        },
+        stop_file: opts.stop_file.clone(),
     };
-    el.run_app(&mut app).map_err(|e| e.to_string())?;
-    if let Some(r) = app.rec.take() {
-        return r.stop().map_err(|e| e.to_string());
-    }
-    app.result
-        .unwrap_or_else(|| Err("recording did not start".into()))
+    let res = el.run_app(&mut app).map_err(|e| e.to_string());
+    let out = match (res, app.rec.take()) {
+        (Err(e), _) => Err(e),
+        (Ok(()), Some(r)) => r.stop().map_err(|e| e.to_string()),
+        (Ok(()), None) => app
+            .result
+            .take()
+            .unwrap_or_else(|| Err("recording did not start".into())),
+    };
+    done.store(true, std::sync::atomic::Ordering::SeqCst);
+    out
 }

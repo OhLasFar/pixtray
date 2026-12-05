@@ -11,15 +11,17 @@
 //!
 //! Windows only for the grabber and MP4; the GIF encoder is portable.
 
+pub mod frames;
 pub mod gif_enc;
 #[cfg(target_os = "windows")]
 mod grab;
+pub mod keyframes;
 #[cfg(target_os = "windows")]
 mod mp4;
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// Kind of media a recording session produces.
@@ -92,6 +94,44 @@ pub struct Area {
     pub h: u32,
 }
 
+/// Screen rectangles (`left, top, right, bottom`, virtual-desktop px)
+/// painted black in every frame before it is encoded; the owner updates
+/// them while the recording runs (windows hidden from agents).
+pub type Mask = Arc<Mutex<Vec<(i32, i32, i32, i32)>>>;
+
+/// Extra recording settings.
+#[derive(Debug, Clone, Default)]
+pub struct Options {
+    /// Stop after this long (never past [`MediaKind::max_duration`]).
+    pub max: Option<Duration>,
+    /// Live black-out rectangles.
+    pub mask: Option<Mask>,
+}
+
+/// Paint `rects` black in a top-down BGRA frame of `area`.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // clamped to the frame
+pub fn apply_mask(px: &mut [u8], area: Area, rects: &[(i32, i32, i32, i32)]) {
+    let (aw, ah) = (i64::from(area.w), i64::from(area.h));
+    for &(l, t, r, b) in rects {
+        let x0 = (i64::from(l) - i64::from(area.x)).clamp(0, aw);
+        let x1 = (i64::from(r) - i64::from(area.x)).clamp(0, aw);
+        let y0 = (i64::from(t) - i64::from(area.y)).clamp(0, ah);
+        let y1 = (i64::from(b) - i64::from(area.y)).clamp(0, ah);
+        if x0 >= x1 || y0 >= y1 {
+            continue;
+        }
+        for y in y0..y1 {
+            let row = (y * aw * 4) as usize;
+            let (a, z) = (row + (x0 * 4) as usize, row + (x1 * 4) as usize);
+            if let Some(span) = px.get_mut(a..z) {
+                for p in span.chunks_exact_mut(4) {
+                    p.copy_from_slice(&[0, 0, 0, 255]);
+                }
+            }
+        }
+    }
+}
+
 /// What a finished recording produced.
 #[derive(Debug, Clone)]
 pub struct Recording {
@@ -119,6 +159,11 @@ pub struct Recorder {
 impl Recorder {
     /// Start recording `area` into `out`.
     pub fn start(area: Area, kind: MediaKind, out: &Path) -> Result<Self> {
+        Self::start_with(area, kind, out, Options::default())
+    }
+
+    /// Start with a time cap and / or a live mask.
+    pub fn start_with(area: Area, kind: MediaKind, out: &Path, opts: Options) -> Result<Self> {
         if area.w < 2 || area.h < 2 {
             return Err(Error::Grab("area too small".into()));
         }
@@ -127,7 +172,7 @@ impl Recorder {
         let (s, f, out) = (Arc::clone(&stop), Arc::clone(&frames), out.to_path_buf());
         let handle = std::thread::Builder::new()
             .name("pixtray-recorder".into())
-            .spawn(move || run(area, kind, &out, &s, &f))
+            .spawn(move || run(area, kind, &out, &opts, &s, &f))
             .map_err(Error::Io)?;
         Ok(Self {
             stop,
@@ -199,6 +244,7 @@ fn run(
     area: Area,
     kind: MediaKind,
     out: &Path,
+    opts: &Options,
     stop: &AtomicBool,
     frames: &AtomicU64,
 ) -> Result<Recording> {
@@ -228,11 +274,20 @@ fn run(
         })
         .map_err(Error::Io)?;
     let period = Duration::from_secs(1) / fps;
+    let limit = opts
+        .max
+        .map_or(kind.max_duration(), |m| m.min(kind.max_duration()));
     let t0 = Instant::now();
     let mut next = t0;
-    while !stop.load(Ordering::SeqCst) && t0.elapsed() < kind.max_duration() {
+    while !stop.load(Ordering::SeqCst) && t0.elapsed() < limit {
         let t = t0.elapsed();
-        let px = grab.grab()?.to_vec();
+        let mut px = grab.grab()?.to_vec();
+        if let Some(m) = &opts.mask {
+            let rects = m.lock().map(|r| r.clone()).unwrap_or_default();
+            if !rects.is_empty() {
+                apply_mask(&mut px, Area { w, h, ..area }, &rects);
+            }
+        }
         match tx.try_send((px, t)) {
             Ok(()) => {
                 frames.fetch_add(1, Ordering::Relaxed);
@@ -263,7 +318,14 @@ fn run(
 }
 
 #[cfg(not(target_os = "windows"))]
-fn run(_: Area, _: MediaKind, _: &Path, _: &AtomicBool, _: &AtomicU64) -> Result<Recording> {
+fn run(
+    _: Area,
+    _: MediaKind,
+    _: &Path,
+    _: &Options,
+    _: &AtomicBool,
+    _: &AtomicU64,
+) -> Result<Recording> {
     Err(Error::Unsupported)
 }
 
@@ -288,8 +350,8 @@ mod tests {
                 Area {
                     x: 0,
                     y: 0,
-                    w: 320,
-                    h: 200,
+                    w: 600,
+                    h: 400,
                 },
                 kind,
                 &out,
@@ -300,6 +362,33 @@ mod tests {
             assert!(rec.frames >= 3, "{kind:?}: {} frames", rec.frames);
             let len = std::fs::metadata(&out).expect("file").len();
             assert!(len > 1000, "{kind:?}: {len} bytes");
+            // Read it back (V5).
+            let mut n = 0;
+            frames::for_each(&out, Duration::from_millis(100), &mut |_, w, h, rgba| {
+                assert_eq!(rgba.len(), (w * h * 4) as usize);
+                assert!(w >= 300 && h >= 190, "{kind:?}: {w}x{h}");
+                n += 1;
+                true
+            })
+            .expect("read back");
+            assert!(n >= 2, "{kind:?}: {n} frames read back");
         }
+    }
+
+    #[test]
+    fn mask_paints_black_inside_the_area_only() {
+        let area = Area {
+            x: 100,
+            y: 50,
+            w: 4,
+            h: 2,
+        };
+        let mut px = vec![200u8; 4 * 2 * 4];
+        apply_mask(&mut px, area, &[(102, 0, 999, 51), (-50, -50, -10, -10)]);
+        let at = |x: usize, y: usize| &px[(y * 4 + x) * 4..(y * 4 + x) * 4 + 4];
+        assert_eq!(at(2, 0), &[0, 0, 0, 255]);
+        assert_eq!(at(3, 0), &[0, 0, 0, 255]);
+        assert_eq!(at(1, 0), &[200, 200, 200, 200]);
+        assert_eq!(at(2, 1), &[200, 200, 200, 200]);
     }
 }

@@ -36,5 +36,8 @@ client changes its format, follow the "docs" link on its page.
    `focus_window`, `capture`, `restore_focus`.
 4. An open KeePass window never shows up (neither in the list nor in a
    capture).
-5. A PixTray tool fails > the agent offers `report_bug`, shows the English
+5. "Record what happens when I click Save" > `start_recording` (PixTray
+   confirmation, pink frame), `stop_recording`, `extract_frames` (scene):
+   a few frames, one per screen state.
+6. A PixTray tool fails > the agent offers `report_bug`, shows the English
    report and files it only with the user's OK.

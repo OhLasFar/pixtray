@@ -40,6 +40,8 @@ content expected black).
 - [ ] Annotate profile: editor opens, arrow + commented step, Ctrl+Enter > bundle + reference
 - [ ] Bundle of 5 captures given to an agent in a single paste
 - [ ] Agents: Claude Code, Codex, Grok Build, Cursor (scenarios in `docs/clients/README.md`)
+- [ ] Agent recording: confirmation, pink frame + Stop visible, Stop ends it, hidden window black in the file, `extract_frames` gives one frame per screen state
+- [ ] Installer: install without admin, Start with Windows / PATH options, update from the About page, uninstall keeps data unless asked
 - [ ] `report_bug`: consent dialog, secrets masked, nothing sent by PixTray
 - [ ] KeePass open: missing from `list_windows`, blacked out in a full-screen capture
 - [ ] Kill switch Ctrl+Alt+Shift+K: the next call answers `MCP_DISABLED`

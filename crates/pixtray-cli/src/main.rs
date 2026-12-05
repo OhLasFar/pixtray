@@ -11,7 +11,7 @@
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Parser)]
 #[command(
@@ -121,6 +121,16 @@ enum Command {
         /// the file + its agent reference (`agent`).
         #[arg(long)]
         profile: Option<String>,
+        /// Stop by itself after this many seconds.
+        #[arg(long)]
+        max_secs: Option<u64>,
+        /// Stop when this file appears.
+        #[arg(long)]
+        stop_file: Option<PathBuf>,
+        /// Record for this MCP client: hidden windows are blacked out, the
+        /// clipboard is left alone and a JSON line is printed.
+        #[arg(long)]
+        agent: Option<String>,
     },
     /// Open the annotation editor on a PNG capture.
     Edit {
@@ -139,6 +149,7 @@ enum Command {
     },
 }
 
+#[allow(clippy::too_many_lines)] // one arm per subcommand
 fn main() -> Result<()> {
     if std::env::args_os().len() > 1 {
         pixtray_app::attach_parent_console();
@@ -217,7 +228,19 @@ fn main() -> Result<()> {
             kind,
             area,
             profile,
-        }) => run_record(&kind, &area, profile.as_deref()),
+            max_secs,
+            stop_file,
+            agent,
+        }) => run_record(
+            &kind,
+            &area,
+            profile.as_deref(),
+            &RecordFlags {
+                max_secs,
+                stop_file,
+                agent,
+            },
+        ),
         Some(Command::Edit { image, origin }) => {
             let mut it = origin
                 .split(',')
@@ -450,8 +473,15 @@ fn record_in_child(
 
 /// `pixtray record`: recording UI, then the file goes to the history and
 /// the clipboard like a screenshot; prints its path.
+/// Extra `pixtray record` options (agent recordings, M10).
+struct RecordFlags {
+    max_secs: Option<u64>,
+    stop_file: Option<PathBuf>,
+    agent: Option<String>,
+}
+
 #[allow(clippy::many_single_char_names)]
-fn run_record(kind: &str, area: &str, profile: Option<&str>) -> Result<()> {
+fn run_record(kind: &str, area: &str, profile: Option<&str>, flags: &RecordFlags) -> Result<()> {
     let kind = match kind {
         "gif" => pixtray_media::MediaKind::Gif,
         "video" | "mp4" => pixtray_media::MediaKind::Mp4,
@@ -477,13 +507,23 @@ fn run_record(kind: &str, area: &str, profile: Option<&str>) -> Result<()> {
         kind.ext()
     ));
     #[cfg(target_os = "windows")]
-    let rec = pixtray_app::recorder::run(area, kind, &path).map_err(anyhow::Error::msg)?;
+    let rec = pixtray_app::recorder::run(
+        area,
+        kind,
+        &path,
+        &pixtray_app::recorder::RecordOpts {
+            max: flags.max_secs.map(std::time::Duration::from_secs),
+            stop_file: flags.stop_file.clone(),
+            agent: flags.agent.clone(),
+        },
+    )
+    .map_err(anyhow::Error::msg)?;
     #[cfg(not(target_os = "windows"))]
     let rec: pixtray_media::Recording = {
-        let _ = (area, &path);
+        let _ = (area, &path, flags);
         bail!("recording is Windows-only for now");
     };
-    let _ = store.insert_capture(&pixtray_store::NewCapture {
+    let id = store.insert_capture(&pixtray_store::NewCapture {
         kind: if kind == pixtray_media::MediaKind::Gif {
             pixtray_store::CaptureKind::Gif
         } else {
@@ -494,8 +534,29 @@ fn run_record(kind: &str, area: &str, profile: Option<&str>) -> Result<()> {
         h: Some(rec.h),
         size_bytes: std::fs::metadata(&rec.path).ok().map(|m| m.len()),
         sha256: pixtray_store::Store::sha256_file(&rec.path).ok(),
+        source: flags
+            .agent
+            .as_ref()
+            .map_or(pixtray_store::Source::User, |c| {
+                pixtray_store::Source::Agent(c.clone())
+            }),
         ..Default::default()
-    });
+    })?;
+    if flags.agent.is_some() {
+        // For the agent: no clipboard, a JSON line on stdout.
+        println!(
+            "{}",
+            serde_json::json!({
+                "capture_id": id,
+                "path": rec.path.display().to_string(),
+                "duration_ms": u64::try_from(rec.duration.as_millis()).unwrap_or(u64::MAX),
+                "frames": rec.frames,
+                "w": rec.w,
+                "h": rec.h,
+            })
+        );
+        return Ok(());
+    }
     #[cfg(target_os = "windows")]
     {
         let agent = profile.is_some_and(|p| p == "agent");
