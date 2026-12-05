@@ -666,6 +666,22 @@ Example `tools/call` params:
 
 `structuredContent`: `body`, `gh_command`, `labels`, `new_issue_url`, `repo`, `title`.
 
+## Resources
+
+`pixtray://history/recent` (the 20 latest captures, JSON) can be subscribed to: the server sends `notifications/resources/updated` when the user makes a new capture. `resources/list` also lists the recent captures and bundles. Templates:
+
+- `pixtray://captures/{id}`: The capture as an image, secrets masked (same as get_capture).
+- `pixtray://captures/{id}/meta`: Size, window, time, redactions, path (JSON).
+- `pixtray://bundles/{id}`: A bundle and its items (JSON, no images).
+- `pixtray://bundles/{id}/manifest`: The bundle's manifest.json as written on disk.
+
+Reads go through the same policy, masking and audit as the tools.
+
+## Prompts
+
+- `review-bundle` (arguments: `bundle_id`): Analyse a bundle of captures and the user's numbered markers
+- `ui-bug-report` (arguments: `capture_id`): Turn a capture of a UI problem into a precise bug report
+
 ## Errors
 
 A failed call returns `isError: true` with a code: `MCP_DISABLED`, `USER_DECLINED`, `DENIED_BY_POLICY`, `RATE_LIMITED`, `NOT_FOUND`, `INVALID_ARGUMENT`, `WINDOW_MINIMIZED`, `OFFSCREEN`, `SIZE_MISMATCH`, `BUSY`, `TIMEOUT`, `OCR_LANGUAGE_MISSING`, `CAPTURE_FAILED`, `UNSUPPORTED_ON_PLATFORM`, `INTERNAL`. Policy refusals are the user's choice: do not work around them. An `INTERNAL` or `CAPTURE_FAILED` that looks like a PixTray bug: offer `report_bug`.

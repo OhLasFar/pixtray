@@ -200,6 +200,10 @@ impl Agents {
             "get_annotations" => self.get_annotations(args),
             "annotate_capture" => self.annotate_capture(client, &cfg, args, tr),
             "report_bug" => self.report_bug(client, &cfg, args),
+            // M8: resources (not in tools/list; the MCP server maps
+            // resources/list and resources/read onto these).
+            "_resources_list" => self.resources_list(client, &cfg, tr),
+            "_resource_read" => self.resource_read(client, &cfg, args, tr),
             "start_recording" => self.start_recording(client, &cfg, args, tr),
             "stop_recording" => self.stop_recording(client, args, tr),
             "extract_frames" => self.extract_frames(client, &cfg, args, tr),
@@ -2958,6 +2962,129 @@ impl Agents {
             vec![],
             vec![],
         ))
+    }
+}
+
+impl Agents {
+    /// M8: `resources/list`: the recent captures and the bundles.
+    fn resources_list(&self, client: &str, cfg: &Config, tr: &mut Trace) -> ToolResult {
+        let mut out = vec![json!({
+            "uri": "pixtray://history/recent",
+            "name": "Recent captures",
+            "description": "The 20 latest captures (metadata). Subscribe to hear about new ones.",
+            "mime": "application/json",
+        })];
+        let latest = self.get_latest(client, cfg, &json!({"n": 20}), tr)?;
+        for it in latest["structured"]["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
+            if let Some(id) = it.get("capture_id").and_then(Value::as_str) {
+                let name = it
+                    .get("path")
+                    .and_then(Value::as_str)
+                    .and_then(|p| Path::new(p).file_name())
+                    .map_or_else(|| id.to_string(), |n| n.to_string_lossy().into_owned());
+                let path = it.get("path").and_then(Value::as_str).unwrap_or("");
+                out.push(json!({
+                    "uri": format!("pixtray://captures/{id}"),
+                    "name": name,
+                    "mime": mime_for(Path::new(path)),
+                }));
+            }
+        }
+        let bundles = self.bundle_list(&json!({"limit": 20}))?;
+        for b in bundles["structured"]["bundles"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
+            if let Some(id) = b.get("bundle_id").and_then(Value::as_str) {
+                out.push(json!({
+                    "uri": format!("pixtray://bundles/{id}"),
+                    "name": b.get("name").and_then(Value::as_str).unwrap_or(id),
+                    "mime": "application/json",
+                }));
+            }
+        }
+        tr.target = Some("resources/list".into());
+        Ok(json!({"resources": out}))
+    }
+
+    /// M8: `resources/read` for the `pixtray://` URIs.
+    fn resource_read(
+        &self,
+        client: &str,
+        cfg: &Config,
+        args: &Value,
+        tr: &mut Trace,
+    ) -> ToolResult {
+        let uri = args
+            .get("uri")
+            .and_then(Value::as_str)
+            .ok_or_else(|| err("INVALID_ARGUMENT", "uri is required"))?;
+        let text = |v: &Value| json!({"contents": [{"uri": uri, "mime": "application/json", "text": v.to_string()}]});
+        let rest = uri
+            .strip_prefix("pixtray://")
+            .ok_or_else(|| err("NOT_FOUND", "unknown resource"))?;
+        let parts: Vec<&str> = rest.split('/').collect();
+        tr.target = Some(format!("resource {uri}"));
+        match parts.as_slice() {
+            ["history", "recent"] => {
+                let v = self.get_latest(client, cfg, &json!({"n": 20}), tr)?;
+                Ok(text(&v["structured"]))
+            }
+            ["captures", id, "meta"] => {
+                let v = self.get_capture(
+                    client,
+                    cfg,
+                    &json!({"capture_id": id, "include_image": false}),
+                    tr,
+                )?;
+                Ok(text(&v["structured"]))
+            }
+            ["captures", id] => {
+                let v = self.get_capture(
+                    client,
+                    cfg,
+                    &json!({"capture_id": id, "include_image": true}),
+                    tr,
+                )?;
+                let img = &v["images"][0];
+                Ok(json!({"contents": [{
+                    "uri": uri,
+                    "mime": img["mime"].as_str().unwrap_or("image/webp"),
+                    "blob": img["data"].as_str().unwrap_or(""),
+                }]}))
+            }
+            ["bundles", id, "manifest"] => {
+                let dir = self.bundle_dir(id)?;
+                let m = std::fs::read_to_string(dir.join("manifest.json"))
+                    .map_err(|e| err("NOT_FOUND", e.to_string()))?;
+                Ok(json!({"contents": [{"uri": uri, "mime": "application/json", "text": m}]}))
+            }
+            ["bundles", id] => {
+                let v = self.bundle_get(cfg, &json!({"bundle_id": id}), tr)?;
+                Ok(text(&v["structured"]))
+            }
+            _ => Err(err("NOT_FOUND", format!("unknown resource {uri}"))),
+        }
+    }
+
+    /// M8: id of the newest capture made by the user (subscriptions poll
+    /// this cheaply; nothing about the capture is returned).
+    pub fn latest_user_capture(&self) -> Option<String> {
+        if !self.cfg.get().mcp.enabled {
+            return None;
+        }
+        self.store()
+            .ok()?
+            .list_captures(50)
+            .ok()?
+            .into_iter()
+            .find(|c| c.source == pixtray_store::Source::User)
+            .map(|c| c.id)
     }
 }
 

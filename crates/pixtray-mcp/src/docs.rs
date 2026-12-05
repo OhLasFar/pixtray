@@ -194,6 +194,42 @@ pub fn reference_markdown() -> String {
         tool_section(&mut out, t);
     }
     out.push_str(
+        "## Resources\n\n`pixtray://history/recent` (the 20 latest captures, JSON) can be \
+         subscribed to: the server sends `notifications/resources/updated` when the user makes a \
+         new capture. `resources/list` also lists the recent captures and bundles. Templates:\n\n",
+    );
+    for t in crate::server::resource_templates() {
+        let _ = writeln!(
+            out,
+            "- `{}`: {}",
+            t.uri_template,
+            t.description.as_deref().unwrap_or("")
+        );
+    }
+    out.push_str(
+        "\nReads go through the same policy, masking and audit as the tools.\n\n## Prompts\n\n",
+    );
+    for p in crate::server::prompts() {
+        let args: Vec<String> = p
+            .arguments
+            .iter()
+            .flatten()
+            .map(|a| format!("`{}`", a.name))
+            .collect();
+        let _ = writeln!(
+            out,
+            "- `{}` (arguments: {}): {}",
+            p.name,
+            if args.is_empty() {
+                "none".to_string()
+            } else {
+                args.join(", ")
+            },
+            p.description.as_deref().unwrap_or("")
+        );
+    }
+    out.push('\n');
+    out.push_str(
         "## Errors\n\nA failed call returns `isError: true` with a code: \
          `MCP_DISABLED`, `USER_DECLINED`, `DENIED_BY_POLICY`, `RATE_LIMITED`, `NOT_FOUND`, \
          `INVALID_ARGUMENT`, `WINDOW_MINIMIZED`, `OFFSCREEN`, `SIZE_MISMATCH`, `BUSY`, `TIMEOUT`, \
