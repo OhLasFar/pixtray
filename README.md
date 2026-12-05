@@ -16,14 +16,16 @@ Capture, annotate, organize, and let your agent (Claude Code, Codex, Cursor...) 
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
 ![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows)
 ![Rust](https://img.shields.io/badge/Rust-1.93-000000?logo=rust)
-![MCP](https://img.shields.io/badge/MCP-14%20tools-ff2d95)
+![MCP](https://img.shields.io/badge/MCP-22%20tools-ff2d95)
 ![No telemetry](https://img.shields.io/badge/telemetry-none-34d399)
 
 [Download](https://github.com/OhLasFar/pixtray/releases) ·
 [Features](#features) ·
 [AI agents](#ai-agents-mcp) ·
 [Security](#security-and-privacy) ·
-[Build](#build)
+[Build](#build) ·
+[User guide](docs/guide.md) ·
+[MCP reference](docs/reference/mcp-tools.md)
 
 <img src="docs/images/gallery.png" width="860" alt="The My captures gallery: thumbnails, folders, multi-select and quick actions">
 
@@ -94,12 +96,19 @@ first). Per-client details: [docs/clients](docs/clients/README.md).
 | Tool | What the agent does |
 |---|---|
 | `list_displays`, `list_windows` | See which screens and windows exist |
-| `capture` | Capture a screen, a window or a region (optional coordinate grid) |
+| `capture` | Capture a screen, a window, a region or one UI element (optional coordinate grid) |
+| `get_ui_elements` | List a window's buttons, fields and panes (UI Automation) |
+| `ocr` | Read the text on screen with positions, without an image |
+| `wait_for_stable`, `diff_captures` | Wait until the screen settles; see what changed between two captures |
+| `start_recording`, `stop_recording`, `extract_frames` | Record a short GIF / video (you confirm, you can stop it) and read its key frames |
 | `focus_window`, `restore_focus` | Bring a window to the front, with your confirmation |
 | `get_latest`, `get_capture` | Read your latest captures |
 | `bundle_create`, `bundle_add`, `bundle_finalize`, `bundle_get`, `bundle_list` | Work with bundles |
 | `get_annotations` | Read your numbered steps ("1 = this button, 2 = this message") |
 | `annotate_capture` | **Annotate a capture** in the same coordinates as you |
+| `report_bug` | Prepare an English bug report for PixTray; you review it before it is filed |
+
+Every tool, argument and example: [MCP tool reference](docs/reference/mcp-tools.md).
 
 <table>
 <tr>

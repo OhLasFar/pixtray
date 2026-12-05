@@ -1,0 +1,196 @@
+# PixTray user guide
+
+PixTray takes screenshots, GIFs and videos from the Windows tray, lets you
+annotate them, and can show your screen to AI agents through a local MCP
+server. Agents see; they never click or type.
+
+- [Install](#install)
+- [Shortcuts](#shortcuts)
+- [Capturing](#capturing)
+- [GIF and video](#gif-and-video)
+- [After a capture: profiles](#after-a-capture-profiles)
+- [My captures](#my-captures)
+- [PixTray Studio](#pixtray-studio)
+- [Bundles](#bundles)
+- [AI agents](#ai-agents)
+- [Privacy and security](#privacy-and-security)
+- [Updates and uninstall](#updates-and-uninstall)
+- [FAQ](#faq)
+
+## Install
+
+1. Download `pixtray-setup-v….exe` from the
+   [releases](https://github.com/OhLasFar/pixtray/releases) and run it. No
+   admin rights: it installs for your account in
+   `%LOCALAPPDATA%\Programs\PixTray`. Options: start with Windows, add to
+   PATH (handy for `pixtray mcp`), desktop shortcut.
+   With winget: `winget install OhLasFar.PixTray` (once the package is
+   accepted).
+   Portable instead: `pixtray.exe` or the zip, anywhere you like.
+2. A welcome shows the shortcuts, the profile and the agents (About >
+   Show the welcome again).
+3. The pink icon lives in the tray, under "^" if Windows hides it; drag it
+   next to the clock. Left click = your captures and the settings. Right
+   click = the menu.
+
+Windows 10 22H2 or 11, 64-bit. The PixTray window and the editor use
+WebView2 (built in on Windows 11 and up-to-date Windows 10).
+
+## Shortcuts
+
+| Keys | What it does |
+|---|---|
+| `Print Screen` | Capture; the result goes to the clipboard (image) |
+| `Ctrl+Print Screen` | Capture for an agent: the file + its path on the clipboard |
+| `Ctrl+Alt+Shift+K` | Cut every agent off at once (kill switch) |
+
+Change them in Settings > Shortcuts (click a box, press the keys). If
+Windows opens the Snipping Tool on Print Screen, the welcome has a button
+to give the key back (it is Windows' "Use the Print screen key to open
+screen capture" setting).
+
+## Capturing
+
+Print Screen dims every screen and shows a bar at the top:
+
+- output: **Screenshot** (default), **GIF**, **Video** (keys C / G / V);
+- shape: **Region** (drag), **Window** (click one), **Screen** (keys R / W
+  / S).
+
+The size of the area shows while you drag. Esc cancels. The tray menu also
+has Region / Window / Screen captures and a timer.
+
+## GIF and video
+
+Pick GIF or Video in the bar, then the area. A pink frame and a small
+control with a timer and **Stop** stay on screen; neither is recorded.
+Esc or Stop ends it. GIFs stop by themselves after a minute.
+
+- GIF: 12 frames per second, at most 960 px wide (smaller files).
+- Video: MP4 (H.264) at 30 frames per second through Windows Media
+  Foundation; no sound.
+
+The file lands in My captures and on the clipboard, like a screenshot.
+
+## After a capture: profiles
+
+Right click on the icon > Profile, or Settings > After-capture profile:
+
+- **Auto** (default): coming from a terminal, an IDE or an agent app, you
+  get the file + its reference; otherwise the image. The list of "agent"
+  apps is in the same settings page.
+- **Friends**: the image, ready to paste in a chat.
+- **Agent**: the file + its reference (path, `@path`, Markdown, `file://`
+  URI or WSL path: Settings > After-capture profile).
+- **Annotate**: opens PixTray Studio first.
+
+## My captures
+
+Left click on the icon. Thumbnails grouped by day, search (name, app,
+window title, folder), folders, rename, pin, delete (always asks), copy
+one or many images or references, make a bundle, open the viewer
+(double click). Ctrl / Shift select several; drag onto a folder to move.
+Folders are real folders under `%LOCALAPPDATA%\PixTray\captures`.
+
+## PixTray Studio
+
+The editor (Annotate in the gallery, the tray menu, or the Annotate
+profile). Tools: select, pen, highlighter, rectangle, ellipse, line,
+arrow, text and callouts, numbered steps with comments, blur, pixelate,
+redact, crop. Layers, undo / redo, zoom. The status bar shows `x, y` in
+image pixels: the same coordinates agents use with `annotate_capture`.
+Blur, pixelate and redact are burnt into the exported image.
+
+Right click on the tray icon > **Annotate the clipboard** opens what you
+copied (an image, a file, a bundle).
+
+## Bundles
+
+A bundle is a folder with a `manifest.json`: one path to hand several
+captures to an agent. Make one from a selection in My captures, from the
+editor, or let an agent build it (`bundle_create`, `bundle_add`).
+
+## AI agents
+
+PixTray runs a local MCP server: `pixtray mcp` (stdio). Agents are **off
+by default**.
+
+1. Settings > Agents (MCP) > **Connect an agent**: copies the command or
+   writes the client config (with a backup and a preview). Per-client
+   pages: [docs/clients](clients/README.md).
+2. Turn agents on (the switch in the window or the tray menu).
+
+What an agent can do: list screens and windows, capture a screen, a
+region, a window (even behind others) or one UI element, read your
+captures and bundles, read text with OCR, wait for the screen to settle,
+compare two captures, record a short GIF / video and read its key frames,
+annotate a capture, bring a window to the front (you confirm), and
+prepare a bug report for PixTray. Full list and arguments:
+[MCP tool reference](reference/mcp-tools.md).
+
+What it cannot do: click, type, move the mouse, run anything, touch your
+clipboard, reach the network.
+
+## Privacy and security
+
+- Agents off by default; the first time a new agent connects, you are
+  asked.
+- Windows hidden from agents: password managers, Windows Security, the
+  credential prompts, windows that exclude themselves from capture, and
+  PixTray itself, plus your own list (Settings > Security). They are
+  blacked out in screen captures and recordings.
+- Automatic masking on what agents receive: keys and tokens, card
+  numbers, IBANs, password fields, and text found by local OCR.
+- Confirmations for bringing a window to the front, recording the
+  screen and (optionally) full-screen captures; "Always" is remembered
+  per agent.
+- A visible sign during agent captures (red dot in the tray icon, a
+  toast), quotas, and an audit log of every call (Settings > Security).
+- No telemetry. The only network call is the daily update check on
+  GitHub (Settings > About to turn it off). Your captures never leave
+  your PC unless you paste them somewhere.
+
+Details: [threat model](security/threat-model.md).
+
+## Updates and uninstall
+
+PixTray checks GitHub once a day and offers new versions (Settings >
+About > Check now). Downloads are checked against the release's SHA-256
+list before anything is replaced. Installed copies update through the
+installer; portable copies replace their exe.
+
+Uninstall from Windows Settings > Apps > PixTray. Your captures, settings
+and logs (`%LOCALAPPDATA%\PixTray`) stay unless you choose to delete them
+when asked.
+
+## FAQ
+
+**Print Screen does nothing / opens the Snipping Tool.** Windows keeps
+the key for the Snipping Tool: use the welcome's button (About > Show the
+welcome again) or turn off Settings > Accessibility > Keyboard > "Use the
+Print screen key to open screen capture". Another app (ShareX,
+Greenshot, Lightshot...) can also hold it: change PixTray's shortcut or
+the other app's.
+
+**SmartScreen says the app is unrecognised.** The binary is not signed
+yet. "More info" > "Run anyway". Check the file against `SHA256SUMS.txt`
+from the release.
+
+**The agent says `MCP_DISABLED`.** Agents are off: turn them on in the
+PixTray window or the tray menu; no need to restart the agent.
+
+**A window is black in captures.** It is hidden from agents (Settings >
+Security), protected content (DRM video), or a window that excludes
+itself from capture.
+
+**OCR misses a language.** Windows OCR uses the languages installed in
+Windows: Settings > Time & language > Language & region > add the
+language with "Optical character recognition".
+
+**Where are my files?** `%LOCALAPPDATA%\PixTray\captures` (folders you
+create in My captures are real folders there).
+
+**How do I report a bug?** In English, with the
+[bug template](https://github.com/OhLasFar/pixtray/issues/new/choose). An
+agent connected to PixTray can prepare it for you with `report_bug`; you
+review it before it is filed.

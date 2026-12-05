@@ -16,14 +16,16 @@ Capture, annote, range, et laisse ton agent (Claude Code, Codex, Cursor...) voir
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
 ![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows)
 ![Rust](https://img.shields.io/badge/Rust-1.93-000000?logo=rust)
-![MCP](https://img.shields.io/badge/MCP-14%20outils-ff2d95)
+![MCP](https://img.shields.io/badge/MCP-22%20outils-ff2d95)
 ![Zéro télémétrie](https://img.shields.io/badge/t%C3%A9l%C3%A9m%C3%A9trie-aucune-34d399)
 
 [Télécharger](https://github.com/OhLasFar/pixtray/releases) ·
 [Fonctionnalités](#fonctionnalités) ·
 [Agents IA](#agents-ia-mcp) ·
 [Sécurité](#sécurité-et-vie-privée) ·
-[Compiler](#compiler)
+[Compiler](#compiler) ·
+[Guide (anglais)](docs/guide.md) ·
+[Référence MCP (anglais)](docs/reference/mcp-tools.md)
 
 <img src="docs/images/gallery.png" width="860" alt="La galerie Mes captures : miniatures, dossiers, sélection multiple et actions rapides">
 
@@ -94,12 +96,19 @@ Détails par client : [docs/clients](docs/clients/README.md).
 | Outil | Ce que fait l'agent |
 |---|---|
 | `list_displays`, `list_windows` | Voir quels écrans et fenêtres existent |
-| `capture` | Capturer un écran, une fenêtre ou une zone (avec grille de coordonnées en option) |
+| `capture` | Capturer un écran, une fenêtre, une zone ou un seul élément d'interface (avec grille de coordonnées en option) |
+| `get_ui_elements` | Lister les boutons, champs et panneaux d'une fenêtre (UI Automation) |
+| `ocr` | Lire le texte à l'écran avec ses positions, sans image |
+| `wait_for_stable`, `diff_captures` | Attendre que l'écran se stabilise ; voir ce qui a changé entre deux captures |
+| `start_recording`, `stop_recording`, `extract_frames` | Enregistrer un court GIF / une vidéo (tu confirmes, tu peux l'arrêter) et en lire les images clés |
 | `focus_window`, `restore_focus` | Mettre une fenêtre au premier plan, avec ta confirmation |
 | `get_latest`, `get_capture` | Lire tes dernières captures |
 | `bundle_create`, `bundle_add`, `bundle_finalize`, `bundle_get`, `bundle_list` | Travailler avec des bundles |
 | `get_annotations` | Lire tes étapes numérotées (« 1 = ce bouton, 2 = ce message ») |
 | `annotate_capture` | **Annoter une capture** dans les mêmes coordonnées que toi |
+| `report_bug` | Préparer un rapport de bug en anglais pour PixTray ; tu le relis avant qu'il soit publié |
+
+Chaque outil, ses arguments et un exemple : [référence MCP](docs/reference/mcp-tools.md) (en anglais).
 
 <table>
 <tr>

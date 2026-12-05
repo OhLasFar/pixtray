@@ -9,6 +9,7 @@
 //! every tool call to the running app over IPC (`mcp.call`); the app owns
 //! policy, masking, quotas, confirmations and the audit log.
 
+pub mod docs;
 mod helper;
 pub mod server;
 pub mod tools;
