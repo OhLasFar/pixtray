@@ -2,7 +2,7 @@
 
 <!-- Generated from crates/pixtray-mcp/src/tools.rs by crates/pixtray-mcp/src/docs.rs. Do not edit by hand: run `PIXTRAY_UPDATE_SNAPSHOTS=1 cargo test -p pixtray-mcp --test reference_doc`. -->
 
-22 tools, served by `pixtray mcp` (stdio). Agents are **off by default**: until the user turns them on, every call answers `MCP_DISABLED`. PixTray sees, it never clicks or types. Set up a client: [docs/clients](../clients/README.md).
+23 tools, served by `pixtray mcp` (stdio). Agents are **off by default**: until the user turns them on, every call answers `MCP_DISABLED`. PixTray sees, it never clicks or types. Set up a client: [docs/clients](../clients/README.md).
 
 ## Server instructions
 
@@ -24,6 +24,7 @@ Annotating: annotate_capture draws on a capture (boxes, arrows, text, numbered s
 - [`list_displays`](#list_displays): List displays
 - [`list_windows`](#list_windows): List windows
 - [`capture`](#capture): Capture screen, region or window
+- [`get_watch_latest`](#get_watch_latest): Latest capture of a watch
 - [`get_ui_elements`](#get_ui_elements): List the UI elements of a window
 - [`focus_window`](#focus_window): Bring a window to the front
 - [`restore_focus`](#restore_focus): Give focus back
@@ -125,6 +126,31 @@ Example `tools/call` params:
 ```
 
 `structuredContent`: `backend`, `bundle_id`, `capture_id`, `captured_at`, `display_id`, `dpi_scale`, `h`, `origin`, `original_h`, `original_w`, `path`, `protected_content`, `redactions`, `scale_factor_applied`, `sha256`, `w`, `window`.
+
+## `get_watch_latest`
+
+**Latest capture of a watch** · read-only
+
+A `pixtray watch` captures an app window after every rebuild (files changed under its build folder, or the window recreated) into a rotating bundle. Without watch_id: the list of watches. With watch_id: the newest capture (secrets masked), its time and count. Use it in an edit > rebuild > look loop instead of capturing yourself.
+
+| Argument | Type | Default | Details |
+|---|---|---|---|
+| `include_image` | boolean | `true` |  |
+| `max_size` | integer | `1568` | 64 to 8192. |
+| `watch_id` | string |  | From the list, e.g. watch-myapp. |
+
+Example `tools/call` params:
+
+```json
+{
+  "arguments": {
+    "watch_id": "watch-myapp"
+  },
+  "name": "get_watch_latest"
+}
+```
+
+`structuredContent`: `bundle_id`, `count`, `latest_ms`, `path`, `running`, `watch_id`, `watches`, `window`.
 
 ## `get_ui_elements`
 

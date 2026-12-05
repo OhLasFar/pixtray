@@ -508,6 +508,64 @@
       "input": {
         "additionalProperties": false,
         "properties": {
+          "include_image": {
+            "default": true,
+            "type": "boolean"
+          },
+          "max_size": {
+            "default": 1568,
+            "maximum": 8192,
+            "minimum": 64,
+            "type": "integer"
+          },
+          "watch_id": {
+            "description": "From the list, e.g. watch-myapp.",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "name": "get_watch_latest",
+      "output": {
+        "properties": {
+          "bundle_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "count": {
+            "type": "integer"
+          },
+          "latest_ms": {
+            "type": "integer"
+          },
+          "path": {
+            "type": "string"
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "watch_id": {
+            "type": "string"
+          },
+          "watches": {
+            "type": "array"
+          },
+          "window": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "read_only": true,
+      "title": "Latest capture of a watch"
+    },
+    {
+      "input": {
+        "additionalProperties": false,
+        "properties": {
           "control_type": {
             "description": "Button, Edit, Pane, ListItem, MenuItem...",
             "type": "string"

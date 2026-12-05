@@ -43,6 +43,7 @@ pub fn example(name: &str) -> Option<Value> {
         "diff_captures" => {
             json!({"a": "01M920SM61WK77WKCBRCKB675G", "b": "01M920TG6N8V58M7N4M6TPN8R5"})
         }
+        "get_watch_latest" => json!({"watch_id": "watch-myapp"}),
         "ocr" => json!({"target": {"type": "focused_window"}, "lang": "auto"}),
         "start_recording" => {
             json!({"target": {"type": "region", "x": 300, "y": 200, "w": 800, "h": 500}, "format": "gif", "max_duration_s": 15})

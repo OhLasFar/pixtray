@@ -18,6 +18,7 @@ pub mod logo;
 pub mod mcp_http;
 pub mod overlay;
 pub mod recorder;
+pub mod script;
 pub mod settings;
 pub mod studio;
 pub mod tray;

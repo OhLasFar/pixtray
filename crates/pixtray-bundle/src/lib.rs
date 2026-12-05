@@ -217,8 +217,42 @@ impl Bundle {
 
     /// Append a capture: writes `cap-NNNN.png` + refreshes the manifest.
     /// `png` must already be encoded bytes (export pipeline upstream).
+    /// Next free `cap-NNNN` number (items may have been pruned).
+    fn next_number(&self) -> usize {
+        self.manifest
+            .items
+            .iter()
+            .filter_map(|i| {
+                i.file
+                    .strip_prefix("cap-")
+                    .and_then(|r| r.split('.').next())
+                    .and_then(|n| n.parse::<usize>().ok())
+            })
+            .max()
+            .unwrap_or(0)
+            + 1
+    }
+
+    /// Keep only the last `n` items (a rotating "watch" bundle, M13);
+    /// older files are deleted.
+    pub fn retain_last(&mut self, n: usize) -> Result<usize, String> {
+        let len = self.manifest.items.len();
+        if len <= n {
+            return Ok(0);
+        }
+        let old: Vec<Item> = self.manifest.items.drain(..len - n).collect();
+        for i in &old {
+            let _ = std::fs::remove_file(self.dir.join(&i.file));
+            if let Some(o) = &i.original {
+                let _ = std::fs::remove_file(self.dir.join(o));
+            }
+        }
+        self.write_manifest()?;
+        Ok(old.len())
+    }
+
     pub fn add_item(&mut self, png: &[u8], mut item: Item) -> Result<(), String> {
-        item.file = format!("cap-{:04}.png", self.manifest.items.len() + 1);
+        item.file = format!("cap-{:04}.png", self.next_number());
         item.sha256 = Some(sha256_hex(png));
         std::fs::write(self.dir.join(&item.file), png).map_err(|e| e.to_string())?;
         self.manifest.items.push(item);
@@ -233,7 +267,7 @@ impl Bundle {
         ext: &str,
         mut item: Item,
     ) -> Result<String, String> {
-        item.file = format!("cap-{:04}.{ext}", self.manifest.items.len() + 1);
+        item.file = format!("cap-{:04}.{ext}", self.next_number());
         item.sha256 = Some(sha256_hex(bytes));
         std::fs::write(self.dir.join(&item.file), bytes).map_err(|e| e.to_string())?;
         let name = item.file.clone();
@@ -341,6 +375,30 @@ mod tests {
         assert!(
             !b.set_annotated("nope.png", "x.png", b"", vec![])
                 .expect("none")
+        );
+    }
+
+    #[test]
+    fn rotating_bundle_keeps_the_last_items() {
+        let root = tempfile::tempdir().expect("tmp");
+        let mut b = Bundle::create(root.path(), "W1", Some("watch")).expect("create");
+        for i in 0..5u8 {
+            b.add_item(&[i], Item::default()).expect("add");
+            b.retain_last(3).expect("retain");
+        }
+        let files: Vec<&str> = b.manifest().items.iter().map(|i| i.file.as_str()).collect();
+        assert_eq!(files, ["cap-0003.png", "cap-0004.png", "cap-0005.png"]);
+        assert!(!b.dir().join("cap-0001.png").exists());
+        assert_eq!(
+            std::fs::read(b.dir().join("cap-0005.png")).expect("read"),
+            [4]
+        );
+        // Reopened from disk, numbering continues.
+        let mut again = Bundle::open(b.dir()).expect("open");
+        again.add_item(b"x", Item::default()).expect("add");
+        assert_eq!(
+            again.manifest().items.last().map(|i| i.file.as_str()),
+            Some("cap-0006.png")
         );
     }
 

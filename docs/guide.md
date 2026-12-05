@@ -13,6 +13,7 @@ server. Agents see; they never click or type.
 - [PixTray Studio](#pixtray-studio)
 - [Bundles](#bundles)
 - [AI agents](#ai-agents)
+- [Command line and watch mode](#command-line-and-watch-mode)
 - [Privacy and security](#privacy-and-security)
 - [Updates and uninstall](#updates-and-uninstall)
 - [FAQ](#faq)
@@ -130,6 +131,32 @@ prepare a bug report for PixTray. Full list and arguments:
 
 What it cannot do: click, type, move the mouse, run anything, touch your
 clipboard, reach the network.
+
+## Command line and watch mode
+
+`pixtray.exe` is also a command-line tool (add it to PATH from the
+installer):
+
+```powershell
+# Capture a window without the overlay, wait until it stops changing,
+# add it to the active bundle (made if needed), print JSON
+pixtray capture --window "MyApp" --wait-stable --out-bundle current --json
+
+# Bundles for scripts
+pixtray bundle new --name "Login bug"
+pixtray bundle add ./before.png
+pixtray bundle path
+pixtray bundle done
+
+# Capture the app after every rebuild into a rotating bundle (last 20)
+pixtray watch --window "MyApp" --on-file-change ./dist --debounce 800
+pixtray watch --window "MyApp" --on-window-change
+```
+
+`--window` takes a title fragment or a program name (`msedge.exe`); a
+rebuilt app with a new window is found again. Agents read the newest
+capture of a watch with `get_watch_latest`, so the loop "edit the code >
+rebuild > look" needs no script.
 
 ## Privacy and security
 

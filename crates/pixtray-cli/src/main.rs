@@ -69,12 +69,32 @@ enum Command {
         /// copies file + reference, `annoter` opens the editor.
         #[arg(long)]
         profile: Option<String>,
+        /// M13: capture this window without the overlay: a title
+        /// fragment or a program name (`MyApp`, `msedge.exe`).
+        #[arg(long)]
+        window: Option<String>,
+        /// With `--window`: wait until it stops changing first (5 s max).
+        #[arg(long)]
+        wait_stable: bool,
+        /// With `--window`: add to a bundle instead of the gallery:
+        /// `current` (the active one, created if none), `new`, or an id.
+        #[arg(long)]
+        out_bundle: Option<String>,
+        /// With `--window`: print a JSON line instead of the path.
+        #[arg(long)]
+        json: bool,
     },
     /// Manage multi-capture bundles (B2 session).
     Bundle {
-        /// `new` starts a session, `seal` closes it, `status` shows it.
-        #[arg(long, default_value = "status")]
+        /// `new` starts a session, `add <file>` appends an image to it,
+        /// `done` (or `seal`) closes it, `path` prints it, `status`.
+        #[arg(default_value = "status")]
         action: String,
+        /// Image to append with `add`.
+        file: Option<std::path::PathBuf>,
+        /// Same as the positional action (older scripts).
+        #[arg(long = "action")]
+        action_flag: Option<String>,
         /// Optional bundle name for `new`.
         #[arg(long)]
         name: Option<String>,
@@ -142,10 +162,26 @@ enum Command {
         origin: String,
     },
     /// Watch a directory and capture the app on every rebuild.
+    /// M13: capture a window into a rotating bundle after every rebuild.
     Watch {
-        /// Directory to watch.
+        /// Window to capture: a title fragment or a program name.
         #[arg(long)]
-        dir: Option<std::path::PathBuf>,
+        window: String,
+        /// Capture when files under this folder change (build output).
+        #[arg(long)]
+        on_file_change: Option<std::path::PathBuf>,
+        /// Capture when the window is recreated or its title changes.
+        #[arg(long)]
+        on_window_change: bool,
+        /// Quiet time after the last change before capturing (ms).
+        #[arg(long, default_value_t = 800)]
+        debounce: u64,
+        /// Captures kept in the watch bundle.
+        #[arg(long, default_value_t = 20)]
+        keep: usize,
+        /// Do not wait for the window to stop changing.
+        #[arg(long)]
+        no_wait: bool,
     },
 }
 
@@ -192,7 +228,14 @@ fn main() -> Result<()> {
             optimize,
             bundle,
             profile,
+            window,
+            wait_stable,
+            out_bundle,
+            json,
         }) => {
+            if let Some(q) = window {
+                return run_capture_window(&q, wait_stable, out_bundle.as_deref(), json);
+            }
             let c = load_config().capture;
             let format = format.unwrap_or_else(|| c.format.clone());
             let name_pattern = name_pattern
@@ -216,7 +259,16 @@ fn main() -> Result<()> {
                 profile: profile.as_deref(),
             })
         }
-        Some(Command::Bundle { action, name }) => run_bundle(&action, name.as_deref()),
+        Some(Command::Bundle {
+            action,
+            file,
+            action_flag,
+            name,
+        }) => run_bundle(
+            action_flag.as_deref().unwrap_or(&action),
+            file.as_deref(),
+            name.as_deref(),
+        ),
         Some(Command::Ui { page, select }) => run_ui(&page, select.as_deref()),
         Some(Command::Settings { tab }) => run_ui(tab.as_deref().unwrap_or("general"), None),
         Some(Command::Connect {
@@ -256,7 +308,21 @@ fn main() -> Result<()> {
             }
             .map_err(anyhow::Error::msg)
         }
-        Some(Command::Watch { .. }) => bail!("watch mode not implemented yet (task M13)"),
+        Some(Command::Watch {
+            window,
+            on_file_change,
+            on_window_change,
+            debounce,
+            keep,
+            no_wait,
+        }) => run_watch(&WatchArgs {
+            window,
+            dir: on_file_change,
+            on_window: on_window_change,
+            debounce: std::time::Duration::from_millis(debounce),
+            keep: keep.max(1),
+            wait: !no_wait,
+        }),
     }
 }
 
@@ -581,6 +647,238 @@ fn run_record(kind: &str, area: &str, profile: Option<&str>, flags: &RecordFlags
     Ok(())
 }
 
+/// Bundle directory for `--out-bundle`: `current` (the active one, made
+/// if none), `new`, or a bundle id.
+fn bundle_for(which: &str) -> Result<std::path::PathBuf> {
+    let root = pixtray_store::default_root()?;
+    let make = |root: &Path| -> Result<std::path::PathBuf> {
+        let id = pixtray_store::Store::new_id();
+        let b = pixtray_bundle::Bundle::create(root, &id, None).map_err(anyhow::Error::msg)?;
+        pixtray_bundle::set_active(root, Some(b.dir())).map_err(anyhow::Error::msg)?;
+        Ok(b.dir().to_path_buf())
+    };
+    match which {
+        "current" => pixtray_bundle::active(&root).map_or_else(|| make(&root), Ok),
+        "new" => make(&root),
+        id => {
+            if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+                bail!("bundle id {id:?}: letters, digits and dashes only");
+            }
+            let d = root.join("bundles").join(id);
+            if !d.join("manifest.json").exists() {
+                bail!("no bundle {id}");
+            }
+            Ok(d)
+        }
+    }
+}
+
+/// Add a captured frame to a bundle; returns the new item's file path.
+fn add_frame(
+    dir: &Path,
+    frame: &pixtray_capture::Frame,
+    win: &pixtray_capture::WindowInfo,
+) -> Result<std::path::PathBuf> {
+    let mut b = pixtray_bundle::Bundle::open(dir).map_err(anyhow::Error::msg)?;
+    let png = pixtray_capture::frame_to_png(frame)?;
+    b.add_item(
+        &png,
+        pixtray_bundle::Item {
+            kind: "window".into(),
+            w: frame.w,
+            h: frame.h,
+            scale: frame.scale,
+            window_title: Some(win.title.clone()),
+            window_process: Some(win.process.clone()),
+            captured_ms: pixtray_store::Store::now_ms(),
+            ..Default::default()
+        },
+    )
+    .map_err(anyhow::Error::msg)?;
+    let file = b
+        .manifest()
+        .items
+        .last()
+        .map(|i| i.file.clone())
+        .unwrap_or_default();
+    Ok(dir.join(file))
+}
+
+/// `pixtray capture --window` (M13): no overlay, scriptable.
+fn run_capture_window(query: &str, wait: bool, out_bundle: Option<&str>, json: bool) -> Result<()> {
+    let w = pixtray_app::script::find_window(query)
+        .with_context(|| format!("no visible window matches {query:?}"))?;
+    let stable = !wait || pixtray_app::script::wait_stable(&w, std::time::Duration::from_secs(5));
+    let frame = pixtray_app::script::capture_window(&w)?;
+    let (path, bundle) = if let Some(which) = out_bundle {
+        let dir = bundle_for(which)?;
+        (add_frame(&dir, &frame, &w)?, Some(dir))
+    } else {
+        let store = pixtray_store::Store::open_default()?;
+        let meta = pixtray_capture::ExportMeta {
+            id: pixtray_store::Store::new_id(),
+            kind: "window".into(),
+            created_ms: pixtray_store::Store::now_ms(),
+            app: w.process.clone(),
+            title: w.title.clone(),
+        };
+        let opts = pixtray_capture::ExportOpts {
+            format: pixtray_capture::ExportFormat::parse("png", 90)?,
+            metadata: true,
+            optimize_png: false,
+        };
+        let p = pixtray_capture::export(&frame, &store.captures_dir(), None, &opts, &meta)?;
+        catalog_capture(&frame, Some(&w), &p);
+        (p, None)
+    };
+    if json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "path": path.display().to_string(),
+                "bundle_dir": bundle.map(|b| b.display().to_string()),
+                "w": frame.w,
+                "h": frame.h,
+                "stable": stable,
+                "window": {"process": w.process, "title": w.title},
+            })
+        );
+    } else {
+        println!("{}", path.display());
+    }
+    Ok(())
+}
+
+/// `pixtray watch` options.
+struct WatchArgs {
+    window: String,
+    dir: Option<std::path::PathBuf>,
+    on_window: bool,
+    debounce: std::time::Duration,
+    keep: usize,
+    wait: bool,
+}
+
+/// `pixtray watch` (M13): capture the window into a rotating bundle after
+/// each rebuild (files changed under a folder, or the window recreated).
+/// One JSON line per capture on stdout; runs until stopped.
+#[allow(clippy::too_many_lines)]
+fn run_watch(a: &WatchArgs) -> Result<()> {
+    use std::time::{Duration, Instant};
+
+    if a.dir.is_none() && !a.on_window {
+        bail!("give --on-file-change <folder> and / or --on-window-change");
+    }
+    let root = pixtray_store::default_root()?;
+    let id = pixtray_app::script::watch_id(&a.window);
+    let dir = root.join("bundles").join(&id);
+    if !dir.join("manifest.json").exists() {
+        let mut b =
+            pixtray_bundle::Bundle::create(&root, &id, Some(&format!("watch: {}", a.window)))
+                .map_err(anyhow::Error::msg)?;
+        b.set_source("watch").map_err(anyhow::Error::msg)?;
+    }
+    let mut st = pixtray_app::script::WatchState {
+        watch_id: id.clone(),
+        window: a.window.clone(),
+        trigger: a
+            .dir
+            .as_ref()
+            .map_or_else(|| "window".to_string(), |d| format!("file:{}", d.display())),
+        bundle_dir: dir.clone(),
+        pid: std::process::id(),
+        updated_ms: pixtray_store::Store::now_ms(),
+        ..Default::default()
+    };
+    let _ = pixtray_app::script::save_watch(&root, &st);
+
+    // File events arrive on a channel; the window is polled.
+    let (tx, rx) = std::sync::mpsc::channel::<()>();
+    let _watcher = match &a.dir {
+        Some(d) => {
+            use notify::Watcher as _;
+            let tx = tx.clone();
+            let mut w = notify::recommended_watcher(move |ev: notify::Result<notify::Event>| {
+                if ev.is_ok_and(|e| !e.kind.is_access()) {
+                    let _ = tx.send(());
+                }
+            })?;
+            w.watch(d, notify::RecursiveMode::Recursive)
+                .with_context(|| format!("watch {}", d.display()))?;
+            Some(w)
+        }
+        None => None,
+    };
+    let shot = |st: &mut pixtray_app::script::WatchState| -> Result<()> {
+        // A rebuilt app can take a moment to show its window again.
+        let t0 = Instant::now();
+        let w = loop {
+            if let Some(w) = pixtray_app::script::find_window(&a.window) {
+                break w;
+            }
+            if t0.elapsed() > Duration::from_secs(15) {
+                bail!("window {:?} did not come back", a.window);
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        };
+        let stable = !a.wait || pixtray_app::script::wait_stable(&w, Duration::from_secs(8));
+        let frame = pixtray_app::script::capture_window(&w)?;
+        let path = add_frame(&dir, &frame, &w)?;
+        let mut b = pixtray_bundle::Bundle::open(&dir).map_err(anyhow::Error::msg)?;
+        b.retain_last(a.keep).map_err(anyhow::Error::msg)?;
+        st.latest = Some(path.clone());
+        st.latest_ms = pixtray_store::Store::now_ms();
+        st.updated_ms = st.latest_ms;
+        st.process.clone_from(&w.process);
+        st.title.clone_from(&w.title);
+        st.count += 1;
+        let _ = pixtray_app::script::save_watch(&root, st);
+        println!(
+            "{}",
+            serde_json::json!({
+                "watch_id": st.watch_id,
+                "path": path.display().to_string(),
+                "count": st.count,
+                "stable": stable,
+                "w": frame.w,
+                "h": frame.h,
+            })
+        );
+        Ok(())
+    };
+    let report = |r: Result<()>| {
+        if let Err(e) = r {
+            eprintln!("pixtray watch: {e}");
+        }
+    };
+    report(shot(&mut st));
+    let key =
+        |w: &Option<pixtray_capture::WindowInfo>| w.as_ref().map(|w| (w.hwnd, w.title.clone()));
+    let mut last_win = key(&pixtray_app::script::find_window(&a.window));
+    loop {
+        let mut fire = rx.recv_timeout(Duration::from_millis(500)).is_ok();
+        if a.on_window {
+            let now = key(&pixtray_app::script::find_window(&a.window));
+            if now.is_some() && now != last_win {
+                fire = true;
+            }
+            last_win = now;
+        }
+        if !fire {
+            continue;
+        }
+        // Debounce: wait for a quiet period (builds write many files).
+        let mut quiet = Instant::now();
+        while quiet.elapsed() < a.debounce {
+            if rx.recv_timeout(Duration::from_millis(50)).is_ok() {
+                quiet = Instant::now();
+            }
+        }
+        report(shot(&mut st));
+        last_win = key(&pixtray_app::script::find_window(&a.window));
+    }
+}
+
 /// U1/U2 window; the classic egui settings off Windows / without `WebView2`.
 fn run_ui(page: &str, select: Option<&Path>) -> Result<()> {
     #[cfg(target_os = "windows")]
@@ -674,9 +972,35 @@ fn append_to_active_bundle(
 }
 
 /// `pixtray bundle --action new|seal|status` (B2 session lifecycle).
-fn run_bundle(action: &str, name: Option<&str>) -> Result<()> {
+fn run_bundle(action: &str, file: Option<&Path>, name: Option<&str>) -> Result<()> {
     let root = pixtray_store::default_root()?;
     match action {
+        "path" => match pixtray_bundle::active(&root) {
+            Some(d) => println!("{}", d.display()),
+            None => bail!("no active bundle session"),
+        },
+        "add" => {
+            let f = file.context("bundle add needs an image file")?;
+            let dir = pixtray_bundle::active(&root).context("no active bundle session")?;
+            let img = image::open(f).with_context(|| format!("read {}", f.display()))?;
+            let (w, h) = (img.width(), img.height());
+            let mut png = Vec::new();
+            img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)?;
+            let mut b = pixtray_bundle::Bundle::open(&dir).map_err(anyhow::Error::msg)?;
+            b.add_item(
+                &png,
+                pixtray_bundle::Item {
+                    kind: "file".into(),
+                    w,
+                    h,
+                    scale: 1.0,
+                    captured_ms: pixtray_store::Store::now_ms(),
+                    ..Default::default()
+                },
+            )
+            .map_err(anyhow::Error::msg)?;
+            println!("{} ({} items)", dir.display(), b.manifest().items.len());
+        }
         "new" => {
             if let Some(d) = pixtray_bundle::active(&root) {
                 bail!("a bundle session is already active: {}", d.display());
@@ -686,7 +1010,7 @@ fn run_bundle(action: &str, name: Option<&str>) -> Result<()> {
             pixtray_bundle::set_active(&root, Some(b.dir())).map_err(anyhow::Error::msg)?;
             println!("{}", b.dir().display());
         }
-        "seal" => {
+        "seal" | "done" => {
             let dir = pixtray_bundle::active(&root).context("no active bundle session")?;
             let mut b = pixtray_bundle::Bundle::open(&dir).map_err(anyhow::Error::msg)?;
             b.seal().map_err(anyhow::Error::msg)?;
@@ -706,7 +1030,7 @@ fn run_bundle(action: &str, name: Option<&str>) -> Result<()> {
             Some(d) => println!("active: {}", d.display()),
             None => println!("no active bundle session"),
         },
-        other => bail!("unknown bundle action {other:?}: new|seal|status"),
+        other => bail!("unknown bundle action {other:?}: new|add|done|path|status"),
     }
     Ok(())
 }

@@ -208,6 +208,7 @@ impl Agents {
             "stop_recording" => self.stop_recording(client, args, tr),
             "extract_frames" => self.extract_frames(client, &cfg, args, tr),
             "ocr" => self.ocr_tool(client, &cfg, args, tr),
+            "get_watch_latest" => self.get_watch_latest(client, &cfg, args, tr),
             "wait_for_stable" => self.wait_for_stable(client, &cfg, args, tr),
             "diff_captures" => self.diff_captures(client, &cfg, args, tr),
             #[cfg(target_os = "windows")]
@@ -3085,6 +3086,128 @@ impl Agents {
             .into_iter()
             .find(|c| c.source == pixtray_store::Source::User)
             .map(|c| c.id)
+    }
+}
+
+impl Agents {
+    /// M13: the newest capture of a `pixtray watch`, or the list of watches.
+    fn get_watch_latest(
+        &self,
+        client: &str,
+        cfg: &Config,
+        args: &Value,
+        tr: &mut Trace,
+    ) -> ToolResult {
+        let watches = crate::script::list_watches(&self.root);
+        let now = pixtray_store::Store::now_ms();
+        let summary = |w: &crate::script::WatchState| {
+            json!({
+                "watch_id": w.watch_id,
+                "window": w.window,
+                "trigger": w.trigger,
+                "count": w.count,
+                "latest_ms": w.latest_ms,
+                "bundle_id": w.bundle_dir.file_name().map(|n| n.to_string_lossy().into_owned()),
+                "running": now - w.updated_ms < 24 * 3600 * 1000 && pid_alive(w.pid),
+            })
+        };
+        let Some(id) = args.get("watch_id").and_then(Value::as_str) else {
+            let list: Vec<Value> = watches.iter().map(summary).collect();
+            return Ok(answer(
+                format!(
+                    "{} watch(es); start one with `pixtray watch --window <app> --on-file-change <dist>`",
+                    list.len()
+                ),
+                json!({"watches": list}),
+                vec![],
+                vec![],
+            ));
+        };
+        let w = watches.iter().find(|w| w.watch_id == id).ok_or_else(|| {
+            err(
+                "NOT_FOUND",
+                format!("no watch {id}; call get_watch_latest without watch_id"),
+            )
+        })?;
+        let policy = Self::policy(cfg)?;
+        let red = Self::redactor(cfg)?;
+        let info = pixtray_security::WinInfo {
+            hwnd: 0,
+            process: w.process.clone(),
+            title: w.title.clone(),
+            bounds: (0, 0, 0, 0),
+            excluded_from_capture: false,
+        };
+        if !w.process.is_empty() && policy.blocks(Some(client), &info) {
+            return Err(err(
+                "DENIED_BY_POLICY",
+                "this watch captures a window hidden from agents",
+            ));
+        }
+        let path = w
+            .latest
+            .clone()
+            .ok_or_else(|| err("NOT_FOUND", "this watch has no capture yet"))?;
+        let mut images = Vec::new();
+        if args
+            .get("include_image")
+            .and_then(Value::as_bool)
+            .unwrap_or(true)
+        {
+            let max = args
+                .get("max_size")
+                .and_then(Value::as_u64)
+                .unwrap_or(1568)
+                .clamp(64, 8192) as u32;
+            let (img, n) = self.load_masked(&path, cfg, &red)?;
+            tr.redactions = n;
+            let (_, _, data, mime) = agent_copy(&img, max, "webp", 80, None)?;
+            tr.bytes = data.len() as u64;
+            images.push(json!({"data": data, "mime": mime}));
+        }
+        tr.target = Some(format!("watch {id}"));
+        let mut sc = summary(w);
+        sc["path"] = json!(path.display().to_string());
+        sc["title"] = json!(red.redact_text(&w.title).0);
+        Ok(answer(
+            format!(
+                "latest capture of {id} (#{}, {} s ago)",
+                w.count,
+                (now - w.latest_ms) / 1000
+            ),
+            sc,
+            images,
+            vec![link(&path, mime_for(&path))],
+        ))
+    }
+}
+
+/// Is a process still running (a watch's CLI)?
+fn pid_alive(pid: u32) -> bool {
+    #[cfg(target_os = "windows")]
+    #[allow(unsafe_code)]
+    {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Threading::{
+            GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+        // SAFETY: a query-only handle that is closed right after; the exit
+        // code is written to a local u32.
+        unsafe {
+            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if h.is_null() {
+                return false;
+            }
+            let mut code = 0u32;
+            let ok = GetExitCodeProcess(h, &raw mut code) != 0;
+            CloseHandle(h);
+            // 259 = STILL_ACTIVE
+            ok && code == 259
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        std::path::Path::new(&format!("/proc/{pid}")).exists()
     }
 }
 

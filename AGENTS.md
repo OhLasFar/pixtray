@@ -104,7 +104,7 @@ Asana skills every agent reads (Devin, Claude Code, Cursor, Grok):
   commit whose CI is green; `.github/workflows/release.yml` builds and
   publishes `pixtray.exe`, the zip and `SHA256SUMS.txt` (read by the
   auto-update).
-- MCP: `pixtray mcp` (rmcp 3.11), 22 tools in `pixtray-mcp/src/tools.rs` (stdio, or local HTTP with a token: `pixtray-mcp/src/http.rs`, M9),
+- MCP: `pixtray mcp` (rmcp 3.11), 23 tools in `pixtray-mcp/src/tools.rs` (stdio, or local HTTP with a token: `pixtray-mcp/src/http.rs`, M9),
   execution + policy in `pixtray-app/src/agent.rs`.
 - Shipped since the MVP: gallery (`gallery.rs`), PixTray Studio, Auto
   profile, clickable toasts, annotate the clipboard, annotatable bundles,
@@ -112,7 +112,7 @@ Asana skills every agent reads (Devin, Claude Code, Cursor, Grok):
   (`pixtray-media`, `recorder.rs`), English / French interface,
   `report_bug`, first-launch welcome (U2), per-user installer
   (`packaging/windows/pixtray.iss`, P1), agent recordings with key frames
-  (`start_recording` / `stop_recording` / `extract_frames`, M10), `ocr` (M6), `wait_for_stable` / `diff_captures` (M5), `get_ui_elements` + element captures (C6).
+  (`start_recording` / `stop_recording` / `extract_frames`, M10), `ocr` (M6), `wait_for_stable` / `diff_captures` (M5), `get_ui_elements` + element captures (C6), resources / prompts (M8), `pixtray watch` + `get_watch_latest` (M13).
 - Still open: E3 (name, trademarks, domains: LasFar's decision), manual
   validation (stylus, real clients, DPI, firewall), then v1 (C6, M5, M6,
   M9...).

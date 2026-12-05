@@ -183,6 +183,26 @@ pub fn all() -> Vec<ToolDef> {
             read_only: true,
         },
         ToolDef {
+            name: "get_watch_latest",
+            title: "Latest capture of a watch",
+            description: "A `pixtray watch` captures an app window after every rebuild (files changed under its build folder, or the window recreated) into a rotating bundle. Without watch_id: the list of watches. With watch_id: the newest capture (secrets masked), its time and count. Use it in an edit > rebuild > look loop instead of capturing yourself.",
+            input: obj(
+                json!({
+                    "watch_id": {"type": "string", "description": "From the list, e.g. watch-myapp."},
+                    "include_image": {"type": "boolean", "default": true},
+                    "max_size": {"type": "integer", "minimum": 64, "maximum": 8192, "default": 1568}
+                }),
+                &[],
+            ),
+            output: Some(json!({"type": "object", "properties": {
+                "watches": {"type": "array"},
+                "watch_id": {"type": "string"}, "window": {"type": "string"}, "count": {"type": "integer"},
+                "latest_ms": {"type": "integer"}, "path": {"type": "string"}, "bundle_id": {"type": ["string", "null"]},
+                "running": {"type": "boolean"}
+            }})),
+            read_only: true,
+        },
+        ToolDef {
             name: "get_ui_elements",
             title: "List the UI elements of a window",
             description: "The accessibility tree of a window (UI Automation): buttons, fields, panes... with name, automation_id, control_type and screen bounds. Use an element_id (valid about a minute) or automation_id / name / control_type in capture with target {type: \"element\"} to capture just that element. Deep trees (browsers) are cut at 12 levels / 3000 elements.",

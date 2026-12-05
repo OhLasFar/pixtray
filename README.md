@@ -16,7 +16,7 @@ Capture, annotate, organize, and let your agent (Claude Code, Codex, Cursor...) 
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
 ![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows)
 ![Rust](https://img.shields.io/badge/Rust-1.93-000000?logo=rust)
-![MCP](https://img.shields.io/badge/MCP-22%20tools-ff2d95)
+![MCP](https://img.shields.io/badge/MCP-23%20tools-ff2d95)
 ![No telemetry](https://img.shields.io/badge/telemetry-none-34d399)
 
 [Download](https://github.com/OhLasFar/pixtray/releases) ·
@@ -106,6 +106,7 @@ first). Per-client details: [docs/clients](docs/clients/README.md).
 | `bundle_create`, `bundle_add`, `bundle_finalize`, `bundle_get`, `bundle_list` | Work with bundles |
 | `get_annotations` | Read your numbered steps ("1 = this button, 2 = this message") |
 | `annotate_capture` | **Annotate a capture** in the same coordinates as you |
+| `get_watch_latest` | The newest capture of `pixtray watch` (your app after each rebuild) |
 | `report_bug` | Prepare an English bug report for PixTray; you review it before it is filed |
 
 Every tool, argument and example: [MCP tool reference](docs/reference/mcp-tools.md).
