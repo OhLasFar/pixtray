@@ -134,6 +134,58 @@ pub fn system_light_theme() -> bool {
     r != 0 || data != 0
 }
 
+const KEYBOARD_KEY: &str = r"Control Panel\Keyboard";
+const SNIPPING_VALUE: &str = "PrintScreenKeyForSnippingEnabled";
+
+/// Windows 11 "Use the Print Screen key to open screen capture": when on,
+/// the Snipping Tool takes the key before `PixTray` (U2).
+pub fn print_screen_opens_snipping() -> bool {
+    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+    let key = wide(KEYBOARD_KEY);
+    let val = wide(SNIPPING_VALUE);
+    let mut data: u32 = 0;
+    let mut size = u32::try_from(std::mem::size_of::<u32>()).unwrap_or(4);
+    // SAFETY: key/value names are NUL-terminated; `data` is a valid u32
+    // out-buffer and `size` holds its byte length.
+    let r = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            val.as_ptr(),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            (&raw mut data).cast(),
+            &raw mut size,
+        )
+    };
+    r == 0 && data != 0
+}
+
+/// Give Print Screen back to apps (per-user setting, same switch as
+/// Windows Settings > Accessibility > Keyboard).
+pub fn set_print_screen_opens_snipping(on: bool) -> Result<(), String> {
+    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, REG_DWORD, RegSetKeyValueW};
+    let key = wide(KEYBOARD_KEY);
+    let name = wide(SNIPPING_VALUE);
+    let data: u32 = u32::from(on);
+    // SAFETY: NUL-terminated key/name; `data` is a live u32 of 4 bytes.
+    let r = unsafe {
+        RegSetKeyValueW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            name.as_ptr(),
+            REG_DWORD,
+            (&raw const data).cast(),
+            4,
+        )
+    };
+    if r == 0 {
+        Ok(())
+    } else {
+        Err(format!("registry error {r}"))
+    }
+}
+
 /// Start with Windows (U1): add or remove `PixTray` under the per-user
 /// `Run` key, pointing at `exe` (quoted).
 pub fn set_autostart(enabled: bool, exe: &std::path::Path) -> Result<(), String> {
@@ -166,6 +218,6 @@ pub fn set_autostart(enabled: bool, exe: &std::path::Path) -> Result<(), String>
     if r == 0 {
         Ok(())
     } else {
-        Err(format!("registre : erreur {r}"))
+        Err(format!("registry error {r}"))
     }
 }

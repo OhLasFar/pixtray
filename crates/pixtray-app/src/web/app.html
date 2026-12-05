@@ -234,6 +234,24 @@ select.in{color-scheme:dark;cursor:pointer;appearance:auto;min-width:200px}
 .scrim{position:fixed;inset:0;z-index:40;display:grid;place-items:center;background:rgb(5 4 7 / .74);padding:24px}
 .dlg{width:min(460px,100%);border-radius:var(--r-xl);background:var(--dp-elevated);box-shadow:var(--ring-hi),0 24px 64px rgb(0 0 0 / .55);padding:22px 22px 18px}
 .dlg.wide{width:min(760px,100%)}
+.dlg.welcome{width:min(640px,100%);padding:26px 28px 20px}
+.welcome .w-dots{display:flex;gap:6px;margin-bottom:16px}
+.welcome .w-dots span{width:22px;height:4px;border-radius:2px;background:var(--dp-muted-bg)}
+.welcome .w-dots span.on{background:var(--dp-primary)}
+.welcome .w-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.welcome .w-head h2{font-size:22px}
+.welcome .w-count{font:500 11px var(--mono);color:var(--dp-muted)}
+.welcome .w-lead{color:var(--dp-muted);font-size:13.5px;line-height:1.55;margin:10px 0 14px}
+.welcome .w-lead b{color:var(--dp-fg)}
+.welcome .w-row,.welcome .w-warn{display:flex;align-items:center;gap:14px;padding:12px 14px;border-radius:var(--r-md);box-shadow:var(--ring);margin-bottom:10px}
+.welcome .w-warn{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dp-warn) 45%,transparent);justify-content:space-between}
+.welcome .w-row b,.welcome .w-warn b{display:block;font-weight:600;font-size:13.5px}
+.welcome .w-row small,.welcome .w-warn small{display:block;color:var(--dp-muted);font-size:12.5px;margin-top:2px;line-height:1.45}
+.welcome .w-keys{display:flex;align-items:center;gap:4px;flex:0 0 190px}
+.welcome .w-keys kbd{font:600 12px var(--mono);padding:4px 8px;border-radius:6px;background:var(--dp-card);box-shadow:var(--ring)}
+.welcome .w-note{color:var(--dp-muted);font-size:12.5px;margin-top:12px}
+.welcome .w-list{margin:0 0 14px 18px;color:var(--dp-muted);font-size:13px;line-height:1.7}
+.welcome .w-acts{display:flex;gap:8px;margin-top:4px}
 .dlg h2{font:700 18px/1.25 var(--display)}
 .dlg p{color:var(--dp-muted);font-size:13.5px;margin-top:10px;line-height:1.55}
 .dlg p b{color:var(--dp-fg);font-weight:600}
@@ -1069,6 +1087,8 @@ RENDER.about = main => {
   const pp = el('p'); pp.appendChild(src); a.appendChild(pp);
   body(c).appendChild(a); p.appendChild(c);
   p.appendChild(UpdateCard());
+  const w = Card('Bienvenue', 'Les raccourcis, le profil et les agents en trois écrans.', Btn('Revoir l\u2019accueil', 'outline sm', () => Welcome(), 'info'));
+  p.appendChild(w);
 };
 function UpdateCard() {
   const u = S.update || {}, rel = u.release;
@@ -1084,9 +1104,100 @@ function UpdateCard() {
   return c;
 }
 
+// ---------- welcome (U2) ----------
+let welcomeOpen = false;
+function Welcome() {
+  if (welcomeOpen) return; welcomeOpen = true; closeMenu();
+  let step = 0;
+  const scrim = el('div', 'scrim'), d = el('div', 'dlg wide welcome');
+  d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'Bienvenue dans PixTray');
+  scrim.appendChild(d);
+  const finish = then => {
+    scrim.remove(); welcomeOpen = false; document.removeEventListener('keydown', onKey, true);
+    if (!C.general.onboarded) setCfg('general.onboarded', true);
+    if (then) then();
+  };
+  const onKey = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(); } };
+  document.addEventListener('keydown', onKey, true);
+  const keyRow = (label, title, text) => {
+    const r = el('div', 'w-row'), k = el('div', 'w-keys'); renderKeys(k, label, '-');
+    const t = el('div'); t.append(el('b', '', title), el('small', '', text)); r.append(k, t); return r;
+  };
+  const steps = [
+    () => {
+      const w = el('div');
+      w.append(el('p', 'w-lead', 'PixTray vit dans le tray, près de l’horloge. Deux raccourcis suffisent :'),
+        keyRow(C.shortcuts.capture_copy_image, 'Capturer', 'La zone grise apparaît : choisis Capture, GIF ou Vidéo, puis Zone, Fenêtre ou Écran. Le résultat part dans le presse-papiers.'),
+        keyRow(C.shortcuts.capture_copy_path, 'Capturer pour un agent', 'Le fichier + son chemin, à coller dans un terminal ou une app d’agent.'));
+      if (S.prtsc_snipping) {
+        const r = el('div', 'w-warn');
+        const t = el('div'); t.append(el('b', '', 'Windows garde Impr. écran pour l’Outil Capture'), el('small', '', 'Rends-la à PixTray (réglage Windows, réversible).'));
+        r.append(t, Btn('Reprendre Impr. écran', 'primary sm', () => send({ type: 'reclaim_prtsc' }), 'key'));
+        w.appendChild(r);
+      }
+      w.appendChild(el('p', 'w-note', 'Clic gauche sur l’icône = tes captures. Clic droit = menu. Raccourcis modifiables dans Réglages > Raccourcis.'));
+      return ['Bienvenue dans PixTray', w];
+    },
+    () => {
+      const w = el('div'); w.appendChild(el('p', 'w-lead', 'Après une capture, PixTray copie :'));
+      const ch = el('div', 'choice');
+      for (const [v, t, dd] of [
+        ['auto', 'Auto (recommandé)', 'Si tu viens d’un terminal, d’un IDE ou d’une app d’agent : référence. Sinon : image.'],
+        ['amis', 'Amis', 'L’image dans le presse-papiers, prête à coller dans un chat.'],
+        ['agent', 'Agent', 'Le fichier + sa référence (chemin) pour un agent IA.'],
+        ['annoter', 'Annoter', 'Ouvre l’éditeur : dessine, floute, numérote, puis envoie.'],
+      ]) {
+        const o = el('button', 'opt'); o.setAttribute('aria-pressed', String(C.profile.default === v));
+        o.append(el('b', '', t), el('small', '', dd));
+        o.addEventListener('click', () => { setCfg('profile.default', v); show(); });
+        ch.appendChild(o);
+      }
+      w.append(ch, el('p', 'w-note', 'Changeable à tout moment : clic droit sur l’icône > Profil.'));
+      return ['Image ou référence ?', w];
+    },
+    () => {
+      const w = el('div'), on = !!C.mcp.enabled;
+      const p = el('p', 'w-lead'); p.innerHTML = I18N.html('Les agents IA (Claude Code, Codex, Cursor…) peuvent <b>voir</b> ton écran avec PixTray. Ils ne cliquent <b>jamais</b> et ne tapent <b>jamais</b>.');
+      w.appendChild(p);
+      const ul = el('ul', 'w-list');
+      for (const t of ['Désactivé par défaut : rien n’est visible tant que tu n’actives pas.', 'Fenêtres sensibles cachées (gestionnaires de mots de passe…), secrets masqués.', 'Confirmation avant de mettre une fenêtre au premier plan, journal de tout ce qu’ils ont vu.'])
+        ul.appendChild(el('li', '', t));
+      w.appendChild(ul);
+      const r = el('div', 'w-row');
+      const t = el('div'); t.append(el('b', '', on ? 'Agents autorisés' : 'Agents désactivés'), el('small', '', on ? 'Connecte maintenant ton client.' : 'Tu pourras les activer plus tard dans Agents (MCP).'));
+      r.append(Badge(on ? 'ok' : 'muted', on ? 'ON' : 'OFF', true), t);
+      w.appendChild(r);
+      const acts = el('div', 'w-acts');
+      if (!on) acts.appendChild(Btn('Autoriser les agents', 'outline sm', () => confirmMcp(true, () => { setCfg('mcp.enabled', true); renderMcp(); show(); }), 'bot'));
+      acts.appendChild(Btn('Connecter un agent', 'outline sm', () => finish(() => go('agents')), 'plus'));
+      w.appendChild(acts);
+      return ['Agents IA', w];
+    },
+  ];
+  function show() {
+    d.textContent = '';
+    const [title, content] = steps[step]();
+    const dots = el('div', 'w-dots');
+    steps.forEach((_, i) => { const s = el('span'); if (i === step) s.className = 'on'; dots.appendChild(s); });
+    const head = el('div', 'w-head'); head.append(el('h2', '', title), el('span', 'w-count', (step + 1) + ' / ' + steps.length));
+    const rb = el('div', 'row-b');
+    rb.append(Btn('Passer', 'ghost', () => finish()));
+    if (step > 0) rb.appendChild(Btn('Précédent', 'outline', () => { step--; show(); }));
+    const last = step === steps.length - 1;
+    const nx = Btn(last ? 'Terminer' : 'Suivant', 'primary', () => { if (last) finish(); else { step++; show(); } });
+    rb.appendChild(nx);
+    d.append(dots, head, content, rb);
+    nx.focus();
+  }
+  document.body.appendChild(scrim);
+  show();
+  Welcome.refresh = () => { if (welcomeOpen) show(); };
+}
+
 // ---------- host messages ----------
 function gotoTarget(g) {
   if (!g) return;
+  if (g.page === 'welcome') { Welcome(); return; }
   if (g.page) go(g.page);
   if (g.select) {
     const it = items().find(i => i.path.toLowerCase() === String(g.select).toLowerCase());
@@ -1102,7 +1213,7 @@ function gotoTarget(g) {
 if (wv) wv.addEventListener('message', ev => {
   const m = ev.data;
   switch (m.type) {
-    case 'state': S = m.state; C = structuredClone(S.config); I18N.set(S.lang); render(); gotoTarget(m.goto); break;
+    case 'state': S = m.state; C = structuredClone(S.config); I18N.set(S.lang); render(); gotoTarget(m.goto); Welcome.refresh?.(); break;
     case 'gallery': S.gallery = m.gallery; for (const id of [...sel]) if (!byId(id)) sel.delete(id); if (page === 'captures' || page === 'storage') render(); else renderNav(); break;
     case 'thumbs': for (const id of m.ids) { thumbVer[id] = Date.now(); const img = $(`.cap-t[data-id="${id}"] img`); const it = byId(id); if (img && it) img.src = thumbUrl(it); } break;
     case 'saved': { S.config = m.config; C = structuredClone(m.config); const relang = m.lang && m.lang !== I18N.lang; if (relang) { S.lang = m.lang; I18N.set(m.lang); render(); } renderMcp(); toast('Enregistré'); break; }

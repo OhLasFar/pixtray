@@ -62,6 +62,8 @@ pub struct GeneralConfig {
     /// Look for a new `PixTray` on GitHub once a day (the only network
     /// call; nothing about the user is sent).
     pub check_updates: bool,
+    /// The first-launch welcome (U2) was finished or skipped.
+    pub onboarded: bool,
 }
 
 impl Default for GeneralConfig {
@@ -71,6 +73,7 @@ impl Default for GeneralConfig {
             language: "system".into(),
             theme: "system".into(),
             check_updates: true,
+            onboarded: false,
         }
     }
 }

@@ -228,6 +228,7 @@ fn state_json(app: &App) -> Value {
         "lang": crate::i18n::code(),
         "update": crate::update::load(),
         "version": env!("CARGO_PKG_VERSION"),
+        "prtsc_snipping": crate::win_ui::print_screen_opens_snipping(),
         "default_agent_apps": pixtray_core::DEFAULT_AGENT_APPS,
         "default_name_pattern": pixtray_capture::DEFAULT_NAME_PATTERN,
         "thumb_host": format!("https://{THUMB_HOST}/"),
@@ -268,6 +269,8 @@ fn start_thumbs(app: &App, items: &[crate::gallery::Item]) {
 #[serde(tag = "type", rename_all = "snake_case")]
 enum Msg {
     Ready,
+    /// U2: turn off Windows' "Print Screen opens the Snipping Tool".
+    ReclaimPrtsc,
     Refresh,
     Apply {
         config: Value,
@@ -391,6 +394,18 @@ fn handle(app: &App, msg: Msg) {
             post(&json!({ "type": "state", "state": state_json(app), "goto": app.pending }));
         }
         Msg::Refresh => post(&json!({ "type": "state", "state": state_json(app) })),
+        Msg::ReclaimPrtsc => match crate::win_ui::set_print_screen_opens_snipping(false) {
+            Ok(()) => {
+                post(&json!({ "type": "state", "state": state_json(app) }));
+                toast(
+                    true,
+                    crate::i18n::t(
+                        "Print Screen now goes to PixTray. If Windows still opens the Snipping Tool, sign out and back in.",
+                    ),
+                );
+            }
+            Err(e) => toast(false, &e),
+        },
         Msg::Apply { config } => apply_config(app, config),
         Msg::Reset => {
             let fresh = Config::safe_defaults();

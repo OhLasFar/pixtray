@@ -190,6 +190,7 @@ fn run_tray(cfg: &pixtray_core::ConfigHandle) -> Result<()> {
         profile: String,
         data_root: std::path::PathBuf,
         agent_apps: Vec<String>,
+        welcome: bool,
     }
 
     impl ApplicationHandler for Pump {
@@ -204,6 +205,11 @@ fn run_tray(cfg: &pixtray_core::ConfigHandle) -> Result<()> {
                 match tray::Tray::new(&ctx) {
                     Ok(t) => self.tray = Some(t),
                     Err(e) => tracing::error!("tray: {e}"),
+                }
+                // U2: first launch opens the welcome, so the tray icon is
+                // not the only sign PixTray started.
+                if std::mem::take(&mut self.welcome) {
+                    tray::open_ui("welcome", None);
                 }
             }
         }
@@ -238,6 +244,8 @@ fn run_tray(cfg: &pixtray_core::ConfigHandle) -> Result<()> {
         profile: cfg.get().profile.default.clone(),
         data_root: pixtray_store::default_root().unwrap_or_default(),
         agent_apps: cfg.get().profile.auto_agent_apps.clone(),
+        // Isolated test / demo instances never pop the welcome.
+        welcome: !cfg.get().general.onboarded && std::env::var_os("PIXTRAY_INSTANCE").is_none(),
     };
     el.run_app(&mut pump)
         .map_err(|e| Error::Config(format!("event loop: {e}")))?;

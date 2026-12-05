@@ -344,6 +344,11 @@ const FR: &[(&str, &str)] = &[
         " and the last 200 log lines",
         " et les 200 dernières lignes du journal",
     ),
+    // welcome (U2)
+    (
+        "Print Screen now goes to PixTray. If Windows still opens the Snipping Tool, sign out and back in.",
+        "Impr. écran va maintenant à PixTray. Si Windows ouvre encore l'Outil Capture, déconnecte-toi puis reconnecte-toi.",
+    ),
     // PixTray window (webui)
     ("Invalid setting: {}", "Réglage invalide : {}"),
     (

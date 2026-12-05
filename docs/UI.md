@@ -61,6 +61,21 @@ General.
   applies at once (toast "Saved"); a refused rule is rolled back with a
   red toast.
 
+## Welcome (U2)
+
+On first launch the tray opens the PixTray window with a three-step
+welcome (`general.onboarded` in the config, set when it is finished or
+skipped; About > Show the welcome again):
+
+1. The two shortcuts with their current keys. If Windows sends Print
+   Screen to the Snipping Tool (`PrintScreenKeyForSnippingEnabled`), a
+   button gives it back (per-user setting, reversible).
+2. The after-capture profile (Auto recommended).
+3. AI agents: off by default, what they can and cannot do, Allow and
+   Connect an agent.
+
+Isolated instances (`PIXTRAY_INSTANCE`) never show it.
+
 ## Capture overlay
 
 Print Screen dims every screen. A bar at the top of the screen under the

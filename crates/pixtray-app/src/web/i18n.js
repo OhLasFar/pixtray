@@ -6,6 +6,32 @@
 (() => {
 'use strict';
 const EN = {
+  // welcome (U2)
+  'Bienvenue dans PixTray': 'Welcome to PixTray', 'Bienvenue': 'Welcome',
+  'PixTray vit dans le tray, près de l’horloge. Deux raccourcis suffisent :': 'PixTray lives in the tray, next to the clock. Two shortcuts are all you need:',
+  'Capturer': 'Capture',
+  'La zone grise apparaît : choisis Capture, GIF ou Vidéo, puis Zone, Fenêtre ou Écran. Le résultat part dans le presse-papiers.': 'The screen dims: pick Screenshot, GIF or Video, then Region, Window or Screen. The result goes to the clipboard.',
+  'Capturer pour un agent': 'Capture for an agent',
+  'Le fichier + son chemin, à coller dans un terminal ou une app d’agent.': 'The file + its path, to paste into a terminal or an agent app.',
+  'Windows garde Impr. écran pour l’Outil Capture': 'Windows keeps Print Screen for the Snipping Tool',
+  'Rends-la à PixTray (réglage Windows, réversible).': 'Give it to PixTray (a Windows setting, reversible).',
+  'Reprendre Impr. écran': 'Take back Print Screen',
+  'Clic gauche sur l’icône = tes captures. Clic droit = menu. Raccourcis modifiables dans Réglages > Raccourcis.': 'Left click on the icon = your captures. Right click = menu. Shortcuts can be changed in Settings > Shortcuts.',
+  'Après une capture, PixTray copie :': 'After a capture, PixTray copies:',
+  'Auto (recommandé)': 'Auto (recommended)',
+  'Changeable à tout moment : clic droit sur l’icône > Profil.': 'Change it any time: right click on the icon > Profile.',
+  'Image ou référence ?': 'Image or reference?',
+  'Agents IA': 'AI agents',
+  'Désactivé par défaut : rien n’est visible tant que tu n’actives pas.': 'Off by default: nothing is visible until you turn it on.',
+  'Fenêtres sensibles cachées (gestionnaires de mots de passe…), secrets masqués.': 'Sensitive windows hidden (password managers…), secrets masked.',
+  'Confirmation avant de mettre une fenêtre au premier plan, journal de tout ce qu’ils ont vu.': 'Confirmation before bringing a window to the front, a log of everything they saw.',
+  'Agents autorisés': 'Agents allowed', 'Agents désactivés': 'Agents off',
+  'Connecte maintenant ton client.': 'Now connect your client.',
+  'Tu pourras les activer plus tard dans Agents (MCP).': 'You can turn them on later in Agents (MCP).',
+  'Autoriser les agents': 'Allow agents',
+  'Passer': 'Skip', 'Précédent': 'Back', 'Suivant': 'Next', 'Terminer': 'Done',
+  'Les raccourcis, le profil et les agents en trois écrans.': 'Shortcuts, profile and agents in three screens.',
+  'Revoir l’accueil': 'Show the welcome again',
   // navigation, page heads
   'Bibliothèque': 'Library', 'Mes captures': 'My captures', 'Bundles': 'Bundles', 'Réglages': 'Settings',
   'Général': 'General', 'Capture': 'Capture', 'Raccourcis': 'Shortcuts', 'Profil après capture': 'After-capture profile',
@@ -150,6 +176,7 @@ const RX = [
   [/^(\d+) %$/, '$1 %'], [/^Texte « (.*) »$/, 'Text “$1”'],
 ];
 const HTML_EN = {
+  'Les agents IA (Claude Code, Codex, Cursor…) peuvent <b>voir</b> ton écran avec PixTray. Ils ne cliquent <b>jamais</b> et ne tapent <b>jamais</b>.': 'AI agents (Claude Code, Codex, Cursor…) can <b>see</b> your screen through PixTray. They <b>never</b> click and <b>never</b> type.',
   'Ils pourront <b>capturer l’écran et lister les fenêtres</b>, et mettre une fenêtre au premier plan (avec ta confirmation). <b>Jamais cliquer ni taper.</b> Les fenêtres de la denylist restent cachées et les secrets sont masqués.':
     'They can <b>capture the screen and list windows</b>, and bring a window to the front (with your confirmation). <b>Never click or type.</b> Windows on the denylist stay hidden and secrets are masked.',
   'Le fichier est supprimé du disque, avec son document d’annotation. <b>Pas de corbeille.</b>': 'The file is deleted from the disk, with its annotation document. <b>No recycle bin.</b>',
