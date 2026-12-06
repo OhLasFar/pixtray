@@ -9,13 +9,14 @@ posts it himself. Order matters: each step links to the previous one.
       published by LasFar).
 - [ ] Landing online with the 20 s demo (L2, `site/README.md`), domain
       chosen (E3).
-- [ ] Screenshots in English (README, landing).
+- [x] Screenshots in English (README, landing; French ones in
+      `docs/images/fr`).
 - [ ] Competition re-scan the same week (see below), comparison table
       re-checked.
 - [x] `.mcpb` bundle for the registry: built by the release workflow
       (`scripts/mcpb.ps1`, validated with `@anthropic-ai/mcpb`).
-- [ ] Manual checks done: HDR screen, a game in exclusive full screen,
-      a real `ssh -R`, Narrator, 150 % / 200 % DPI.
+- [x] Manual checks (`docs/MANUAL_CHECKS.md`). Left: a real stylus,
+      a real game, two monitors, Narrator by ear.
 
 ## Day 1: GitHub + MCP directories
 

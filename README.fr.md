@@ -27,7 +27,7 @@ Capture, annote, range, et laisse ton agent (Claude Code, Codex, Cursor...) voir
 [Guide (anglais)](docs/guide.md) ·
 [Référence MCP (anglais)](docs/reference/mcp-tools.md)
 
-<img src="docs/images/gallery.png" width="860" alt="La galerie Mes captures : miniatures, dossiers, sélection multiple et actions rapides">
+<img src="docs/images/fr/gallery.png" width="860" alt="La galerie Mes captures : miniatures, dossiers, sélection multiple et actions rapides">
 
 </div>
 
@@ -75,7 +75,7 @@ sur l'image copiée, un fichier, une référence ou un bundle entier.
 </table>
 
 <div align="center">
-<img src="docs/images/editor.png" width="860" alt="L'éditeur d'annotation avec des étapes numérotées, un flou et une bulle">
+<img src="docs/images/fr/editor.png" width="860" alt="L'éditeur d'annotation avec des étapes numérotées, un flou et une bulle">
 </div>
 
 ## Agents IA (MCP)
@@ -113,7 +113,7 @@ Chaque outil, ses arguments et un exemple : [référence MCP](docs/reference/mcp
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/agent-annotated.png" alt="Capture annotée par un agent avec annotate_capture"></td>
+<td width="50%"><img src="docs/images/fr/agent-annotated.png" alt="Capture annotée par un agent avec annotate_capture"></td>
 <td width="50%">
 
 L'agent a encadré l'erreur, numéroté les étapes, ajouté une bulle et
@@ -128,7 +128,7 @@ vérifie qu'il n'en existera jamais.
 </table>
 
 <div align="center">
-<img src="docs/images/agents.png" width="860" alt="La page Agents : activer le MCP et connecter Claude Code, Codex, Cursor...">
+<img src="docs/images/fr/agents.png" width="860" alt="La page Agents : activer le MCP et connecter Claude Code, Codex, Cursor...">
 </div>
 
 ## Sécurité et vie privée
@@ -171,7 +171,7 @@ Le binaire n'est pas encore signé : SmartScreen peut demander « Exécuter
 quand même ».
 
 <div align="center">
-<img src="docs/images/profile.png" width="860" alt="Réglages : profil après capture Auto, Amis, Agent ou Annoter">
+<img src="docs/images/fr/profile.png" width="860" alt="Réglages : profil après capture Auto, Amis, Agent ou Annoter">
 </div>
 
 ## Compiler

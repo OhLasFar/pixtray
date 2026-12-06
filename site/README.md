@@ -31,7 +31,7 @@ one.
      capture back (box on the error, numbered steps).
   Export `assets/demo.mp4` (and a GIF fallback), then swap the hero
   `<img>` for the commented `<video>` in `index.html`.
-- **Screenshots in English**: `assets/*.png` come from
-  `docs/images` and show the French interface. Retake them with the
-  interface in English (Settings > General > Language).
+- **Screenshots**: `assets/*.png` are the English ones from
+  `docs/images` (synthetic demo data, English interface, dark theme).
+  The French ones stay in `docs/images/fr` for `README.fr.md`.
 - **Comparison table**: re-check every cell the week of the launch (L3).
