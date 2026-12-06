@@ -177,21 +177,16 @@ fn hdr_white(device: &str) -> Option<f32> {
         DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL, DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,
         DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO, DISPLAYCONFIG_MODE_INFO, DISPLAYCONFIG_PATH_INFO,
         DISPLAYCONFIG_SDR_WHITE_LEVEL, DISPLAYCONFIG_SOURCE_DEVICE_NAME,
-        DisplayConfigGetDeviceInfo, QDC_ONLY_ACTIVE_PATHS, QueryDisplayConfig,
+        DisplayConfigGetDeviceInfo, GetDisplayConfigBufferSizes, QDC_ONLY_ACTIVE_PATHS,
+        QueryDisplayConfig,
     };
 
-    // SAFETY: QueryDisplayConfig two-pass sizing; POD buffers.
+    // SAFETY: buffers sized by GetDisplayConfigBufferSizes; POD structs.
     unsafe {
         let (mut np, mut nm) = (0u32, 0u32);
-        if QueryDisplayConfig(
-            QDC_ONLY_ACTIVE_PATHS,
-            &raw mut np,
-            std::ptr::null_mut(),
-            &raw mut nm,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-        ) != 0
-        {
+        // Sizes come from GetDisplayConfigBufferSizes: QueryDisplayConfig
+        // rejects null buffers (ERROR_INVALID_PARAMETER).
+        if GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &raw mut np, &raw mut nm) != 0 {
             return None;
         }
         let mut paths = vec![DISPLAYCONFIG_PATH_INFO::default(); np as usize];
@@ -626,6 +621,7 @@ impl WindowsBackend {
         let bounds = bounds.ok_or_else(|| Error::NotFound(format!("window {hwnd}")))?;
         let origin = (bounds.left, bounds.top);
         let hdr = monitor_device_for_rect(&bounds).and_then(|d| hdr_white(&d));
+        let scale = window_monitor_scale(h);
 
         // 1. WGC on the window
         let item = windows_capture::window::Window::from_raw_hwnd(hwnd as *mut core::ffi::c_void);
@@ -635,7 +631,7 @@ impl WindowsBackend {
                 data: FrameData::Rgba8(px),
                 w,
                 h,
-                scale: 1.0,
+                scale,
                 origin,
                 timestamp: SystemTime::now(),
                 backend: "wgc",
@@ -652,13 +648,28 @@ impl WindowsBackend {
             data: FrameData::Rgba8(px),
             w,
             h,
-            scale: 1.0,
+            scale,
             origin,
             timestamp: SystemTime::now(),
             backend: "gdi",
             hdr: false,
         })
     }
+}
+
+/// DPI scale of the monitor that holds most of a window (1.0 = 96 DPI).
+fn window_monitor_scale(hwnd: windows_sys::Win32::Foundation::HWND) -> f64 {
+    use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromWindow};
+    use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+    let (mut dx, mut dy) = (0u32, 0u32);
+    #[allow(unsafe_code)]
+    // SAFETY: MonitorFromWindow accepts any HWND (nearest monitor as a
+    // fallback); GetDpiForMonitor writes two u32 we own.
+    unsafe {
+        let mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        let _ = GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &raw mut dx, &raw mut dy);
+    }
+    if dx == 0 { 1.0 } else { f64::from(dx) / 96.0 }
 }
 
 /// DXGI Desktop Duplication fallback: one frame with a 500 ms wait.
@@ -721,5 +732,13 @@ mod tests {
         let mean = diff as f64 / a.len() as f64;
         eprintln!("mean abs diff {mean:.3} over {w}x{h}");
         assert!(mean < 2.0, "mean abs diff {mean}");
+    }
+
+    #[test]
+    #[ignore = "needs a real display: `cargo test -p pixtray-capture -- --ignored hdr_state`"]
+    fn hdr_state_of_every_display() {
+        for d in WindowsBackend.displays().unwrap_or_default() {
+            eprintln!("{} hdr={} white={:?}", d.id, d.hdr, hdr_white(&d.id));
+        }
     }
 }

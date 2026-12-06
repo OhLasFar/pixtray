@@ -885,6 +885,8 @@ mod tests {
             "Appuie sur ${C.shortcuts.capture_copy_image || 'Impr écran'} (image) ou ${C.shortcuts.capture_copy_path || 'Ctrl+Impr écran'} (référence agent).",
             "Dernière vérification :",
             "Écrire la config de",
+            "Copier la commande pour",
+            "Documentation de",
             "<br>Sauvegarde d’abord : ${esc(m.backup)}",
             "Étape ${o.n} : ce que l'agent doit savoir (Entrée = valider)",
             "Prochaine étape : ${nextStep()} · clic = badge, glisser = badge + cadre, double-clic = commentaire",

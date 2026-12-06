@@ -1061,12 +1061,14 @@ RENDER.agents = main => {
   body(c).appendChild(t); p.appendChild(c);
 
   const c2 = Card('Connecter un agent', 'Copie la commande dans ton terminal, ou laisse PixTray écrire la config (sauvegarde + aperçu avant).', Btn('Tester', 'outline sm', () => { toast('Test en cours…'); send({ type: 'test' }); }, 'check'));
+  // Same visible text on every row: the names say which client (Narrator).
+  const named = (b, label) => { b.setAttribute('aria-label', label); return b; };
   const tb = el('div', 'tbl');
   for (const cl of S.clients) {
     const tr = el('div', 'tr c-client'); tr.appendChild(el('b', '', cl.name));
-    tr.appendChild(cl.command ? Btn('Copier la commande', 'outline sm', () => send({ type: 'copy_text', text: cl.command }), 'copy') : el('span'));
-    tr.appendChild(cl.writes ? Btn('Écrire la config…', 'ghost sm', () => send({ type: 'plan', client: cl.id }), 'edit') : el('span'));
-    const d = el('button', 'linkb', 'doc'); d.addEventListener('click', () => send({ type: 'open_url', url: cl.doc })); tr.appendChild(d);
+    tr.appendChild(cl.command ? named(Btn('Copier la commande', 'outline sm', () => send({ type: 'copy_text', text: cl.command }), 'copy'), 'Copier la commande pour ' + cl.name) : el('span'));
+    tr.appendChild(cl.writes ? named(Btn('Écrire la config…', 'ghost sm', () => send({ type: 'plan', client: cl.id }), 'edit'), 'Écrire la config de ' + cl.name) : el('span'));
+    const d = named(el('button', 'linkb', 'doc'), 'Documentation de ' + cl.name); d.addEventListener('click', () => send({ type: 'open_url', url: cl.doc })); tr.appendChild(d);
     tb.appendChild(tr);
   }
   body(c2, true).appendChild(tb); p.appendChild(c2);
@@ -1074,7 +1076,7 @@ RENDER.agents = main => {
   const h = S.http || {};
   const st = h.state || 'off';
   const ch = Card('Accès HTTP (URL)', 'Pour les clients qui veulent une URL, ou un agent dans WSL ou un conteneur. Seulement sur 127.0.0.1, avec un jeton secret. OFF par défaut.',
-    Btn('Copier la commande', 'outline sm', () => send({ type: 'http_copy' }), 'copy'),
+    named(Btn('Copier la commande', 'outline sm', () => send({ type: 'http_copy' }), 'copy'), 'Copier la commande HTTP'),
     Btn('Nouveau jeton', 'ghost sm', () => Dialog({ title: 'Créer un nouveau jeton ?', body: 'Les clients configurés avec l’ancien jeton seront refusés jusqu’à ce que tu leur donnes le nouveau.', ok: 'Créer', onOk: () => send({ type: 'http_regen' }) }), 'key'));
   const bh = body(ch, true);
   const badge = st === 'listening' ? Badge('ok', 'en écoute', true) : st.startsWith('error') ? Badge('bad', 'erreur', true) : Badge('muted', 'arrêté', true);
