@@ -4,7 +4,7 @@ Every release of PixTray. Built from the commit history with
 [git-cliff](https://git-cliff.org) (`cliff.toml`); the release notes in
 `docs/release-notes/` tell the same story for people.
 
-## Unreleased
+## 0.1.0 (2026-12-06)
 
 ### Features
 
@@ -21,14 +21,27 @@ Every release of PixTray. Built from the commit history with
 - **capture**: Flag protected and blank frames, tone map HDR (C8)
 - **mcp**: Signed bundle links for agents over SSH or remote (B5)
 - **ui**: Light theme, keyboard and screen reader support, full translation (U4)
+- **site**: Static landing page, not published yet (L2)
 
 ### Fixes
 
 - **agent**: UI element cache is Windows-only (macOS/Linux builds)
+- **mcp**: Name stateless clients, cap OCR word boxes, ship an .mcpb bundle
+- **capture**: Detect HDR displays, window DPI scale, distinct button names
+- **studio**: Stylus eraser end erases, tool buttons named for Narrator
 
 ### Documentation
 
 - User guide, generated MCP reference, llms.txt (L1)
+- **launch**: Launch plan and drafts, nothing posted (L3)
+- Manual checks before v0.1.0 (clients, ssh -R, DPI, HDR, full screen, Narrator, stylus)
+- English screenshots for the README and the landing page
+
+### Build and release
+
+- **release**: Draft releases with changelog, SBOM and third-party licenses (P5)
+- **release**: Let cargo-about fetch the crates of other targets
+- V0.1.0 notes and version
 
 ### Maintenance
 
