@@ -539,6 +539,8 @@ view.addEventListener('pointerdown', e => {
   view.setPointerCapture(e.pointerId); closeMenu();
   const [sx, sy] = evPt(e), p = toImg(sx, sy);
   if (e.button === 1 || space || e.button === 2 && false) { drag = { kind: 'pan', sx, sy, px: PX, py: PY }; view.style.cursor = 'grabbing'; return; }
+  // The eraser end of a stylus (button 5) erases whatever the tool.
+  if (e.pointerType === 'pen' && (e.button === 5 || e.buttons & 32)) { drag = { kind: 'erase', snap: clone(doc), n: 0 }; eraseAt(p); return; }
   if (e.button !== 0) return;
   const tol = 6 / Z;
   if (tool === 'select') {
@@ -672,6 +674,8 @@ function renderTools() {
   for (const [id, label, key] of TOOLS) {
     if (id === '-') { t.appendChild(el('hr')); continue; }
     const b = el('button', 'tool'); b.appendChild(I(id)); b.appendChild(el('span', 'k', key)); b.setAttribute('aria-pressed', String(tool === id));
+    // The name is the tool, not the shortcut letter shown on the button.
+    b.setAttribute('aria-label', label);
     b.addEventListener('click', () => setTool(id)); withTip(b, label, key); t.appendChild(b);
   }
 }
@@ -707,7 +711,7 @@ function renderOpts() {
   if (['rect', 'ellipse'].includes(tool)) o.appendChild(Toggle('fill', 'Remplir', v => applySel(x => { if (x.type === 'rect' || x.type === 'ellipse') { if (v) x.style.fill = hex2c(P.color, 70); else delete x.style.fill; } })));
   if (tool === 'rect') o.appendChild(Opt('Coins', ...Range('radius', 0, 40, ' px', v => applySel(x => { if (x.type === 'rect') x.radius = v; }))));
   if (tool === 'arrow') {
-    const s = el('select', 'sel'); [['filled', 'Pointe pleine'], ['outline', 'Pointe ouverte']].forEach(([v, l]) => { const op = el('option', '', l); op.value = v; s.appendChild(op); }); s.value = P.head;
+    const s = el('select', 'sel'); s.setAttribute('aria-label', 'Forme de la pointe'); [['filled', 'Pointe pleine'], ['outline', 'Pointe ouverte']].forEach(([v, l]) => { const op = el('option', '', l); op.value = v; s.appendChild(op); }); s.value = P.head;
     s.addEventListener('change', () => { P.head = s.value; saveP(); applySel(x => { if (x.type === 'arrow') x.head = s.value; }); });
     o.append(Opt('', s), Opt('Courbure', ...Range('bend', -150, 150, '', v => applySel(x => { if (x.type === 'arrow') x.bend = v; }))));
   }

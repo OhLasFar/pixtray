@@ -162,7 +162,7 @@ const EN = {
   // studio
   'Sélection': 'Select', 'Stylo': 'Pen', 'Surligneur': 'Highlighter', 'Gomme': 'Eraser', 'Rectangle': 'Rectangle', 'Ellipse': 'Ellipse', 'Ligne': 'Line',
   'Flèche': 'Arrow', 'Texte': 'Text', 'Étape numérotée': 'Numbered step', 'Flou': 'Blur', 'Pixeliser': 'Pixelate', 'Masquer': 'Redact', 'Recadrer': 'Crop',
-  'Autre couleur': 'Other colour', 'Épaisseur': 'Width', 'Opacité': 'Opacity', 'Remplir': 'Fill', 'Coins': 'Corners', 'Pointe pleine': 'Solid head',
+  'Autre couleur': 'Other colour', 'Épaisseur': 'Width', 'Opacité': 'Opacity', 'Remplir': 'Fill', 'Coins': 'Corners', 'Pointe pleine': 'Solid head', 'Forme de la pointe': 'Arrow head',
   'Pointe ouverte': 'Open head', 'Courbure': 'Curve', 'Gras': 'Bold', 'Bulle': 'Bubble', 'Contour': 'Outline', 'Intensité': 'Strength',
   'Taille des blocs': 'Block size', 'Couleur du masque': 'Mask colour', 'Clique ou glisse sur un objet pour l’effacer': 'Click or drag over an object to erase it',
   'Glisse pour recadrer · Entrée ou relâcher = appliquer · « Plein cadre » pour annuler': 'Drag to crop · Enter or release = apply · “Full frame” to undo',
