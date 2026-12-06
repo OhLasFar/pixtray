@@ -31,6 +31,16 @@ pub struct PixServer {
     poller: Arc<std::sync::atomic::AtomicBool>,
 }
 
+/// Who is calling: the `initialize` client info, or (stateless MCP,
+/// 2026-07-28) the `io.modelcontextprotocol/clientInfo` of the request
+/// `_meta`. Policy and audit key on this name.
+fn client_of(context: &RequestContext<RoleServer>) -> (String, String) {
+    context.client_info().map_or_else(
+        || ("mcp-client".to_string(), String::new()),
+        |c| (c.name, c.version),
+    )
+}
+
 impl PixServer {
     /// Wrap an open IPC connection to the app.
     pub fn new(conn: Connection) -> Self {
@@ -69,10 +79,7 @@ impl PixServer {
         op: &str,
         args: Value,
     ) -> Result<Value, McpError> {
-        let (client, version) = context.peer.peer_info().map_or_else(
-            || ("mcp-client".to_string(), String::new()),
-            |p| (p.client_info.name.clone(), p.client_info.version.clone()),
-        );
+        let (client, version) = client_of(context);
         let params = json!({"client": client, "client_version": version, "tool": op, "args": args});
         self.ipc("mcp.call", params).await.map_err(|(code, msg)| {
             if code == "NOT_FOUND" {
@@ -416,10 +423,7 @@ impl ServerHandler for PixServer {
         if !tools::all().iter().any(|t| t.name == name) {
             return Ok(error_result("NOT_FOUND", &format!("unknown tool {name}")).into());
         }
-        let (client, version) = context.peer.peer_info().map_or_else(
-            || ("mcp-client".to_string(), String::new()),
-            |p| (p.client_info.name.clone(), p.client_info.version.clone()),
-        );
+        let (client, version) = client_of(&context);
         let params = json!({
             "client": client,
             "client_version": version,

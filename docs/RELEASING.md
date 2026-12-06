@@ -35,6 +35,7 @@ releases.
 | `pixtray-vX.Y.Z-windows-x64.zip` | Portable zip: exe, LICENSE, README, SECURITY, CHANGELOG, NOTES, third-party licenses, OFL |
 | `THIRD_PARTY_LICENSES.html` | Every crate in the binary and its license (`cargo about`, `about.toml`) |
 | `pixtray-vX.Y.Z.cdx.json` | SBOM, CycloneDX 1.5 (`cargo cyclonedx`) |
+| `pixtray-mcp-vX.Y.Z-windows-x64.mcpb` | MCP bundle for Claude Desktop and the MCP registry (`scripts/mcpb.ps1`: manifest, exe, icon; tools from the schema snapshot) |
 | `SHA256SUMS.txt` | SHA-256 of every file above (read by the auto-update) |
 
 The notes are `docs/release-notes/vX.Y.Z.md` followed by every commit
@@ -53,3 +54,11 @@ anyway") and the notes say so. To sign, add two repository secrets:
 `WINDOWS_SIGN_PFX_BASE64` (the `.pfx`, base64) and
 `WINDOWS_SIGN_PASSWORD`. `scripts/sign.ps1` then signs and verifies the
 exe and the installer with a SHA-256 timestamp.
+
+## MCP registry
+
+After Publish, `docs/launch/server.json` goes to the registry: set the
+version, the `.mcpb` URL and its `fileSha256` (from `SHA256SUMS.txt`),
+then `mcp-publisher login github` and `mcp-publisher publish`. Check a
+bundle locally with
+`npx @anthropic-ai/mcpb validate manifest.json` (unzip it first).

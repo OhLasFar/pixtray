@@ -492,7 +492,7 @@ pub fn all() -> Vec<ToolDef> {
         ToolDef {
             name: "ocr",
             title: "Read the text on screen",
-            description: "The text of a capture, or of a fresh capture of target, with line boxes (and word boxes with include_words). Much cheaper than an image when you only need to read. Runs locally with Windows OCR; secrets are masked. lang: auto (the user's languages) or a tag such as en, fr, en-US; a language that is not installed returns OCR_LANGUAGE_MISSING with how to add it. Boxes are in capture pixels; with target, origin maps them to the screen.",
+            description: "The text of a capture, or of a fresh capture of target, with line boxes (and word boxes with include_words, at most max_words of them: words_truncated says when more were found; on a busy full screen, target a window or a region instead). Much cheaper than an image when you only need to read. Runs locally with Windows OCR; secrets are masked. lang: auto (the user's languages) or a tag such as en, fr, en-US; a language that is not installed returns OCR_LANGUAGE_MISSING with how to add it. Boxes are in capture pixels; with target, origin maps them to the screen.",
             input: obj(
                 json!({
                     "capture_id": {"type": "string"},
@@ -506,7 +506,8 @@ pub fn all() -> Vec<ToolDef> {
                         ]
                     },
                     "lang": {"type": "string", "default": "auto"},
-                    "include_words": {"type": "boolean", "default": false}
+                    "include_words": {"type": "boolean", "default": false},
+                    "max_words": {"type": "integer", "default": 300, "minimum": 1, "maximum": 2000}
                 }),
                 &[],
             ),
@@ -516,6 +517,7 @@ pub fn all() -> Vec<ToolDef> {
                 "text": {"type": "string"},
                 "lines": {"type": "array", "items": {"type": "object", "properties": {"text": {"type": "string"}, "bbox": rect_schema()}}},
                 "words": {"type": "array", "items": {"type": "object", "properties": {"text": {"type": "string"}, "bbox": rect_schema()}}},
+                "words_truncated": {"type": "boolean"},
                 "masked": {"type": "integer"},
                 "origin": {"type": "object"}
             }, "required": ["text", "lines"]})),

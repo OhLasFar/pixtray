@@ -12,8 +12,8 @@ posts it himself. Order matters: each step links to the previous one.
 - [ ] Screenshots in English (README, landing).
 - [ ] Competition re-scan the same week (see below), comparison table
       re-checked.
-- [ ] `.mcpb` bundle for the registry (see "MCP registry"): one more
-      release asset.
+- [x] `.mcpb` bundle for the registry: built by the release workflow
+      (`scripts/mcpb.ps1`, validated with `@anthropic-ai/mcpb`).
 - [ ] Manual checks done: HDR screen, a game in exclusive full screen,
       a real `ssh -R`, Narrator, 150 % / 200 % DPI.
 
@@ -30,9 +30,8 @@ off by default), privacy, installer + portable, SBOM and checksums.
 
 `server.json` in this folder. Steps:
 
-1. Build `pixtray-mcp-v0.1.0-windows-x64.mcpb` (an MCP bundle:
-   `manifest.json` with `server.type = "binary"` and `pixtray.exe` in
-   `server/`, run as `pixtray.exe mcp`) and attach it to the release.
+1. `pixtray-mcp-v0.1.0-windows-x64.mcpb` is already in the release
+   (manifest 0.3, `server.type = "binary"`, `server/pixtray.exe mcp`).
    The registry requires "mcp" in the URL, which the file name has.
 2. Fill `fileSha256` from `SHA256SUMS.txt`.
 3. `mcp-publisher login github` (as OhLasFar, namespace

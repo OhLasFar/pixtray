@@ -553,13 +553,14 @@ Example `tools/call` params:
 
 **Read the text on screen** · read-only
 
-The text of a capture, or of a fresh capture of target, with line boxes (and word boxes with include_words). Much cheaper than an image when you only need to read. Runs locally with Windows OCR; secrets are masked. lang: auto (the user's languages) or a tag such as en, fr, en-US; a language that is not installed returns OCR_LANGUAGE_MISSING with how to add it. Boxes are in capture pixels; with target, origin maps them to the screen.
+The text of a capture, or of a fresh capture of target, with line boxes (and word boxes with include_words, at most max_words of them: words_truncated says when more were found; on a busy full screen, target a window or a region instead). Much cheaper than an image when you only need to read. Runs locally with Windows OCR; secrets are masked. lang: auto (the user's languages) or a tag such as en, fr, en-US; a language that is not installed returns OCR_LANGUAGE_MISSING with how to add it. Boxes are in capture pixels; with target, origin maps them to the screen.
 
 | Argument | Type | Default | Details |
 |---|---|---|---|
 | `capture_id` | string |  |  |
 | `include_words` | boolean | `false` |  |
 | `lang` | string | `"auto"` |  |
+| `max_words` | integer | `300` | 1 to 2000. |
 | `target` | object (see shapes) |  | Capture this first (same shapes as capture). `type`: `screen`, `region`, `window`, `focused_window`. |
 
 Example `tools/call` params:
@@ -576,7 +577,7 @@ Example `tools/call` params:
 }
 ```
 
-`structuredContent`: `capture_id`, `h`, `lines`, `masked`, `origin`, `text`, `w`, `words`.
+`structuredContent`: `capture_id`, `h`, `lines`, `masked`, `origin`, `text`, `w`, `words`, `words_truncated`.
 
 ## `start_recording`
 

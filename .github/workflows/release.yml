@@ -110,6 +110,10 @@ jobs:
           Compress-Archive -Path "dist/$name/*" -DestinationPath "dist/$name.zip"
           Copy-Item target/release/pixtray.exe "dist/pixtray.exe"
 
+          # MCP bundle for Claude Desktop and the MCP registry ("mcp" must
+          # be in the file name for the registry).
+          ./scripts/mcpb.ps1 -Exe target/release/pixtray.exe -Version $tag.TrimStart('v') -Out "dist/pixtray-mcp-$tag-windows-x64.mcpb"
+
           # Per-user installer (P1), Inno Setup.
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) {

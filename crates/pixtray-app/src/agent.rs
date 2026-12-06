@@ -88,6 +88,9 @@ struct Trace {
     redactions: u32,
 }
 
+/// Default cap on OCR word boxes in one answer (`max_words`).
+const OCR_MAX_WORDS: usize = 300;
+
 impl Agents {
     /// Build the hub over the live config and data root.
     pub fn new(cfg: Arc<ConfigHandle>, root: &Path) -> Self {
@@ -2558,6 +2561,15 @@ impl Agents {
             .get("include_words")
             .and_then(Value::as_bool)
             .unwrap_or(false);
+        // Word boxes are about 60 bytes each: a busy full screen gives
+        // thousands, more than clients accept in one tool result.
+        let max_words = args
+            .get("max_words")
+            .and_then(Value::as_u64)
+            .map_or(OCR_MAX_WORDS, |n| {
+                usize::try_from(n.clamp(1, 2000)).unwrap_or(OCR_MAX_WORDS)
+            });
+        let mut words_truncated = false;
         let bbox = |b: &pixtray_security::BoxF| json!({"x": b.x.round(), "y": b.y.round(), "w": b.w.round(), "h": b.h.round()});
         let mut masked = 0u32;
         let mut text = String::new();
@@ -2580,7 +2592,11 @@ impl Agents {
             masked += u32::try_from(kinds.len()).unwrap_or(0);
             if include_words {
                 for (w, shown) in l.words.iter().zip(&words) {
-                    out_words.push(json!({"text": shown, "bbox": bbox(&w.rect)}));
+                    if out_words.len() < max_words {
+                        out_words.push(json!({"text": shown, "bbox": bbox(&w.rect)}));
+                    } else {
+                        words_truncated = true;
+                    }
                 }
             }
             out_lines.push(json!({"text": line_text, "bbox": bbox(&l.bbox())}));
@@ -2603,6 +2619,7 @@ impl Agents {
         });
         if include_words {
             sc["words"] = json!(out_words);
+            sc["words_truncated"] = json!(words_truncated);
         }
         if let Some(o) = origin {
             sc["origin"] = o;

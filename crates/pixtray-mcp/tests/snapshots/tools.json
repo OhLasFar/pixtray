@@ -1557,6 +1557,12 @@
             "default": "auto",
             "type": "string"
           },
+          "max_words": {
+            "default": 300,
+            "maximum": 2000,
+            "minimum": 1,
+            "type": "integer"
+          },
           "target": {
             "description": "Capture this first (same shapes as capture).",
             "oneOf": [
@@ -1731,6 +1737,9 @@
               "type": "object"
             },
             "type": "array"
+          },
+          "words_truncated": {
+            "type": "boolean"
           }
         },
         "required": [
