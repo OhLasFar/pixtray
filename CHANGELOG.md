@@ -4,6 +4,28 @@ Every release of PixTray. Built from the commit history with
 [git-cliff](https://git-cliff.org) (`cliff.toml`); the release notes in
 `docs/release-notes/` tell the same story for people.
 
+## 0.1.2 (2026-12-08)
+
+### Features
+
+- **release**: Signed updates, hardened CI, tested MSRV, weekly fuzzing
+- **agents**: Clear permission prompts, readable permanent permissions
+- **agents**: Permission prompt in PixTray's own style
+
+### Fixes
+
+- **mcp**: Agent-reported protocol bugs, bug reports name the agent and model
+- **security**: One access checkpoint for everything agents read
+- Robustness findings of the 0.1.1 audit
+
+### Documentation
+
+- Guarantees that match the code; clippy fixes for the new MSRV
+
+### Build and release
+
+- Rustfmt, and fuzz on the gnu target
+
 ## 0.1.1 (2026-12-08)
 
 ### Fixes
@@ -20,6 +42,10 @@ Every release of PixTray. Built from the commit history with
 
 - **launch**: V0.1.0 published, registry .mcpb sha256
 - **launch**: PixTray 0.1.0 published to the MCP registry
+
+### Build and release
+
+- V0.1.1
 
 ## 0.1.0 (2026-12-08)
 
