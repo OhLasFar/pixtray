@@ -511,11 +511,17 @@ fn backup_aside(path: &Path) -> Result<PathBuf> {
 
 /// Write `contents` to `path` via a temp file + rename.
 fn write_atomic(path: &Path, contents: &str) -> Result<()> {
+    // A unique temp name: two writers never share it (ROB-03).
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)
             .map_err(|e| Error::Config(format!("create {}: {e}", dir.display())))?;
     }
-    let tmp = path.with_extension("toml.tmp");
+    let tmp = path.with_extension(format!(
+        "toml.{}-{}.tmp",
+        std::process::id(),
+        N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
     std::fs::write(&tmp, contents)
         .map_err(|e| Error::Config(format!("write {}: {e}", tmp.display())))?;
     std::fs::rename(&tmp, path)
@@ -583,14 +589,39 @@ impl ConfigHandle {
     /// Persist a modified config and adopt it immediately.
     pub fn save(&self, cfg: &Config) -> Result<()> {
         cfg.validate()?;
-        write_atomic(&self.path, &cfg.to_toml()?)?;
+        // Saves are serialised under the state lock (ROB-03).
         let mut st = match self.state.lock() {
             Ok(g) => g,
             Err(p) => p.into_inner(),
         };
+        write_atomic(&self.path, &cfg.to_toml()?)?;
         st.cfg = cfg.clone();
         st.mtime = file_mtime(&self.path);
         Ok(())
+    }
+
+    /// Read-modify-write in one step: `f` changes the config as it is on
+    /// disk now, so a concurrent change (Settings, another thread) is not
+    /// lost (ROB-03). Returns the saved config.
+    pub fn update(&self, f: impl FnOnce(&mut Config)) -> Result<Config> {
+        let mut st = match self.state.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        };
+        let disk = file_mtime(&self.path);
+        if disk.is_some()
+            && disk != st.mtime
+            && let Ok((fresh, _)) = load_or_create(&self.path)
+        {
+            st.cfg = fresh;
+        }
+        let mut cfg = st.cfg.clone();
+        f(&mut cfg);
+        cfg.validate()?;
+        write_atomic(&self.path, &cfg.to_toml()?)?;
+        st.cfg = cfg.clone();
+        st.mtime = file_mtime(&self.path);
+        Ok(cfg)
     }
 
     /// Take the pending recovery notice (corruption/foreign version seen

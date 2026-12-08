@@ -208,8 +208,12 @@ pub fn call_streaming(
 }
 
 fn write_frame(stream: &mut impl Write, payload: &[u8]) -> Result<()> {
-    let len =
-        u32::try_from(payload.len()).map_err(|_| Error::Decode("frame too large".to_string()))?;
+    // Same limit as the reader: never send what the other side drops
+    // (ROB-01).
+    let len = u32::try_from(payload.len())
+        .ok()
+        .filter(|l| *l <= MAX_FRAME_BYTES)
+        .ok_or_else(|| Error::Decode(format!("frame exceeds {MAX_FRAME_BYTES} bytes")))?;
     stream.write_all(&len.to_le_bytes())?;
     stream.write_all(payload)?;
     stream.flush()?;

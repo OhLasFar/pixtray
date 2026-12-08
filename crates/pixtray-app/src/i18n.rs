@@ -506,6 +506,10 @@ const FR: &[(&str, &str)] = &[
     ("Cleanup: {}, {} MB freed", "Nettoyage : {}, {} Mo libérés"),
     ("Cleanup failed: {}", "Nettoyage impossible : {}"),
     (
+        " ({} file(s) in use could not be deleted)",
+        " ({} fichier(s) en cours d’utilisation n’ont pas pu être supprimés)",
+    ),
+    (
         "Downloading and installing… PixTray restarts by itself.",
         "Téléchargement et installation… PixTray redémarre tout seul.",
     ),

@@ -19,6 +19,7 @@ pub mod mcp_http;
 pub mod overlay;
 pub mod pin;
 pub mod recorder;
+pub mod retention;
 pub mod script;
 pub mod settings;
 pub mod studio;
@@ -166,6 +167,7 @@ pub fn run() -> Result<()> {
     let cfg = std::sync::Arc::new(cfg);
     // M1-M7 + S2-S5: every agent tool call is executed by this hub.
     agent::install(std::sync::Arc::new(agent::Agents::new(cfg.clone(), &root)));
+    retention::start(root.clone(), cfg.clone());
     // U3: read the text of captures in the background for search.
     #[cfg(target_os = "windows")]
     text_index::spawn(cfg.clone(), root.clone());
@@ -330,14 +332,24 @@ fn run_tray(cfg: &pixtray_core::ConfigHandle) -> Result<()> {
 /// session is over and its recordings are stopped (issue #7). Per-request
 /// connections (CLI, HTTP bundle links) never bind.
 fn serve_ipc(listener: &pixtray_ipc::Listener, cfg: &std::sync::Arc<pixtray_core::ConfigHandle>) {
+    // One thread per connection, at most this many at once (ROB-02).
+    const MAX_CONNECTIONS: usize = 64;
+    let live = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let mut next: u64 = 0;
     loop {
         match listener.accept() {
             Ok((stream, peer)) => {
+                if live.load(std::sync::atomic::Ordering::SeqCst) >= MAX_CONNECTIONS {
+                    tracing::warn!(peer = %peer, "ipc: too many connections, refusing one");
+                    drop(stream);
+                    continue;
+                }
                 tracing::info!(peer = %peer, "ipc client accepted");
                 next += 1;
                 let conn = next;
                 let cfg = std::sync::Arc::clone(cfg);
+                let live = std::sync::Arc::clone(&live);
+                live.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 std::thread::spawn(move || {
                     agent::set_connection(conn);
                     let bound = std::cell::Cell::new(false);
@@ -355,6 +367,7 @@ fn serve_ipc(listener: &pixtray_ipc::Listener, cfg: &std::sync::Arc<pixtray_core
                             h.forget_connection(conn);
                         }
                     }
+                    live.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
                 });
             }
             Err(e) => {

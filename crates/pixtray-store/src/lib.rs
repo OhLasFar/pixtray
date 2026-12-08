@@ -424,6 +424,12 @@ impl Store {
         tx.commit().map_err(map_db_err)?;
         // Rows are gone; unlink files best-effort, root-scoped.
         let unlink_failures = unlink_files(&self.root, &paths);
+        // Only what really left the disk counts as freed (ROB-05).
+        for (_, path, size) in &victims {
+            if unlink_failures.contains(&self.root.join(path)) {
+                freed = freed.saturating_sub(u64::try_from(size.unwrap_or(0)).unwrap_or(0));
+            }
+        }
         Ok(PurgeReport {
             deleted_ids: ids,
             freed_bytes: freed,

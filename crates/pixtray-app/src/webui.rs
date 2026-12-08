@@ -746,23 +746,24 @@ fn handle(app: &App, msg: Msg) {
             }
         }
         Msg::Purge => {
-            let st = app.handle.get().storage;
-            let policy = pixtray_store::RetentionPolicy {
-                max_age: (st.retention_days > 0)
-                    .then(|| std::time::Duration::from_secs(u64::from(st.retention_days) * 86_400)),
-                max_total_bytes: (st.retention_max_bytes > 0).then_some(st.retention_max_bytes),
-            };
+            let policy = crate::retention::policy(&app.handle.get());
             match app.store.purge(&policy) {
-                Ok(r) => gallery_changed(
-                    app,
-                    &crate::i18n::tf(
+                Ok(r) => {
+                    let mut msg = crate::i18n::tf(
                         "Cleanup: {}, {} MB freed",
                         &[
                             &plural(r.deleted_ids.len(), "capture", "captures"),
                             &(r.freed_bytes / 1_048_576),
                         ],
-                    ),
-                ),
+                    );
+                    if !r.unlink_failures.is_empty() {
+                        msg.push_str(&crate::i18n::tf(
+                            " ({} file(s) in use could not be deleted)",
+                            &[&r.unlink_failures.len()],
+                        ));
+                    }
+                    gallery_changed(app, &msg);
+                }
                 Err(e) => toast(false, &crate::i18n::tf("Cleanup failed: {}", &[&e])),
             }
         }

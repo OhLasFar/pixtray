@@ -93,6 +93,9 @@ pub struct Agents {
     clients: Mutex<HashSet<String>>,
     capture_lock: Mutex<()>,
     recordings: Mutex<std::collections::HashMap<String, AgentRec>>,
+    /// Held from the BUSY check until the new recording is registered, so
+    /// two simultaneous starts cannot both pass (ROB-03).
+    starting: std::sync::atomic::AtomicBool,
     #[cfg(target_os = "windows")]
     ui_cache: Mutex<std::collections::HashMap<String, UiCache>>,
 }
@@ -128,6 +131,7 @@ impl Agents {
             clients: Mutex::new(HashSet::new()),
             capture_lock: Mutex::new(()),
             recordings: Mutex::new(std::collections::HashMap::new()),
+            starting: std::sync::atomic::AtomicBool::new(false),
             #[cfg(target_os = "windows")]
             ui_cache: Mutex::new(std::collections::HashMap::new()),
         }
@@ -146,9 +150,11 @@ impl Agents {
     /// Kill switch / re-enable (S4): persisted to `config.toml`, effective
     /// for the very next call (config is re-read on every call).
     pub fn set_enabled(&self, on: bool) -> Result<(), String> {
-        let mut c = self.cfg.get();
-        c.mcp.enabled = on;
-        let saved = self.cfg.save(&c).map_err(|e| e.to_string());
+        let saved = self
+            .cfg
+            .update(|c| c.mcp.enabled = on)
+            .map(|_| ())
+            .map_err(|e| e.to_string());
         if !on {
             // The kill switch also ends what already started (SEC-07).
             self.stop_all_recordings();
@@ -230,7 +236,9 @@ impl Agents {
             client_version: version.clone(),
             ..Trace::default()
         };
-        let res = self.dispatch(&client, &tool, &args, &mut trace);
+        let res = self
+            .dispatch(&client, &tool, &args, &mut trace)
+            .map(fit_budget);
         let (result, bytes) = match &res {
             Ok(v) => ("ok".to_string(), v.to_string().len() as u64),
             Err(e) => (e.code.to_string(), 0),
@@ -309,11 +317,11 @@ impl Agents {
     }
 
     fn remember_always(&self, key: &str) {
-        let mut c = self.cfg.get();
-        if !c.security.confirm.always.iter().any(|a| a == key) {
-            c.security.confirm.always.push(key.to_string());
-            let _ = self.cfg.save(&c);
-        }
+        let _ = self.cfg.update(|c| {
+            if !c.security.confirm.always.iter().any(|a| a == key) {
+                c.security.confirm.always.push(key.to_string());
+            }
+        });
     }
 
     /// Ask the user (S4). `key` identifies the rule for "always".
@@ -689,18 +697,7 @@ impl Agents {
                 (CaptureTarget::Display(d.id.clone()), None, Some(d))
             }
             "region" => {
-                let g = |k: &str| target.get(k).and_then(Value::as_i64).unwrap_or(0);
-                let (mut x, mut y, w, h) = (g("x"), g("y"), g("w"), g("h"));
-                if w <= 0 || h <= 0 {
-                    return Err(err("INVALID_ARGUMENT", "region needs w > 0 and h > 0"));
-                }
-                if let Some(id) = target.get("display_id").and_then(Value::as_str) {
-                    let d = pick_display(&displays, Some(id))?;
-                    x += i64::from(d.bounds_physical.left);
-                    y += i64::from(d.bounds_physical.top);
-                }
-                let c = |v: i64| i32::try_from(v).unwrap_or(i32::MAX);
-                let r = Rect::new(c(x), c(y), c(x + w), c(y + h));
+                let r = region_rect(&target, &displays)?;
                 if !displays
                     .iter()
                     .any(|d| d.bounds_physical.intersection(&r).is_some())
@@ -935,8 +932,9 @@ impl Agents {
                 "bounds": rect_json(&w.bounds),
             })
         });
+        // A capture that cannot be catalogued is removed and reported,
+        // never handed out under an id no tool can find (ROB-05).
         let store_id = pixtray_store::Store::open(&self.root)
-            .ok()
             .and_then(|s| {
                 s.insert_capture(&pixtray_store::NewCapture {
                     kind: pixtray_store::CaptureKind::Image,
@@ -956,9 +954,16 @@ impl Agents {
                     size_bytes: Some(png.len() as u64),
                     ..Default::default()
                 })
-                .ok()
             })
-            .unwrap_or(capture_id);
+            .map_err(|e| {
+                let _ = std::fs::remove_file(&path);
+                err(
+                    "INTERNAL",
+                    format!(
+                        "the capture could not be added to the catalogue ({e}); nothing was kept"
+                    ),
+                )
+            })?;
 
         // --- optional bundle append ---
         let mut bundle_id = None;
@@ -2253,21 +2258,8 @@ impl Agents {
                 (d.bounds_physical, format!("screen {}", d.name))
             }
             "region" => {
-                let g = |k: &str| target.get(k).and_then(Value::as_i64).unwrap_or(0);
-                let (mut x, mut y, w, h) = (g("x"), g("y"), g("w"), g("h"));
-                if w <= 0 || h <= 0 {
-                    return Err(err("INVALID_ARGUMENT", "region needs w > 0 and h > 0"));
-                }
-                if let Some(id) = target.get("display_id").and_then(Value::as_str) {
-                    let d = pick_display(&displays, Some(id))?;
-                    x += i64::from(d.bounds_physical.left);
-                    y += i64::from(d.bounds_physical.top);
-                }
-                let c = |v: i64| i32::try_from(v).unwrap_or(i32::MAX);
-                (
-                    Rect::new(c(x), c(y), c(x + w), c(y + h)),
-                    format!("region {w}x{h}"),
-                )
+                let r = region_rect(target, &displays)?;
+                (r, format!("region {}x{}", r.width(), r.height()))
             }
             "window" | "focused_window" => {
                 let t = if kind == "window" {
@@ -2334,7 +2326,24 @@ impl Agents {
         args: &Value,
         tr: &mut Trace,
     ) -> ToolResult {
+        struct Slot<'a>(&'a std::sync::atomic::AtomicBool);
+        impl Drop for Slot<'_> {
+            fn drop(&mut self) {
+                self.0.store(false, Ordering::SeqCst);
+            }
+        }
         self.rate_check(client, cfg)?;
+        if self
+            .starting
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .is_err()
+        {
+            return Err(err(
+                "BUSY",
+                "another recording is starting; call stop_recording first",
+            ));
+        }
+        let _slot = Slot(&self.starting);
         if let Ok(mut recs) = self.recordings.lock() {
             recs.retain(|_, r| r.started.elapsed() < Duration::from_secs(3600));
             if recs
@@ -3847,6 +3856,39 @@ fn agent_shape(
 
 // ----- free helpers -----------------------------------------------------
 
+/// Largest answer sent back over IPC: under the 8 MiB frame limit, with
+/// room for the JSON envelope (ROB-01).
+const ANSWER_BUDGET: usize = 7 * 1024 * 1024;
+
+/// Drop trailing images until the answer fits [`ANSWER_BUDGET`], and say
+/// so, instead of sending a frame the helper would refuse.
+fn fit_budget(mut v: Value) -> Value {
+    let size = |v: &Value| serde_json::to_vec(v).map_or(usize::MAX, |b| b.len());
+    let mut dropped = 0usize;
+    while size(&v) > ANSWER_BUDGET {
+        let popped = v
+            .get_mut("images")
+            .and_then(Value::as_array_mut)
+            .and_then(Vec::pop);
+        if popped.is_none() {
+            break;
+        }
+        dropped += 1;
+    }
+    if dropped > 0 {
+        let note = format!(
+            " ({dropped} image(s) left out: the answer was too large; ask for fewer or smaller images)"
+        );
+        if let Some(t) = v.get("text").and_then(Value::as_str) {
+            v["text"] = json!(format!("{t}{note}"));
+        }
+        if let Some(s) = v.get_mut("structured").and_then(Value::as_object_mut) {
+            s.insert("images_omitted".into(), json!(dropped));
+        }
+    }
+    v
+}
+
 fn answer(text: String, structured: Value, images: Vec<Value>, links: Vec<Value>) -> Value {
     json!({"text": text, "structured": structured, "images": images, "links": links, "is_error": false})
 }
@@ -3969,6 +4011,39 @@ fn parse_hwnd(s: &str) -> Result<u64, ToolError> {
         t.parse::<u64>()
     };
     r.map_err(|_| err("INVALID_ARGUMENT", format!("bad window_id {s:?}")))
+}
+
+/// A `region` target as a screen rectangle, checked before any
+/// arithmetic (ROB-04): coordinates within the virtual-screen range,
+/// sides from 1 to 32768 px, no overflow, and the result is refused
+/// rather than silently clamped.
+fn region_rect(target: &Value, displays: &[Display]) -> Result<Rect, ToolError> {
+    const COORD: i64 = 1 << 20;
+    const SIDE: i64 = 32_768;
+    let g = |k: &str| -> Result<i64, ToolError> {
+        target
+            .get(k)
+            .and_then(Value::as_i64)
+            .ok_or_else(|| err("INVALID_ARGUMENT", format!("region needs an integer {k}")))
+    };
+    let (mut x, mut y, w, h) = (g("x")?, g("y")?, g("w")?, g("h")?);
+    if !(1..=SIDE).contains(&w) || !(1..=SIDE).contains(&h) {
+        return Err(err(
+            "INVALID_ARGUMENT",
+            format!("region w and h must be 1 to {SIDE}"),
+        ));
+    }
+    if !(-COORD..=COORD).contains(&x) || !(-COORD..=COORD).contains(&y) {
+        return Err(err("INVALID_ARGUMENT", "region x/y are out of range"));
+    }
+    if let Some(id) = target.get("display_id").and_then(Value::as_str) {
+        let d = pick_display(displays, Some(id))?;
+        x += i64::from(d.bounds_physical.left);
+        y += i64::from(d.bounds_physical.top);
+    }
+    let c =
+        |v: i64| i32::try_from(v).map_err(|_| err("INVALID_ARGUMENT", "region is out of range"));
+    Ok(Rect::new(c(x)?, c(y)?, c(x + w)?, c(y + h)?))
 }
 
 fn pick_display(displays: &[Display], id: Option<&str>) -> Result<Display, ToolError> {
@@ -4305,6 +4380,48 @@ fn draw_grid(img: &mut Image, step: u32) {
         y += 100;
     }
     *img = Image::from_pixmap(&pm);
+}
+
+#[cfg(test)]
+mod budget_tests {
+    use super::*;
+
+    #[test]
+    fn extreme_regions_are_refused_not_clamped() {
+        let d: Vec<Display> = Vec::new();
+        for t in [
+            json!({"type": "region", "x": i64::MAX, "y": 0, "w": 10, "h": 10}),
+            json!({"type": "region", "x": 0, "y": 0, "w": 0, "h": 10}),
+            json!({"type": "region", "x": 0, "y": 0, "w": 100_000, "h": 10}),
+            json!({"type": "region", "x": -5_000_000, "y": 0, "w": 10, "h": 10}),
+            json!({"type": "region", "x": "1", "y": 0, "w": 10, "h": 10}),
+        ] {
+            assert!(region_rect(&t, &d).is_err(), "{t}");
+        }
+        let r = region_rect(
+            &json!({"type": "region", "x": -1920, "y": 0, "w": 800, "h": 600}),
+            &d,
+        )
+        .expect("ok");
+        assert_eq!((r.left, r.right), (-1920, -1120));
+    }
+
+    #[test]
+    fn answers_are_cut_to_the_ipc_budget() {
+        let big = "A".repeat(2 * 1024 * 1024);
+        let imgs: Vec<Value> = (0..6)
+            .map(|_| json!({"data": big, "mime": "image/webp"}))
+            .collect();
+        let v = fit_budget(answer(
+            "6 capture(s)".into(),
+            json!({"items": []}),
+            imgs,
+            vec![],
+        ));
+        assert!(serde_json::to_vec(&v).expect("json").len() <= ANSWER_BUDGET);
+        assert_eq!(v["structured"]["images_omitted"], json!(3));
+        assert!(v["text"].as_str().is_some_and(|t| t.contains("left out")));
+    }
 }
 
 #[cfg(test)]

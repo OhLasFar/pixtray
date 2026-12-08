@@ -195,6 +195,16 @@ impl Bundle {
         bytes: &[u8],
         annotations: Vec<Annotation>,
     ) -> Result<bool, String> {
+        self.locked(|b| b.set_annotated_now(original, annotated, bytes, annotations))
+    }
+
+    fn set_annotated_now(
+        &mut self,
+        original: &str,
+        annotated: &str,
+        bytes: &[u8],
+        annotations: Vec<Annotation>,
+    ) -> Result<bool, String> {
         let Some(item) = self.manifest.items.iter_mut().find(|i| {
             i.file.eq_ignore_ascii_case(original)
                 || i.original
@@ -246,6 +256,10 @@ impl Bundle {
     /// Keep only the last `n` items (a rotating "watch" bundle, M13);
     /// older files are deleted.
     pub fn retain_last(&mut self, n: usize) -> Result<usize, String> {
+        self.locked(|b| b.retain_last_now(n))
+    }
+
+    fn retain_last_now(&mut self, n: usize) -> Result<usize, String> {
         let len = self.manifest.items.len();
         if len <= n {
             return Ok(0);
@@ -261,7 +275,11 @@ impl Bundle {
         Ok(old.len())
     }
 
-    pub fn add_item(&mut self, png: &[u8], mut item: Item) -> Result<(), String> {
+    pub fn add_item(&mut self, png: &[u8], item: Item) -> Result<(), String> {
+        self.locked(|b| b.add_item_now(png, item))
+    }
+
+    fn add_item_now(&mut self, png: &[u8], mut item: Item) -> Result<(), String> {
         item.file = format!("cap-{:04}.png", self.next_number());
         item.sha256 = Some(sha256_hex(png));
         std::fs::write(self.dir.join(&item.file), png).map_err(|e| e.to_string())?;
@@ -271,7 +289,11 @@ impl Bundle {
 
     /// Append an already-encoded image with its own extension (`png`,
     /// `jpg`, `webp`); returns the item file name.
-    pub fn add_encoded(
+    pub fn add_encoded(&mut self, bytes: &[u8], ext: &str, item: Item) -> Result<String, String> {
+        self.locked(|b| b.add_encoded_now(bytes, ext, item))
+    }
+
+    fn add_encoded_now(
         &mut self,
         bytes: &[u8],
         ext: &str,
@@ -288,18 +310,78 @@ impl Bundle {
 
     /// Mark sealed and rewrite the manifest.
     pub fn seal(&mut self) -> Result<PathBuf, String> {
-        self.manifest.sealed = true;
-        self.write_manifest()?;
-        Ok(self.dir.clone())
+        self.locked(|b| {
+            b.manifest.sealed = true;
+            b.write_manifest()?;
+            Ok(b.dir.clone())
+        })
+    }
+
+    /// Run a change under the bundle's lock file, on the manifest as it
+    /// is on disk now: two writers (tray, CLI, an agent) adding at once
+    /// both land, with distinct file numbers (ROB-03).
+    fn locked<T>(&mut self, f: impl FnOnce(&mut Self) -> Result<T, String>) -> Result<T, String> {
+        let _lock = DirLock::take(&self.dir)?;
+        if let Ok(fresh) = Self::open(&self.dir) {
+            self.manifest = fresh.manifest;
+        }
+        f(self)
     }
 
     /// Write the manifest atomically (temp file + rename) so a reader
     /// (MCP `bundle_get`) never sees a half-written file.
     fn write_manifest(&self) -> Result<(), String> {
+        static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let json = serde_json::to_vec_pretty(&self.manifest).map_err(|e| e.to_string())?;
-        let tmp = self.dir.join("manifest.json.tmp");
+        let tmp = self.dir.join(format!(
+            "manifest.json.{}-{}.tmp",
+            std::process::id(),
+            N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
         std::fs::write(&tmp, json).map_err(|e| e.to_string())?;
         std::fs::rename(&tmp, self.dir.join("manifest.json")).map_err(|e| e.to_string())
+    }
+}
+
+/// `<bundle>/.lock`, held while a writer changes the bundle; removed on
+/// drop. A lock older than 10 s is a crashed writer's and is taken over.
+struct DirLock(PathBuf);
+
+impl DirLock {
+    fn take(dir: &Path) -> Result<Self, String> {
+        let p = dir.join(".lock");
+        let start = std::time::Instant::now();
+        loop {
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&p)
+            {
+                Ok(_) => return Ok(Self(p)),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    let stale = std::fs::metadata(&p)
+                        .and_then(|m| m.modified())
+                        .ok()
+                        .and_then(|t| t.elapsed().ok())
+                        .is_some_and(|age| age > std::time::Duration::from_secs(10));
+                    if stale {
+                        let _ = std::fs::remove_file(&p);
+                        continue;
+                    }
+                    if start.elapsed() > std::time::Duration::from_secs(5) {
+                        return Err("the bundle is busy (another writer holds it)".into());
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(15));
+                }
+                Err(e) => return Err(format!("bundle lock: {e}")),
+            }
+        }
+    }
+}
+
+impl Drop for DirLock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
     }
 }
 
@@ -365,6 +447,37 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
         let _ = write!(s, "{b:02x}");
         s
     })
+}
+
+#[cfg(test)]
+mod race_tests {
+    #[test]
+    fn parallel_adds_all_land_with_distinct_files() {
+        let root = tempfile::tempdir().expect("tmp");
+        let b = super::Bundle::create(root.path(), "01RACE", None).expect("bundle");
+        let dir = b.dir().to_path_buf();
+        let threads: Vec<_> = (0..8)
+            .map(|i| {
+                let dir = dir.clone();
+                std::thread::spawn(move || {
+                    // Each writer opens its own (soon stale) snapshot.
+                    let mut b = super::Bundle::open(&dir).expect("open");
+                    b.add_item(format!("png{i}").as_bytes(), super::Item::default())
+                        .expect("add");
+                })
+            })
+            .collect();
+        for t in threads {
+            t.join().expect("join");
+        }
+        let b = super::Bundle::open(&dir).expect("open");
+        let mut files: Vec<_> = b.manifest().items.iter().map(|i| i.file.clone()).collect();
+        assert_eq!(files.len(), 8);
+        files.sort();
+        files.dedup();
+        assert_eq!(files.len(), 8);
+        assert!(!dir.join(".lock").exists());
+    }
 }
 
 #[cfg(test)]
