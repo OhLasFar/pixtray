@@ -16,6 +16,7 @@ pub mod editor;
 pub mod gallery;
 pub mod hotkeys;
 pub mod i18n;
+#[cfg(target_os = "windows")]
 pub mod icons;
 pub mod logo;
 pub mod mcp_http;
