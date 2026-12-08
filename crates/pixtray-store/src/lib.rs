@@ -458,6 +458,31 @@ impl Store {
         }
         Ok(())
     }
+
+    /// The file of a capture was rewritten in place (re-annotation):
+    /// record its new size, hash and dimensions (ROB-05).
+    pub fn set_capture_file_meta(
+        &self,
+        id: &str,
+        w: u32,
+        h: u32,
+        sha256: &str,
+        size_bytes: u64,
+    ) -> Result<()> {
+        self.conn
+            .execute(
+                "UPDATE captures SET w = ?1, h = ?2, sha256 = ?3, size_bytes = ?4 WHERE id = ?5",
+                rusqlite::params![
+                    w,
+                    h,
+                    sha256,
+                    i64::try_from(size_bytes).unwrap_or(i64::MAX),
+                    id
+                ],
+            )
+            .map_err(map_db_err)?;
+        Ok(())
+    }
 }
 
 /// Column list shared by the SELECT helpers (mirrors `row_to_capture`).

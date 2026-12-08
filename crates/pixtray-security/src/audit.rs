@@ -19,6 +19,10 @@ pub struct AuditEntry {
     /// Helper process id on our side of the pipe.
     #[serde(default)]
     pub pid: Option<u32>,
+    /// IPC connection (one per MCP session) that made the call, so calls
+    /// of two clients with the same name can be told apart (SEC-10).
+    #[serde(default)]
+    pub session: u64,
     /// Tool name.
     pub tool: String,
     /// Sanitised parameters (no payloads).
@@ -48,22 +52,37 @@ const DROP_KEYS: &[&str] = &["image", "data", "png", "bytes", "text", "content"]
 
 /// Strip payload-like fields and long strings from tool parameters.
 pub fn sanitize(params: &serde_json::Value) -> serde_json::Value {
+    sanitize_with(params, &|s| s.to_string())
+}
+
+/// [`sanitize`], and every string kept goes through `mask` (the secret
+/// redactor), so short secrets typed into arguments are not logged in
+/// clear (SEC-10).
+pub fn sanitize_with(
+    params: &serde_json::Value,
+    mask: &dyn Fn(&str) -> String,
+) -> serde_json::Value {
     match params {
         serde_json::Value::Object(m) => serde_json::Value::Object(
             m.iter()
-                .filter(|(k, _)| !DROP_KEYS.contains(&k.as_str()))
-                .map(|(k, v)| (k.clone(), sanitize(v)))
+                .filter(|(k, _)| !DROP_KEYS.contains(&k.to_ascii_lowercase().as_str()))
+                .map(|(k, v)| (k.clone(), sanitize_with(v, mask)))
                 .collect(),
         ),
         serde_json::Value::Array(a) => {
-            serde_json::Value::Array(a.iter().take(20).map(sanitize).collect())
+            serde_json::Value::Array(a.iter().take(20).map(|v| sanitize_with(v, mask)).collect())
         }
         serde_json::Value::String(s) if s.len() > 200 => {
             serde_json::Value::String(format!("<{} chars>", s.len()))
         }
+        serde_json::Value::String(s) => serde_json::Value::String(mask(s)),
         other => other.clone(),
     }
 }
+
+/// A day's journal past this size keeps logging calls, without their
+/// parameters, so a looping agent cannot fill the disk.
+const DAY_CAP_BYTES: u64 = 32 * 1024 * 1024;
 
 impl AuditLog {
     /// Journal under `dir` (created on first write).
@@ -87,13 +106,46 @@ impl AuditLog {
             .lock()
             .map_err(|_| std::io::Error::other("audit lock poisoned"))?;
         std::fs::create_dir_all(&self.dir)?;
-        let mut line = serde_json::to_vec(entry).map_err(std::io::Error::other)?;
+        let file = self.file_for(entry.ts);
+        let full = std::fs::metadata(&file).is_ok_and(|m| m.len() > DAY_CAP_BYTES);
+        let mut line = if full {
+            let mut e = entry.clone();
+            e.params = serde_json::Value::Null;
+            serde_json::to_vec(&e)
+        } else {
+            serde_json::to_vec(entry)
+        }
+        .map_err(std::io::Error::other)?;
         line.push(b'\n');
         std::fs::OpenOptions::new()
             .create(true)
             .append(true)
-            .open(self.file_for(entry.ts))?
+            .open(file)?
             .write_all(&line)
+    }
+
+    /// Delete journals older than `days` days (retention, ROB-02).
+    /// Returns how many files went.
+    pub fn prune(&self, days: u32, now_ms: i64) -> usize {
+        let Ok(rd) = std::fs::read_dir(&self.dir) else {
+            return 0;
+        };
+        let cutoff = self.file_for(now_ms - i64::from(days) * 86_400_000);
+        let Some(cutoff) = cutoff.file_name().map(|n| n.to_string_lossy().into_owned()) else {
+            return 0;
+        };
+        let mut n = 0;
+        for p in rd.filter_map(Result::ok).map(|e| e.path()) {
+            let name = p
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            // Names sort by date: agents-YYYY-MM-DD.jsonl.
+            if name.starts_with("agents-") && name < cutoff && std::fs::remove_file(&p).is_ok() {
+                n += 1;
+            }
+        }
+        n
     }
 
     /// Most recent `limit` entries across journal files (Settings view).

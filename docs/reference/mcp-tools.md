@@ -236,7 +236,7 @@ Example `tools/call` params:
 
 **Latest captures** · read-only
 
-Metadata of the most recent captures (the user's and/or yours), newest first. Images only on request (include_images), downscaled and masked.
+Metadata of the most recent captures (the user's and/or yours), newest first. Images only on request (include_images), downscaled and masked. `path` is a masked full-size copy you may open (null for the user's recordings: use extract_frames).
 
 | Argument | Type | Default | Details |
 |---|---|---|---|
@@ -264,7 +264,7 @@ Example `tools/call` params:
 
 **Read one capture** · read-only
 
-One capture by id with its metadata and (by default) a downscaled, masked image.
+One capture by id with its metadata and (by default) a downscaled, masked image. `path` is a masked full-size copy you may open (null for the user's recordings: use extract_frames).
 
 | Argument | Type | Default | Details |
 |---|---|---|---|
@@ -718,4 +718,4 @@ Reads go through the same policy, masking and audit as the tools.
 
 ## Errors
 
-A failed call returns `isError: true` with a code: `MCP_DISABLED`, `USER_DECLINED`, `CONSENT_TIMEOUT` (nobody answered the permission prompt in 45 s), `DENIED_BY_POLICY`, `RATE_LIMITED`, `NOT_FOUND`, `INVALID_ARGUMENT`, `WINDOW_MINIMIZED`, `OFFSCREEN`, `SIZE_MISMATCH`, `BUSY`, `TIMEOUT`, `OCR_LANGUAGE_MISSING`, `CAPTURE_FAILED`, `BUNDLE_SEALED`, `DENIED` (Windows refused a focus change), `UNSUPPORTED_ON_PLATFORM`, `INTERNAL`. Policy refusals are the user's choice: do not work around them. An `INTERNAL` or `CAPTURE_FAILED` that looks like a PixTray bug: offer `report_bug`.
+A failed call returns `isError: true` with a code: `MCP_DISABLED`, `USER_DECLINED`, `CONSENT_TIMEOUT` (nobody answered the permission prompt in 45 s), `DENIED_BY_POLICY`, `RATE_LIMITED`, `NOT_FOUND`, `INVALID_ARGUMENT`, `WINDOW_MINIMIZED`, `OFFSCREEN`, `SIZE_MISMATCH`, `BUSY`, `TIMEOUT`, `OCR_LANGUAGE_MISSING`, `CAPTURE_FAILED`, `REDACTION_FAILED` (secrets could not be checked, so nothing was shared), `BUNDLE_SEALED`, `DENIED` (Windows refused a focus change), `UNSUPPORTED_ON_PLATFORM`, `INTERNAL`. Policy refusals are the user's choice: do not work around them. An `INTERNAL` or `CAPTURE_FAILED` that looks like a PixTray bug: offer `report_bug`.

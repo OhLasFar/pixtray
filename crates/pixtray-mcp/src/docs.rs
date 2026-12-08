@@ -236,7 +236,8 @@ pub fn reference_markdown() -> String {
         "## Errors\n\nA failed call returns `isError: true` with a code: \
          `MCP_DISABLED`, `USER_DECLINED`, `CONSENT_TIMEOUT` (nobody answered the permission prompt in 45 s), `DENIED_BY_POLICY`, `RATE_LIMITED`, `NOT_FOUND`, \
          `INVALID_ARGUMENT`, `WINDOW_MINIMIZED`, `OFFSCREEN`, `SIZE_MISMATCH`, `BUSY`, `TIMEOUT`, \
-         `OCR_LANGUAGE_MISSING`, `CAPTURE_FAILED`, `BUNDLE_SEALED`, `DENIED` (Windows refused a \
+         `OCR_LANGUAGE_MISSING`, `CAPTURE_FAILED`, `REDACTION_FAILED` (secrets could not be checked, so nothing \
+         was shared), `BUNDLE_SEALED`, `DENIED` (Windows refused a \
          focus change), `UNSUPPORTED_ON_PLATFORM`, `INTERNAL`. \
          Policy refusals are the user's choice: do not work around them. \
          An `INTERNAL` or `CAPTURE_FAILED` that looks like a PixTray bug: offer `report_bug`.\n",

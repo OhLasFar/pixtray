@@ -349,11 +349,19 @@ pub fn run(
             .map_or_else(Vec::new, |c| crate::agent::blocked_rects(client, &c.get()));
         let m: pixtray_media::Mask = std::sync::Arc::new(std::sync::Mutex::new(first));
         let (m2, d2, client) = (m.clone(), done.clone(), client.clone());
+        let stop = opts.stop_file.clone();
         std::thread::spawn(move || {
             while !d2.load(std::sync::atomic::Ordering::SeqCst) {
                 std::thread::sleep(Duration::from_millis(300));
                 if let Some(c) = &cfg {
-                    let r = crate::agent::blocked_rects(&client, &c.get());
+                    let c = c.get();
+                    // Agents turned off: an agent recording stops (SEC-07).
+                    if !c.mcp.enabled
+                        && let Some(f) = &stop
+                    {
+                        let _ = std::fs::write(f, b"stop");
+                    }
+                    let r = crate::agent::blocked_rects(&client, &c);
                     if let Ok(mut g) = m2.lock() {
                         *g = r;
                     }

@@ -156,6 +156,16 @@ impl Bundle {
         if manifest.version != MANIFEST_VERSION {
             return Err(format!("manifest version {}", manifest.version));
         }
+        // Item files are plain names inside the bundle folder: a manifest
+        // edited by hand cannot point reads or `retain_last` deletes
+        // elsewhere (SEC-08).
+        for it in &manifest.items {
+            for f in std::iter::once(&it.file).chain(it.original.as_ref()) {
+                if !plain_name(f) {
+                    return Err(format!("manifest item {f:?} is not a file name"));
+                }
+            }
+        }
         Ok(Self {
             dir: dir.to_path_buf(),
             manifest,
@@ -298,11 +308,21 @@ fn active_file(root: &Path) -> PathBuf {
     root.join("bundles").join("active")
 }
 
-/// Currently active bundle dir, if the pointer is valid.
+/// A file or folder name with no path in it.
+fn plain_name(s: &str) -> bool {
+    !s.is_empty() && s != "." && s != ".." && !s.contains(['/', '\\', ':'])
+}
+
+/// Currently active bundle dir, if the pointer is valid (a bundle id,
+/// never a path: SEC-08).
 #[must_use]
 pub fn active(root: &Path) -> Option<PathBuf> {
     let name = std::fs::read_to_string(active_file(root)).ok()?;
-    let dir = root.join("bundles").join(name.trim());
+    let name = name.trim();
+    if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return None;
+    }
+    let dir = root.join("bundles").join(name);
     dir.join("manifest.json").exists().then_some(dir)
 }
 
@@ -349,6 +369,21 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn manifest_paths_and_pointer_stay_inside() {
+        let root = tempfile::tempdir().expect("tmp");
+        let b = super::Bundle::create(root.path(), "01TESTBUNDLE", None).expect("bundle");
+        let dir = b.dir().to_path_buf();
+        let mut m: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.join("manifest.json")).expect("read"))
+                .expect("json");
+        m["items"] = serde_json::json!([{"file": "../../x.png", "kind": "region", "w": 1, "h": 1, "scale": 1.0, "captured_ms": 0}]);
+        std::fs::write(dir.join("manifest.json"), m.to_string()).expect("write");
+        assert!(super::Bundle::open(&dir).is_err());
+        std::fs::write(root.path().join("bundles").join("active"), "../evil").expect("write");
+        assert!(super::active(root.path()).is_none());
+    }
+
     use super::*;
 
     #[test]

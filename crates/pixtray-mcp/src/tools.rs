@@ -271,7 +271,7 @@ pub fn all() -> Vec<ToolDef> {
         ToolDef {
             name: "get_latest",
             title: "Latest captures",
-            description: "Metadata of the most recent captures (the user's and/or yours), newest first. Images only on request (include_images), downscaled and masked.",
+            description: "Metadata of the most recent captures (the user's and/or yours), newest first. Images only on request (include_images), downscaled and masked. `path` is a masked full-size copy you may open (null for the user's recordings: use extract_frames).",
             input: obj(
                 json!({
                     "n": {"type": "integer", "minimum": 1, "maximum": 20, "default": 1},
@@ -290,7 +290,7 @@ pub fn all() -> Vec<ToolDef> {
         ToolDef {
             name: "get_capture",
             title: "Read one capture",
-            description: "One capture by id with its metadata and (by default) a downscaled, masked image.",
+            description: "One capture by id with its metadata and (by default) a downscaled, masked image. `path` is a masked full-size copy you may open (null for the user's recordings: use extract_frames).",
             input: obj(
                 json!({
                     "capture_id": {"type": "string"},

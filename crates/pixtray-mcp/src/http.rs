@@ -130,7 +130,41 @@ fn status(code: StatusCode, msg: &'static str) -> Response {
     r
 }
 
+/// `true` when the request names a loopback host (SEC-12, against DNS
+/// rebinding): `localhost`, `127.0.0.1`, `[::1]` or Docker's
+/// `host.docker.internal`, any port. HTTP/2 sends it as the URI authority.
+#[must_use]
+pub fn host_ok(host: Option<&HeaderValue>, authority: Option<&str>) -> bool {
+    let Some(h) = host.and_then(|h| h.to_str().ok()).or(authority) else {
+        return false;
+    };
+    let h = h.trim().to_ascii_lowercase();
+    let name = if h.starts_with("[::1]") {
+        "[::1]"
+    } else {
+        h.split(':').next().unwrap_or("")
+    };
+    let rest = &h[name.len()..];
+    let port_ok = rest.is_empty()
+        || rest
+            .strip_prefix(':')
+            .is_some_and(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()));
+    port_ok
+        && matches!(
+            name,
+            "localhost" | "127.0.0.1" | "[::1]" | "host.docker.internal"
+        )
+}
+
 async fn guard(State(gate): State<Arc<Gate>>, req: Request, next: Next) -> Response {
+    if !host_ok(
+        req.headers().get(header::HOST),
+        req.uri()
+            .authority()
+            .map(axum::http::uri::Authority::as_str),
+    ) {
+        return status(StatusCode::FORBIDDEN, "host not allowed");
+    }
     if !origin_ok(req.headers().get(header::ORIGIN)) {
         return status(StatusCode::FORBIDDEN, "origin not allowed");
     }
@@ -220,6 +254,10 @@ async fn bundle_part(connect: Connect, id: String, file: Option<String>, t: Stri
     // Links are short-lived and masked on the fly: never cache them.
     r.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    r.headers_mut().insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
     r
 }
 
@@ -311,6 +349,31 @@ mod tests {
         assert!(!authorized(Some(&bad), &t));
         assert!(!authorized(None, &t));
         assert!(!authorized(Some(&ok), ""));
+    }
+
+    #[test]
+    fn hosts() {
+        let h = |s: &'static str| HeaderValue::from_static(s);
+        for ok in [
+            "127.0.0.1:39120",
+            "localhost:39120",
+            "[::1]:39120",
+            "localhost",
+            "host.docker.internal:39120",
+        ] {
+            assert!(host_ok(Some(&h(ok)), None), "{ok}");
+        }
+        for bad in [
+            "evil.example:39120",
+            "127.0.0.1.nip.io:39120",
+            "localhost.evil.example",
+            "127.0.0.1:abc",
+            "",
+        ] {
+            assert!(!host_ok(Some(&h(bad)), None), "{bad}");
+        }
+        assert!(!host_ok(None, None));
+        assert!(host_ok(None, Some("127.0.0.1:39120")));
     }
 
     #[test]

@@ -97,6 +97,11 @@ impl WindowPolicy {
         })
     }
 
+    /// Allowlist mode: agents only see the allowed processes.
+    pub fn is_allowlist(&self) -> bool {
+        self.allowlist
+    }
+
     /// Strict allowlist mode with nothing allowed: agents see nothing.
     /// Surfaced as a warning in Settings (U1 edge case).
     pub fn allowlist_is_empty(&self) -> bool {

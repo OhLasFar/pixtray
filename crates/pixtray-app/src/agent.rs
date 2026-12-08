@@ -30,6 +30,8 @@ use pixtray_core::{Config, ConfigHandle};
 use pixtray_security::{AuditEntry, AuditLog, RateLimiter, Redactor, WinInfo, WindowPolicy};
 use serde_json::{Value, json};
 
+mod access;
+
 /// Agent captures in flight (tray badge, S4).
 pub static AGENT_BUSY: AtomicUsize = AtomicUsize::new(0);
 /// Unix ms of the last agent capture (tray pulse, S4).
@@ -85,6 +87,9 @@ pub struct Agents {
     /// "Allow for this session" answers, per IPC connection (SEC-05).
     session_ok: Mutex<HashSet<(u64, String)>>,
     session_denied: Mutex<Vec<(String, Instant)>>,
+    /// Windows `focus_window` moved away from: `(connection, hwnd, when)`.
+    /// `restore_focus` only takes these, once (SEC-06).
+    focus_back: Mutex<Vec<(u64, u64, Instant)>>,
     clients: Mutex<HashSet<String>>,
     capture_lock: Mutex<()>,
     recordings: Mutex<std::collections::HashMap<String, AgentRec>>,
@@ -119,6 +124,7 @@ impl Agents {
             )),
             session_ok: Mutex::new(HashSet::new()),
             session_denied: Mutex::new(Vec::new()),
+            focus_back: Mutex::new(Vec::new()),
             clients: Mutex::new(HashSet::new()),
             capture_lock: Mutex::new(()),
             recordings: Mutex::new(std::collections::HashMap::new()),
@@ -142,7 +148,25 @@ impl Agents {
     pub fn set_enabled(&self, on: bool) -> Result<(), String> {
         let mut c = self.cfg.get();
         c.mcp.enabled = on;
-        self.cfg.save(&c).map_err(|e| e.to_string())
+        let saved = self.cfg.save(&c).map_err(|e| e.to_string());
+        if !on {
+            // The kill switch also ends what already started (SEC-07).
+            self.stop_all_recordings();
+        }
+        saved
+    }
+
+    /// Stop every running agent recording (kill switch, agents off).
+    pub fn stop_all_recordings(&self) {
+        let Ok(recs) = self.recordings.lock() else {
+            return;
+        };
+        for (id, r) in recs.iter() {
+            if r.done.lock().is_ok_and(|d| d.is_none()) {
+                tracing::warn!(recording = %id, client = %r.client, "agents turned off, stopping the recording");
+                let _ = std::fs::write(&r.stop_file, b"stop");
+            }
+        }
     }
 
     /// The MCP session on IPC connection `conn` ended (client closed,
@@ -153,9 +177,7 @@ impl Agents {
         if conn == 0 {
             return;
         }
-        if let Ok(mut s) = self.session_ok.lock() {
-            s.retain(|(c, _)| *c != conn);
-        }
+        self.forget_connection(conn);
         let Ok(recs) = self.recordings.lock() else {
             return;
         };
@@ -172,6 +194,9 @@ impl Agents {
     pub fn forget_connection(&self, conn: u64) {
         if let Ok(mut s) = self.session_ok.lock() {
             s.retain(|(c, _)| *c != conn);
+        }
+        if let Ok(mut f) = self.focus_back.lock() {
+            f.retain(|(c, _, _)| *c != conn);
         }
     }
 
@@ -210,18 +235,28 @@ impl Agents {
             Ok(v) => ("ok".to_string(), v.to_string().len() as u64),
             Err(e) => (e.code.to_string(), 0),
         };
-        let _ = self.audit.append(&AuditEntry {
+        let red = Redactor::new(&self.cfg.get().security.redact).ok();
+        let mask = |t: &str| {
+            red.as_ref()
+                .map_or_else(|| t.to_string(), |r| r.redact_text(t).0)
+        };
+        let logged = self.audit.append(&AuditEntry {
             ts: pixtray_store::Store::now_ms(),
             client,
             client_version: version,
             pid: None,
+            session: CONNECTION.with(std::cell::Cell::get),
             tool,
-            params: pixtray_security::audit::sanitize(&args),
+            params: pixtray_security::audit::sanitize_with(&args, &mask),
             target_resolved: trace.target,
             result,
             bytes: bytes.max(trace.bytes),
             redactions_count: trace.redactions,
         });
+        if let Err(e) = logged {
+            // Never silent (SEC-10): the call went through unaudited.
+            tracing::error!("agent audit log: cannot write ({e})");
+        }
         res
     }
 
@@ -239,15 +274,15 @@ impl Agents {
             "list_windows" => self.list_windows(client, &cfg, args),
             "capture" => self.capture(client, &cfg, args, tr),
             "focus_window" => self.focus_window(client, &cfg, args, tr),
-            "restore_focus" => restore_focus(args),
+            "restore_focus" => self.restore_focus(client, &cfg, args, tr),
             "get_latest" => self.get_latest(client, &cfg, args, tr),
             "get_capture" => self.get_capture(client, &cfg, args, tr),
             "bundle_create" => self.bundle_create(client, args),
             "bundle_add" => self.bundle_add(client, &cfg, args, tr),
             "bundle_finalize" => self.bundle_finalize(args),
-            "bundle_get" => self.bundle_get(&cfg, args, tr),
-            "bundle_list" => self.bundle_list(args),
-            "get_annotations" => self.get_annotations(args),
+            "bundle_get" => self.bundle_get(client, &cfg, args, tr),
+            "bundle_list" => self.bundle_list(&cfg, args),
+            "get_annotations" => self.get_annotations(client, &cfg, args),
             "annotate_capture" => self.annotate_capture(client, &cfg, args, tr),
             "report_bug" => self.report_bug(client, &tr.client_version.clone(), &cfg, args),
             // M8: resources (not in tools/list; the MCP server maps
@@ -751,7 +786,20 @@ impl Agents {
             origin.0 + i32::try_from(img.w).unwrap_or(i32::MAX),
             origin.1 + i32::try_from(img.h).unwrap_or(i32::MAX),
         );
-        let mut all_wins = backend.windows().unwrap_or_default();
+        // Fail closed (SEC-03): blocked windows cannot be hidden from a
+        // screen or region capture without the window list.
+        let mut all_wins = match backend.windows() {
+            Ok(w) => w,
+            Err(_) if win.is_some() => Vec::new(),
+            Err(e) => {
+                return Err(err(
+                    "CAPTURE_FAILED",
+                    format!(
+                        "cannot list the windows to hide the blocked ones ({e}); capture a single window instead"
+                    ),
+                ));
+            }
+        };
         all_wins.sort_by_key(|w| w.z_order);
         let mut boxes: Vec<(String, Rect)> = Vec::new();
         if win.is_none() {
@@ -800,7 +848,8 @@ impl Agents {
             }
             #[cfg(target_os = "windows")]
             if cfg.security.redact.password_fields {
-                for w in scope.iter().take(6) {
+                // Every window in the frame, not just the first few (SEC-03).
+                for w in &scope {
                     for r in pixtray_security::win::password_fields(w.hwnd) {
                         boxes.push(("password_field".into(), Rect::new(r.0, r.1, r.2, r.3)));
                     }
@@ -858,11 +907,9 @@ impl Agents {
         }
 
         if redact {
-            let (n, note) = ocr_redact(&mut img, cfg, &red, &mut redactions);
-            let _ = n;
-            if let Some(note) = note {
-                tracing::warn!("ocr redaction: {note}");
-            }
+            // Fail closed (SEC-03): an image whose secrets could not be
+            // looked for is neither stored nor returned.
+            ocr_redact(&mut img, cfg, &red, &mut redactions).map_err(access::redaction_failed)?;
         }
         tr.redactions = u32::try_from(redactions.len()).unwrap_or(u32::MAX);
 
@@ -1076,6 +1123,17 @@ impl Agents {
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
             let focused = crate::win_focus::focus(w.hwnd, restore, maximize);
+            if focused
+                && previous != 0
+                && let Ok(mut f) = self.focus_back.lock()
+            {
+                f.retain(|(_, _, t)| t.elapsed() < Duration::from_secs(1800));
+                f.push((
+                    CONNECTION.with(std::cell::Cell::get),
+                    previous,
+                    Instant::now(),
+                ));
+            }
             let structured = json!({
                 "focused": focused,
                 "window": {"window_id": format!("0x{:X}", w.hwnd), "title": title, "process": w.process},
@@ -1109,12 +1167,14 @@ impl Agents {
         pixtray_store::Store::open(&self.root).map_err(|e| err("INTERNAL", e.to_string()))
     }
 
-    fn capture_json(c: &pixtray_store::Capture, red: &Redactor) -> Value {
+    /// `file`: what the agent may open (see `access::capture_file`);
+    /// `None` = no path is handed out.
+    fn capture_json(c: &pixtray_store::Capture, red: &Redactor, file: Option<&Path>) -> Value {
         json!({
             "capture_id": c.id,
             "created_at": c.created_at,
             "kind": c.kind.as_str(),
-            "path": c.path.display().to_string(),
+            "path": file.map(|f| f.display().to_string()),
             "w": c.w,
             "h": c.h,
             "scale": c.scale,
@@ -1125,19 +1185,7 @@ impl Agents {
     }
 
     fn capture_allowed(client: &str, policy: &WindowPolicy, c: &pixtray_store::Capture) -> bool {
-        let w = WinInfo {
-            hwnd: 0,
-            process: c.window_process.clone().unwrap_or_default(),
-            title: c.window_title.clone().unwrap_or_default(),
-            bounds: (0, 0, 0, 0),
-            excluded_from_capture: false,
-        };
-        // Empty process/title (region/screen captures by the user) pass the
-        // process rules; allowlist mode still applies only to windows.
-        if w.process.is_empty() {
-            return true;
-        }
-        !policy.blocks(Some(client), &w)
+        access::capture_visible(client, policy, c)
     }
 
     fn get_latest(&self, client: &str, cfg: &Config, args: &Value, tr: &mut Trace) -> ToolResult {
@@ -1158,7 +1206,7 @@ impl Agents {
             .unwrap_or(1024)
             .clamp(64, 4096) as u32;
         if kind == Some("bundle") {
-            return self.bundle_list(&json!({ "limit": n }));
+            return self.bundle_list(cfg, &json!({ "limit": n }));
         }
         let policy = Self::policy(cfg)?;
         let red = Self::redactor(cfg)?;
@@ -1189,8 +1237,11 @@ impl Agents {
                 tr.bytes += data.len() as u64;
                 images.push(json!({"data": data, "mime": mime}));
             }
-            links.push(link(&c.path, mime_for(&c.path)));
-            items.push(Self::capture_json(&c, &red));
+            let file = access::capture_file(&self.root, &c, cfg, &red)?;
+            if let Some(f) = &file {
+                links.push(link(f, mime_for(f)));
+            }
+            items.push(Self::capture_json(&c, &red, file.as_deref()));
             if items.len() >= n {
                 break;
             }
@@ -1211,25 +1262,7 @@ impl Agents {
         cfg: &Config,
         red: &Redactor,
     ) -> Result<(Image, u32), ToolError> {
-        let canon = path
-            .canonicalize()
-            .map_err(|e| err("NOT_FOUND", e.to_string()))?;
-        let root = self
-            .root
-            .canonicalize()
-            .map_err(|e| err("INTERNAL", e.to_string()))?;
-        if !canon.starts_with(&root) {
-            return Err(err(
-                "DENIED_BY_POLICY",
-                "file is outside the PixTray folder",
-            ));
-        }
-        let mut img = decode_any(&canon)?;
-        let mut red_list = Vec::new();
-        if cfg.security.redact.enabled {
-            ocr_redact(&mut img, cfg, red, &mut red_list);
-        }
-        Ok((img, u32::try_from(red_list.len()).unwrap_or(u32::MAX)))
+        access::load_masked(&self.root, path, cfg, red)
     }
 
     fn get_capture(&self, client: &str, cfg: &Config, args: &Value, tr: &mut Trace) -> ToolResult {
@@ -1268,11 +1301,12 @@ impl Agents {
             images.push(json!({"data": data, "mime": mime}));
         }
         tr.target = Some(format!("capture {id}"));
+        let file = access::capture_file(&self.root, &c, cfg, &red)?;
         Ok(answer(
             format!("capture {id}"),
-            Self::capture_json(&c, &red),
+            Self::capture_json(&c, &red, file.as_deref()),
             images,
-            vec![link(&c.path, mime_for(&c.path))],
+            file.iter().map(|f| link(f, mime_for(f))).collect(),
         ))
     }
 
@@ -1420,13 +1454,35 @@ impl Agents {
         ))
     }
 
-    fn bundle_get(&self, cfg: &Config, args: &Value, tr: &mut Trace) -> ToolResult {
+    /// The agent's view of a bundle (`access::bundle_view`).
+    fn bundle_view_of(
+        &self,
+        client: &str,
+        cfg: &Config,
+        id: &str,
+    ) -> Result<(access::BundleView, String), ToolError> {
+        let dir = self.bundle_dir(id)?;
+        let b = pixtray_bundle::Bundle::open(&dir).map_err(|e| err("NOT_FOUND", e))?;
+        let policy = Self::policy(cfg)?;
+        let red = Self::redactor(cfg)?;
+        let view = access::bundle_view(&self.root, &dir, b.manifest(), client, &policy, cfg, &red)?;
+        let note = if view.withheld == 0 {
+            String::new()
+        } else {
+            format!(
+                " ({} item(s) withheld: hidden from agents or recordings)",
+                view.withheld
+            )
+        };
+        Ok((view, note))
+    }
+
+    fn bundle_get(&self, client: &str, cfg: &Config, args: &Value, tr: &mut Trace) -> ToolResult {
         let bid = args
             .get("bundle_id")
             .and_then(Value::as_str)
             .ok_or_else(|| err("INVALID_ARGUMENT", "bundle_id is required"))?;
-        let dir = self.bundle_dir(bid)?;
-        let b = pixtray_bundle::Bundle::open(&dir).map_err(|e| err("NOT_FOUND", e))?;
+        let (view, note) = self.bundle_view_of(client, cfg, bid)?;
         let include = args
             .get("include_images")
             .and_then(Value::as_bool)
@@ -1437,20 +1493,17 @@ impl Agents {
             .unwrap_or(1024)
             .clamp(64, 4096) as u32;
         let red = Self::redactor(cfg)?;
-        let mut manifest = serde_json::to_value(b.manifest()).unwrap_or(Value::Null);
-        // Titles are masked like everywhere else.
-        if let Some(items) = manifest.get_mut("items").and_then(Value::as_array_mut) {
-            for it in items {
-                if let Some(t) = it.get("window_title").and_then(Value::as_str) {
-                    let masked = red.redact_text(t).0;
-                    it["window_title"] = json!(masked);
-                }
-            }
-        }
-        let share = self.share_links(cfg, b.manifest(), args)?;
-        let wsl = wsl_path(&dir);
+        let m = &view.manifest;
+        let manifest = serde_json::to_value(m).unwrap_or(Value::Null);
+        let share = self.share_links(cfg, m, args)?;
+        let wsl = wsl_path(&view.dir);
         let mut images = Vec::new();
         let mut links = Vec::new();
+        // View files are already masked when redaction is on; the plain
+        // bundle (redaction off) is shown as is, like before.
+        let load = |p: &Path| -> Result<Image, ToolError> {
+            access::inside(&self.root, p).and_then(|c| decode_any(&c))
+        };
         // B4: one numbered picture of every item instead of N images.
         if args
             .get("contact_sheet")
@@ -1458,13 +1511,11 @@ impl Agents {
             .unwrap_or(false)
         {
             let mut items = Vec::new();
-            for it in &b.manifest().items {
-                let p = dir.join(&it.file);
+            for it in &m.items {
+                let p = view.file(it);
                 links.push(link(&p, mime_for(&p)));
-                let (img, rcount) = self.load_masked(&p, cfg, &red)?;
-                tr.redactions += rcount;
                 items.push(pixtray_annotate::sheet::SheetItem {
-                    image: img,
+                    image: load(&p)?,
                     caption: it
                         .window_title
                         .as_deref()
@@ -1482,27 +1533,25 @@ impl Agents {
                 tr.bytes += data.len() as u64;
                 images.push(json!({"data": data, "mime": mime}));
             }
-            let n = b.manifest().items.len();
-            tr.target = Some(format!("bundle {} (contact sheet)", b.manifest().id));
+            let n = m.items.len();
+            tr.target = Some(format!("bundle {} (contact sheet)", m.id));
             return Ok(answer(
                 format!(
-                    "bundle {} with {n} item(s) as {} contact sheet(s), numbered like the manifest items",
-                    b.manifest().id,
+                    "bundle {} with {n} item(s) as {} contact sheet(s), numbered like the manifest items{note}",
+                    m.id,
                     sheets.len()
                 ),
-                json!({"bundle_id": b.manifest().id, "path": dir.display().to_string(), "wsl_path": wsl, "manifest": manifest, "share": share}),
+                json!({"bundle_id": m.id, "path": view.dir.display().to_string(), "wsl_path": wsl, "manifest": manifest, "share": share, "withheld": view.withheld}),
                 images,
                 links,
             ));
         }
         let mut budget: usize = 6 * 1024 * 1024;
-        for it in &b.manifest().items {
-            let p = dir.join(&it.file);
+        for it in &m.items {
+            let p = view.file(it);
             links.push(link(&p, mime_for(&p)));
             if include {
-                let (img, rcount) = self.load_masked(&p, cfg, &red)?;
-                tr.redactions += rcount;
-                let (_, _, data, mime) = agent_copy(&img, max, "webp", 80, None)?;
+                let (_, _, data, mime) = agent_copy(&load(&p)?, max, "webp", 80, None)?;
                 if data.len() > budget {
                     break;
                 }
@@ -1511,15 +1560,15 @@ impl Agents {
                 images.push(json!({"data": data, "mime": mime}));
             }
         }
-        let n = b.manifest().items.len();
-        tr.target = Some(format!("bundle {}", b.manifest().id));
+        let n = m.items.len();
+        tr.target = Some(format!("bundle {}", m.id));
         Ok(answer(
             format!(
-                "bundle {} with {n} item(s) at {}",
-                b.manifest().id,
-                dir.display()
+                "bundle {} with {n} item(s) at {}{note}",
+                m.id,
+                view.dir.display()
             ),
-            json!({"bundle_id": b.manifest().id, "path": dir.display().to_string(), "wsl_path": wsl, "manifest": manifest, "share": share}),
+            json!({"bundle_id": m.id, "path": view.dir.display().to_string(), "wsl_path": wsl, "manifest": manifest, "share": share, "withheld": view.withheld}),
             images,
             links,
         ))
@@ -1592,6 +1641,7 @@ impl Agents {
             client: "bundle-link".into(),
             client_version: String::new(),
             pid: None,
+            session: 0,
             tool: "bundle_link".into(),
             params: json!({"bundle_id": id, "item": file}),
             target_resolved: tr.target,
@@ -1636,17 +1686,13 @@ impl Agents {
         if id == "active" {
             return Err(err("INVALID_ARGUMENT", "links name a bundle id"));
         }
-        let dir = self.bundle_dir(id)?;
-        let b = pixtray_bundle::Bundle::open(&dir).map_err(|e| err("NOT_FOUND", e))?;
-        let red = Self::redactor(&cfg)?;
+        // Rebuilt and re-checked at every read (SEC-02): an app hidden
+        // after the link was handed out disappears from it.
+        let (view, _) = self.bundle_view_of("bundle-link", &cfg, id)?;
         let Some(n) = file else {
-            let mut manifest = serde_json::to_value(b.manifest()).unwrap_or(Value::Null);
+            let mut manifest = serde_json::to_value(&view.manifest).unwrap_or(Value::Null);
             if let Some(items) = manifest.get_mut("items").and_then(Value::as_array_mut) {
                 for (i, it) in items.iter_mut().enumerate() {
-                    if let Some(title) = it.get("window_title").and_then(Value::as_str) {
-                        let masked = red.redact_text(title).0;
-                        it["window_title"] = json!(masked);
-                    }
                     it["url"] = json!(format!("/b/{id}/{}?t={t}", i + 1));
                 }
             }
@@ -1657,10 +1703,9 @@ impl Agents {
         let idx: usize = n
             .parse()
             .ok()
-            .filter(|i| (1..=b.manifest().items.len()).contains(i))
+            .filter(|i| (1..=view.manifest.items.len()).contains(i))
             .ok_or_else(|| err("NOT_FOUND", "no such item"))?;
-        let item = &b.manifest().items[idx - 1];
-        let path = dir.join(&item.file);
+        let path = view.file(&view.manifest.items[idx - 1]);
         let image = path
             .extension()
             .map(|e| e.to_string_lossy().to_lowercase())
@@ -1669,15 +1714,15 @@ impl Agents {
             // Recordings cannot be masked frame by frame here: not shared.
             return Err(err("NOT_FOUND", "only images are shared by link"));
         }
-        let (img, rcount) = self.load_masked(&path, &cfg, &red)?;
-        tr.redactions = rcount;
+        let img = access::inside(&self.root, &path).and_then(|c| decode_any(&c))?;
         let (_, _, data, mime) = agent_copy(&img, img.w.max(img.h), "png", 100, None)?;
         tr.bytes = data.len() as u64;
         tr.target = Some(format!("bundle {id} item {idx} via link"));
         Ok(json!({"mime": mime, "data": data}))
     }
 
-    fn bundle_list(&self, args: &Value) -> ToolResult {
+    fn bundle_list(&self, cfg: &Config, args: &Value) -> ToolResult {
+        let red = Self::redactor(cfg)?;
         let limit = args
             .get("limit")
             .and_then(Value::as_u64)
@@ -1694,12 +1739,11 @@ impl Agents {
                         m.created_ms,
                         json!({
                             "bundle_id": m.id,
-                            "name": m.name,
+                            "name": m.name.as_deref().map(|n| red.redact_text(n).0),
                             "items": m.items.len(),
                             "sealed": m.sealed,
                             "source": m.source,
                             "created_ms": m.created_ms,
-                            "path": dir.display().to_string(),
                             "active": active.as_deref() == Some(dir.as_path()),
                         }),
                     ));
@@ -1717,12 +1761,12 @@ impl Agents {
         ))
     }
 
-    fn get_annotations(&self, args: &Value) -> ToolResult {
+    /// Policy and text masking apply as for the images (SEC-09).
+    fn get_annotations(&self, client: &str, cfg: &Config, args: &Value) -> ToolResult {
         if let Some(bid) = args.get("bundle_id").and_then(Value::as_str) {
-            let dir = self.bundle_dir(bid)?;
-            let b = pixtray_bundle::Bundle::open(&dir).map_err(|e| err("NOT_FOUND", e))?;
-            let anns: Vec<Value> = b
-                .manifest()
+            let (view, _) = self.bundle_view_of(client, cfg, bid)?;
+            let anns: Vec<Value> = view
+                .manifest
                 .items
                 .iter()
                 .flat_map(|it| {
@@ -1750,6 +1794,13 @@ impl Agents {
             .get_capture(cid)
             .map_err(|e| err("INTERNAL", e.to_string()))?
             .ok_or_else(|| err("NOT_FOUND", "no capture with this id"))?;
+        if !Self::capture_allowed(client, &Self::policy(cfg)?, &c) {
+            return Err(err(
+                "DENIED_BY_POLICY",
+                "this capture shows a window hidden from agents",
+            ));
+        }
+        let red = Self::redactor(cfg)?;
         // Editor sidecar of the source capture (or of the annotated export).
         let mut candidates = vec![crate::editor::doc_path(&c.path)];
         if let Some(stem) = c.path.file_stem().and_then(|s| s.to_str())
@@ -1761,9 +1812,14 @@ impl Agents {
             .iter()
             .find_map(|p| std::fs::read_to_string(p).ok())
             .and_then(|s| pixtray_annotate::Document::from_json(&s).ok());
-        let anns = doc
+        let mut anns = doc
             .map(|d| pixtray_annotate::steps::annotations(&d))
             .unwrap_or_default();
+        for a in &mut anns {
+            if let Some(c) = &a.comment {
+                a.comment = Some(red.redact_text(c).0);
+            }
+        }
         let n = anns.len();
         Ok(answer(
             format!("{n} annotation(s)"),
@@ -1817,6 +1873,9 @@ impl Agents {
             .map(|base| c.path.with_file_name(format!("{base}.png")))
             .filter(|p| p.is_file())
             .unwrap_or_else(|| c.path.clone());
+        // Only files inside the PixTray folder are read or written next
+        // to (SEC-08): a capture saved elsewhere with `--out` stays as is.
+        let source = access::inside(&self.root, &source)?;
         let src = image::open(&source)
             .map_err(|e| err("INTERNAL", format!("cannot read the capture: {e}")))?
             .to_rgba8();
@@ -1862,7 +1921,16 @@ impl Agents {
             .find(|x| x.path == out)
             .map(|x| x.id);
         let new_id = match existing {
-            Some(id) => id,
+            Some(id) => {
+                let _ = store.set_capture_file_meta(
+                    &id,
+                    out_img.w,
+                    out_img.h,
+                    &pixtray_bundle::sha256_hex(&png),
+                    png.len() as u64,
+                );
+                id
+            }
             None => store
                 .insert_capture(&pixtray_store::NewCapture {
                     kind: pixtray_store::CaptureKind::Image,
@@ -1872,7 +1940,15 @@ impl Agents {
                     scale: c.scale,
                     window_title: c.window_title.clone(),
                     window_process: c.window_process.clone(),
-                    source: pixtray_store::Source::Agent(client.to_string()),
+                    // The pixels come from the source capture: a user
+                    // capture stays a user capture, so it is masked for
+                    // agents like the original (SEC-01).
+                    source: match &c.source {
+                        pixtray_store::Source::Agent(_) => {
+                            pixtray_store::Source::Agent(client.to_string())
+                        }
+                        other @ pixtray_store::Source::User => other.clone(),
+                    },
                     sha256: pixtray_store::Store::sha256_file(&out).ok(),
                     ..Default::default()
                 })
@@ -1905,16 +1981,32 @@ impl Agents {
         if cfg.security.notify_agent_captures {
             notify(&crate::i18n::tf("{} annotated a capture", &[&client]));
         }
+        // What the agent may open: a masked copy unless the source was the
+        // agent's own (already masked) capture or redaction is off.
+        let file = if matches!(c.source, pixtray_store::Source::Agent(_))
+            || !cfg.security.redact.enabled
+        {
+            out.clone()
+        } else {
+            let sha = pixtray_bundle::sha256_hex(&png);
+            access::masked_file(
+                &self.root,
+                &out,
+                &format!("{new_id}-{}", &sha[..12]),
+                cfg,
+                &red,
+            )?
+        };
         Ok(answer(
             format!(
                 "{} shape(s) drawn. Annotated copy: {}",
                 shapes.len(),
-                out.display()
+                file.display()
             ),
             json!({
                 "capture_id": new_id,
                 "source_capture_id": id,
-                "path": out.display().to_string(),
+                "path": file.display().to_string(),
                 "objects": doc.objects.len(),
                 "w": small.0,
                 "h": small.1,
@@ -1924,7 +2016,7 @@ impl Agents {
                 "annotations": pixtray_annotate::steps::annotations(&doc),
             }),
             images,
-            vec![link(&out, "image/png")],
+            vec![link(&file, "image/png")],
         ))
     }
 }
@@ -2103,7 +2195,10 @@ pub fn blocked_rects(client: &str, cfg: &Config) -> Vec<(i32, i32, i32, i32)> {
         return vec![(i32::MIN / 2, i32::MIN / 2, i32::MAX / 2, i32::MAX / 2)];
     };
     let backend = crate::capture::default_backend();
-    let mut wins = backend.windows().unwrap_or_default();
+    // Fail closed (SEC-03): without the window list, hide everything.
+    let Ok(mut wins) = backend.windows() else {
+        return vec![(i32::MIN / 2, i32::MIN / 2, i32::MAX / 2, i32::MAX / 2)];
+    };
     wins.sort_by_key(|w| w.z_order);
     let zs: Vec<((i32, i32, i32, i32), bool)> = wins
         .iter()
@@ -2115,7 +2210,24 @@ pub fn blocked_rects(client: &str, cfg: &Config) -> Vec<(i32, i32, i32, i32)> {
             )
         })
         .collect();
-    pixtray_security::blackout_regions(&zs)
+    let mut out = pixtray_security::blackout_regions(&zs);
+    // Permanent per-app zones apply to recordings too (SEC-07).
+    if cfg.security.redact.enabled {
+        for w in wins.iter().filter(|w| !w.minimized) {
+            for z in &cfg.security.zones {
+                if z.process.eq_ignore_ascii_case(&w.process) {
+                    let zw = if z.w == 0 { w.bounds.width() } else { z.w };
+                    out.push((
+                        w.bounds.left + z.x,
+                        w.bounds.top + z.y,
+                        w.bounds.left + z.x + zw,
+                        w.bounds.top + z.y + z.h,
+                    ));
+                }
+            }
+        }
+    }
+    out
 }
 
 impl Agents {
@@ -2531,7 +2643,7 @@ impl Agents {
         for (t, mut img) in frames {
             if cfg.security.redact.enabled {
                 let mut r = Vec::new();
-                ocr_redact(&mut img, cfg, &red, &mut r);
+                ocr_redact(&mut img, cfg, &red, &mut r).map_err(access::redaction_failed)?;
                 redactions += u32::try_from(r.len()).unwrap_or(0);
             }
             let ms = u64::try_from(t.as_millis()).unwrap_or(u64::MAX);
@@ -2553,6 +2665,10 @@ impl Agents {
                             h: Some(img.h),
                             source: pixtray_store::Source::Agent(client.to_string()),
                             size_bytes: std::fs::metadata(&p).ok().map(|m| m.len()),
+                            // Key frames keep the recording's window, so
+                            // the policy still applies to them (SEC-04).
+                            window_title: c.window_title.clone(),
+                            window_process: c.window_process.clone(),
                             ..Default::default()
                         })
                         .ok();
@@ -2753,10 +2869,14 @@ impl Agents {
 
 impl Agents {
     /// Raw pixels of a capture the agent may see (path sandbox + policy).
+    /// A stored capture's pixels, masked like any agent read: diffs are
+    /// computed on what the agent may see (SEC-13).
     fn capture_pixels(
         &self,
         client: &str,
         policy: &WindowPolicy,
+        cfg: &Config,
+        red: &Redactor,
         id: &str,
     ) -> Result<(PathBuf, Image), ToolError> {
         let c = self
@@ -2770,22 +2890,8 @@ impl Agents {
                 "this capture shows a window hidden from agents",
             ));
         }
-        let canon = c
-            .path
-            .canonicalize()
-            .map_err(|e| err("NOT_FOUND", e.to_string()))?;
-        let root = self
-            .root
-            .canonicalize()
-            .map_err(|e| err("INTERNAL", e.to_string()))?;
-        if !canon.starts_with(&root) {
-            return Err(err(
-                "DENIED_BY_POLICY",
-                "file is outside the PixTray folder",
-            ));
-        }
-        let img = decode_any(&canon)?;
-        Ok((canon, img))
+        let (img, _) = self.load_masked(&c.path, cfg, red)?;
+        Ok((c.path, img))
     }
 
     /// M5: capture small frames of `target` until two in a row match.
@@ -2839,6 +2945,27 @@ impl Agents {
                     .collect()
             })
             .unwrap_or_default();
+        // Hidden windows and masked zones never count as a change: their
+        // activity would leak through the timing (SEC-13).
+        let mut ignore = ignore;
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        for (l, t, r, b) in blocked_rects(client, cfg) {
+            let ax = i64::from(area.x);
+            let ay = i64::from(area.y);
+            let (l, t) = ((i64::from(l) - ax).max(0), (i64::from(t) - ay).max(0));
+            let (r, b) = (
+                (i64::from(r) - ax).min(i64::from(area.w)),
+                (i64::from(b) - ay).min(i64::from(area.h)),
+            );
+            if r > l && b > t {
+                ignore.push((
+                    (l as f64 * scale) as u32,
+                    (t as f64 * scale) as u32,
+                    ((r - l) as f64 * scale).ceil() as u32,
+                    ((b - t) as f64 * scale).ceil() as u32,
+                ));
+            }
+        }
         // GDI grabs: fresh every time and ~15 ms each. A new WGC session
         // per frame can hand back an older composed frame, which reads as
         // "stable" in the middle of an animation.
@@ -2977,8 +3104,8 @@ impl Agents {
             .ok_or_else(|| err("INVALID_ARGUMENT", "b (capture_id) is required"))?;
         let policy = Self::policy(cfg)?;
         let red = Self::redactor(cfg)?;
-        let (_, a) = self.capture_pixels(client, &policy, id_a)?;
-        let (path_b, b) = self.capture_pixels(client, &policy, id_b)?;
+        let (_, a) = self.capture_pixels(client, &policy, cfg, &red, id_a)?;
+        let (path_b, b) = self.capture_pixels(client, &policy, cfg, &red, id_b)?;
         if (a.w, a.h) != (b.w, b.h) {
             return Err(err(
                 "SIZE_MISMATCH",
@@ -3350,7 +3477,7 @@ impl Agents {
                 }));
             }
         }
-        let bundles = self.bundle_list(&json!({"limit": 20}))?;
+        let bundles = self.bundle_list(cfg, &json!({"limit": 20}))?;
         for b in bundles["structured"]["bundles"]
             .as_array()
             .into_iter()
@@ -3415,13 +3542,14 @@ impl Agents {
                 }]}))
             }
             ["bundles", id, "manifest"] => {
-                let dir = self.bundle_dir(id)?;
-                let m = std::fs::read_to_string(dir.join("manifest.json"))
-                    .map_err(|e| err("NOT_FOUND", e.to_string()))?;
+                // The filtered manifest, never the raw file (SEC-09).
+                let (view, _) = self.bundle_view_of(client, cfg, id)?;
+                let m = serde_json::to_string_pretty(&view.manifest)
+                    .map_err(|e| err("INTERNAL", e.to_string()))?;
                 Ok(json!({"contents": [{"uri": uri, "mime": "application/json", "text": m}]}))
             }
             ["bundles", id] => {
-                let v = self.bundle_get(cfg, &json!({"bundle_id": id}), tr)?;
+                let v = self.bundle_get(client, cfg, &json!({"bundle_id": id}), tr)?;
                 Ok(text(&v["structured"]))
             }
             _ => Err(err("NOT_FOUND", format!("unknown resource {uri}"))),
@@ -3468,8 +3596,21 @@ impl Agents {
                 "running": now - w.updated_ms < 24 * 3600 * 1000 && pid_alive(w.pid),
             })
         };
+        let policy = Self::policy(cfg)?;
+        let red = Self::redactor(cfg)?;
+        let hidden = |w: &crate::script::WatchState| {
+            let info = pixtray_security::WinInfo {
+                hwnd: 0,
+                process: w.process.clone(),
+                title: w.title.clone(),
+                bounds: (0, 0, 0, 0),
+                excluded_from_capture: false,
+            };
+            !w.process.is_empty() && policy.blocks(Some(client), &info)
+        };
         let Some(id) = args.get("watch_id").and_then(Value::as_str) else {
-            let list: Vec<Value> = watches.iter().map(summary).collect();
+            // Watches of hidden apps are not even listed (SEC-09).
+            let list: Vec<Value> = watches.iter().filter(|w| !hidden(w)).map(summary).collect();
             return Ok(answer(
                 format!(
                     "{} watch(es); start one with `pixtray watch --window <app> --on-file-change <dist>`",
@@ -3486,16 +3627,7 @@ impl Agents {
                 format!("no watch {id}; call get_watch_latest without watch_id"),
             )
         })?;
-        let policy = Self::policy(cfg)?;
-        let red = Self::redactor(cfg)?;
-        let info = pixtray_security::WinInfo {
-            hwnd: 0,
-            process: w.process.clone(),
-            title: w.title.clone(),
-            bounds: (0, 0, 0, 0),
-            excluded_from_capture: false,
-        };
-        if !w.process.is_empty() && policy.blocks(Some(client), &info) {
+        if hidden(w) {
             return Err(err(
                 "DENIED_BY_POLICY",
                 "this watch captures a window hidden from agents",
@@ -3523,8 +3655,20 @@ impl Agents {
             images.push(json!({"data": data, "mime": mime}));
         }
         tr.target = Some(format!("watch {id}"));
+        // A masked copy, not the watch's own file (SEC-01).
+        let file = if cfg.security.redact.enabled {
+            access::masked_file(
+                &self.root,
+                &path,
+                &format!("{id}-{}", w.latest_ms),
+                cfg,
+                &red,
+            )?
+        } else {
+            path.clone()
+        };
         let mut sc = summary(w);
-        sc["path"] = json!(path.display().to_string());
+        sc["path"] = json!(file.display().to_string());
         sc["title"] = json!(red.redact_text(&w.title).0);
         Ok(answer(
             format!(
@@ -3534,7 +3678,7 @@ impl Agents {
             ),
             sc,
             images,
-            vec![link(&path, mime_for(&path))],
+            vec![link(&file, mime_for(&file))],
         ))
     }
 }
@@ -3871,12 +4015,56 @@ fn list_displays() -> ToolResult {
     ))
 }
 
-fn restore_focus(args: &Value) -> ToolResult {
-    let id = args
-        .get("previous_window_id")
-        .and_then(Value::as_str)
-        .ok_or_else(|| err("INVALID_ARGUMENT", "previous_window_id is required"))?;
-    let hwnd = parse_hwnd(id)?;
+impl Agents {
+    /// Give the focus back to the window `focus_window` took it from, in
+    /// this session, once, and only if the policy still allows it (SEC-06).
+    fn restore_focus(
+        &self,
+        client: &str,
+        cfg: &Config,
+        args: &Value,
+        tr: &mut Trace,
+    ) -> ToolResult {
+        let id = args
+            .get("previous_window_id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| err("INVALID_ARGUMENT", "previous_window_id is required"))?;
+        let hwnd = parse_hwnd(id)?;
+        let conn = CONNECTION.with(std::cell::Cell::get);
+        let known = self.focus_back.lock().is_ok_and(|mut f| {
+            f.retain(|(_, _, t)| t.elapsed() < Duration::from_secs(1800));
+            match f.iter().position(|(c, h, _)| *c == conn && *h == hwnd) {
+                Some(i) => {
+                    f.remove(i);
+                    true
+                }
+                None => false,
+            }
+        });
+        if !known {
+            return Err(err(
+                "DENIED",
+                "restore_focus only takes the previous_window_id that focus_window returned in this session, once",
+            ));
+        }
+        let policy = Self::policy(cfg)?;
+        let backend = crate::capture::default_backend();
+        if let Some(w) = backend
+            .windows()
+            .unwrap_or_default()
+            .into_iter()
+            .find(|w| w.hwnd == hwnd)
+        {
+            if policy.blocks(Some(client), &win_info(&w)) {
+                return Err(err("DENIED_BY_POLICY", "that window is hidden from agents"));
+            }
+            tr.target = Some(format!("window {}", w.process));
+        }
+        restore_focus_to(hwnd)
+    }
+}
+
+fn restore_focus_to(hwnd: u64) -> ToolResult {
     #[cfg(target_os = "windows")]
     {
         if !crate::win_focus::exists(hwnd) {
@@ -3965,35 +4153,32 @@ fn ocr_redact(
     cfg: &Config,
     red: &Redactor,
     out: &mut Vec<Value>,
-) -> (usize, Option<String>) {
+) -> Result<usize, String> {
     if !cfg.security.redact.ocr {
-        return (0, None);
+        return Ok(0);
     }
     #[cfg(target_os = "windows")]
     {
-        match pixtray_security::win::ocr(&img.rgba, img.w, img.h) {
-            Ok(lines) => {
-                let boxes = red.boxes(&lines);
-                let rects: Vec<RectF> = boxes
-                    .iter()
-                    .map(|(_, b)| {
-                        let b = b.inflate(3.0);
-                        RectF::new(b.x, b.y, b.w, b.h)
-                    })
-                    .collect();
-                redact_regions(img, &rects, RedactMode::Box);
-                for ((kind, _), r) in boxes.iter().zip(&rects) {
-                    out.push(json!({"reason": format!("secret:{kind}"), "bbox": rectf_json(r)}));
-                }
-                (rects.len(), None)
-            }
-            Err(e) => (0, Some(e)),
+        let lines = pixtray_security::win::ocr(&img.rgba, img.w, img.h)?;
+        let boxes = red.boxes(&lines);
+        let rects: Vec<RectF> = boxes
+            .iter()
+            .map(|(_, b)| {
+                let b = b.inflate(3.0);
+                RectF::new(b.x, b.y, b.w, b.h)
+            })
+            .collect();
+        redact_regions(img, &rects, RedactMode::Box);
+        for ((kind, _), r) in boxes.iter().zip(&rects) {
+            out.push(json!({"reason": format!("secret:{kind}"), "bbox": rectf_json(r)}));
         }
+        Ok(rects.len())
     }
+    // No OCR engine outside Windows (agents are Windows-only for now).
     #[cfg(not(target_os = "windows"))]
     {
         let _ = (img, red, out);
-        (0, Some("OCR is Windows-only".into()))
+        Ok(0)
     }
 }
 

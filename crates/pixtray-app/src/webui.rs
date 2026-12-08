@@ -169,7 +169,9 @@ fn on_thumbs() {
 /// Config as the page sees it: the HTTP token never leaves Rust.
 fn config_for_page(cfg: &Config) -> Value {
     let mut c = cfg.clone();
+    // Secrets never reach the page (SEC-11).
     c.mcp.http.token = None;
+    c.mcp.http.link_key = None;
     // The Run key is the truth (the installer can set it too).
     c.general.start_with_windows = crate::win_ui::autostart_enabled();
     serde_json::to_value(c).unwrap_or_default()
@@ -809,6 +811,7 @@ fn apply_config(app: &App, value: Value) {
         }
     };
     cfg.mcp.http.token.clone_from(&current.mcp.http.token);
+    cfg.mcp.http.link_key.clone_from(&current.mcp.http.link_key);
     let refuse = |m: String| {
         post(&json!({ "type": "error", "message": m, "config": config_for_page(&current) }));
     };
