@@ -2,7 +2,17 @@
 db-path = "~/.cargo/advisory-db"
 db-urls = ["https://github.com/rustsec/advisory-db"]
 yanked = "deny"
-ignore = []
+# "Unmaintained" notices only, each pulled in by a dependency we cannot
+# change yet (no fixed version upstream). Vulnerabilities are never
+# ignored. Review on every dependency bump.
+ignore = [
+  # chrono: via rmcp and schemars (rmcp 3.12 still uses it).
+  { id = "RUSTSEC-2026-0543", reason = "unmaintained, transitive via rmcp/schemars, no alternative upstream yet" },
+  # ttf-parser: via cosmic-text/fontdb (Studio text) and winit's Linux decorations.
+  { id = "RUSTSEC-2026-0192", reason = "unmaintained, transitive via cosmic-text and winit, no alternative upstream yet" },
+  # proc-macro-error: build-time macro of gtk-rs, Linux tray only, not in the Windows binary.
+  { id = "RUSTSEC-2024-0370", reason = "unmaintained, Linux-only build macro via tray-icon/gtk" },
+]
 
 [licenses]
 confidence-threshold = 0.8
