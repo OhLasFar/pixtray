@@ -33,7 +33,7 @@ fn scene() -> Image {
                 70.0,
                 "export TOKEN=ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
             ),
-            line(120.0, "AWS key AKIAIOSFODNN7EXAMPLE in env"),
+            line(120.0, concat!("AWS key AKIA", "IOSFODNN7EXAMPLE in env")),
             line(170.0, "Paiement carte 5500 0000 0000 0004 ok"),
         ],
     )
