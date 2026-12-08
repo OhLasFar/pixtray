@@ -155,6 +155,10 @@ enum Command {
         /// clipboard is left alone and a JSON line is printed.
         #[arg(long)]
         agent: Option<String>,
+        /// With `--agent`: record the microphone set in Settings too (the
+        /// user allowed it). Without `--agent` the setting alone decides.
+        #[arg(long)]
+        audio: bool,
     },
     /// C10: show an image pinned on screen (topmost, movable, zoomable).
     Pin {
@@ -326,6 +330,7 @@ fn main() -> Result<()> {
             max_secs,
             stop_file,
             agent,
+            audio,
         }) => run_record(
             &kind,
             &area,
@@ -334,6 +339,7 @@ fn main() -> Result<()> {
                 max_secs,
                 stop_file,
                 agent,
+                audio,
             },
         ),
         Some(Command::Edit { image, origin }) => {
@@ -609,6 +615,7 @@ struct RecordFlags {
     max_secs: Option<u64>,
     stop_file: Option<PathBuf>,
     agent: Option<String>,
+    audio: bool,
 }
 
 #[allow(clippy::many_single_char_names)]
@@ -646,6 +653,9 @@ fn run_record(kind: &str, area: &str, profile: Option<&str>, flags: &RecordFlags
             max: flags.max_secs.map(std::time::Duration::from_secs),
             stop_file: flags.stop_file.clone(),
             agent: flags.agent.clone(),
+            // The user's own recordings follow the setting; an agent's only
+            // when it asked and the user allowed it (#27).
+            audio: flags.agent.is_none() || flags.audio,
         },
     )
     .map_err(anyhow::Error::msg)?;

@@ -286,6 +286,8 @@ enum Msg {
     HttpRegen,
     /// B5: new link key, every bundle link stops working.
     LinksRevoke,
+    /// #27: the microphones Windows knows, for Settings > Capture.
+    Mics,
     Refresh,
     Apply {
         config: Value,
@@ -409,6 +411,16 @@ fn handle(app: &App, msg: Msg) {
             post(&json!({ "type": "state", "state": state_json(app), "goto": app.pending }));
         }
         Msg::Refresh => post(&json!({ "type": "state", "state": state_json(app) })),
+        Msg::Mics => {
+            #[cfg(target_os = "windows")]
+            let list: Vec<Value> = pixtray_media::audio::microphones()
+                .into_iter()
+                .map(|m| json!({ "id": m.id, "name": m.name }))
+                .collect();
+            #[cfg(not(target_os = "windows"))]
+            let list: Vec<Value> = Vec::new();
+            post(&json!({ "type": "mics", "list": list }));
+        }
         Msg::ContactSheet { ids } => {
             if let Some(files) = ok_or_toast(crate::gallery::make_contact_sheet(&app.store, &ids)) {
                 post(&json!({ "type": "state", "state": state_json(app),

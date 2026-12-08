@@ -32,6 +32,10 @@ pub struct RecordOpts {
     /// Recording for this MCP client: windows hidden from it are blacked
     /// out live in the file.
     pub agent: Option<String>,
+    /// Record the microphone set in Settings > Recording (MP4 only). The
+    /// overlay sets it from the settings; an agent must ask for it and
+    /// be allowed (#27).
+    pub audio: bool,
 }
 use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Transform};
 use winit::application::ApplicationHandler;
@@ -379,9 +383,24 @@ pub fn run(
         result: None,
         stopping: false,
         last_tick: Instant::now(),
-        media: pixtray_media::Options {
-            max: opts.max,
-            mask,
+        media: {
+            // Settings > Recording (#33): frame rate, GIF width, quality,
+            // microphone.
+            let rec = pixtray_store::default_root()
+                .ok()
+                .and_then(|r| pixtray_core::ConfigHandle::open(r.join("config.toml")).ok())
+                .map(|(c, _)| c.get().recording)
+                .unwrap_or_default();
+            let mp4 = matches!(kind, MediaKind::Mp4);
+            pixtray_media::Options {
+                max: opts.max,
+                mask,
+                fps: Some(if mp4 { rec.video_fps } else { rec.gif_fps }),
+                gif_max_width: Some(rec.gif_max_width),
+                video_bpp: Some(rec.video_bpp()),
+                microphone: (mp4 && opts.audio && !rec.microphone.is_empty())
+                    .then(|| rec.microphone.clone()),
+            }
         },
         stop_file: opts.stop_file.clone(),
     };

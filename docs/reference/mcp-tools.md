@@ -587,6 +587,7 @@ Record a short interaction (GIF or MP4) of a screen, region or window, so you ca
 
 | Argument | Type | Default | Details |
 |---|---|---|---|
+| `audio` | boolean | `false` | MP4 only: also record the microphone the user chose in PixTray > Recording. The user is asked separately for sound; refused when no microphone is set. |
 | `format` | string | `"gif"` | One of `gif`, `mp4`. |
 | `max_duration_s` | integer | `30` | GIF at most 60. 1 to 120. |
 | `target` (required) | object (see shapes) |  | What to record (same shapes as capture). `type`: `screen`, `region`, `window`, `focused_window`. |

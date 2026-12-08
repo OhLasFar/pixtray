@@ -1755,6 +1755,11 @@
       "input": {
         "additionalProperties": false,
         "properties": {
+          "audio": {
+            "default": false,
+            "description": "MP4 only: also record the microphone the user chose in PixTray > Recording. The user is asked separately for sound; refused when no microphone is set.",
+            "type": "boolean"
+          },
           "format": {
             "default": "gif",
             "enum": [

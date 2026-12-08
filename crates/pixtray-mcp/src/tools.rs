@@ -539,7 +539,8 @@ pub fn all() -> Vec<ToolDef> {
                         ]
                     },
                     "format": {"type": "string", "enum": ["gif", "mp4"], "default": "gif"},
-                    "max_duration_s": {"type": "integer", "minimum": 1, "maximum": 120, "default": 30, "description": "GIF at most 60."}
+                    "max_duration_s": {"type": "integer", "minimum": 1, "maximum": 120, "default": 30, "description": "GIF at most 60."},
+                    "audio": {"type": "boolean", "default": false, "description": "MP4 only: also record the microphone the user chose in PixTray > Recording. The user is asked separately for sound; refused when no microphone is set."}
                 }),
                 &["target"],
             ),

@@ -94,6 +94,11 @@ const EN = {
   'Selon Windows': 'Same as Windows', 'Thème': 'Theme', 'Cette fenêtre et l’éditeur. Selon Windows suit le mode des applications.': 'This window and the editor. Same as Windows follows the app mode.',
   // accessibility (U4)
   'Espace utilisé': 'Space used', 'Images PNG': 'PNG images', 'Images JPEG': 'JPEG images', 'Images WebP': 'WebP images', 'Vidéos MP4': 'MP4 videos', 'Autres': 'Other',
+  'Enregistrer le micro': 'Record the microphone',
+  'Enregistrements (GIF et vidéo)': 'Recordings (GIF and video)', 'Valent pour les enregistrements lancés depuis la barre de capture et par les agents.': 'Apply to recordings started from the capture bar and by agents.',
+  'Images par seconde (GIF)': 'Frames per second (GIF)', 'Plus haut = plus fluide, fichier plus lourd.': 'Higher = smoother, bigger file.', 'Largeur maximale (GIF)': 'Maximum width (GIF)', 'Les GIF plus larges sont réduits.': 'Wider GIFs are scaled down.',
+  'Images par seconde (vidéo)': 'Frames per second (video)', 'Qualité vidéo': 'Video quality', 'Standard convient au texte à l’écran.': 'Standard suits on-screen text.', 'Légère': 'Light', 'Standard': 'Standard', 'Haute': 'High',
+  'Micro': 'Microphone', 'Aucun (pas de son)': 'None (no sound)', 'Micro par défaut': 'Default microphone', 'Micro débranché': 'Microphone unplugged', 'Micro (vidéo)': 'Microphone (video)', 'Le son du micro est ajouté aux vidéos MP4. Un agent doit le demander et tu confirmes à part.': 'The microphone sound is added to MP4 videos. An agent must ask for it and you confirm separately.',
   'Affichage': 'View', 'Grille': 'Grid', 'Liste': 'List',
   'Taille des vignettes': 'Thumbnail size', 'Trier': 'Sort', 'Sélection': 'Selection', 'Précédente': 'Previous', 'Suivante': 'Next',
   'Clic droit ou Maj+F10 : actions du dossier': 'Right click or Shift+F10: folder actions', 'Ctrl+Maj+C': 'Ctrl+Shift+C', 'Ctrl+Maj+S': 'Ctrl+Shift+S', 'Ctrl+Maj+M': 'Ctrl+Shift+M',

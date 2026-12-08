@@ -1040,6 +1040,22 @@ RENDER.capture = main => {
   b2.append(Row('Dossier', 'Vide = dossier PixTray (captures). Un autre dossier sort de la galerie.', Text('capture.folder', 'dossier PixTray\\captures')),
     Row('Nommage', 'Variables : {date} {time} {app} {title} {w} {h} {id}', Text('capture.name_pattern', S.default_name_pattern)));
   p.appendChild(c2);
+  // Recordings (#33) and the microphone (#27): for the overlay and agents.
+  const c3 = Card('Enregistrements (GIF et vidéo)', 'Valent pour les enregistrements lancés depuis la barre de capture et par les agents.'); const b3 = body(c3, true);
+  b3.append(Row('Images par seconde (GIF)', 'Plus haut = plus fluide, fichier plus lourd.', Num('recording.gif_fps', 5, 30, 'i/s')),
+    Row('Largeur maximale (GIF)', 'Les GIF plus larges sont réduits.', Num('recording.gif_max_width', 320, 1920, 'px')),
+    Row('Images par seconde (vidéo)', '', Num('recording.video_fps', 10, 60, 'i/s')),
+    Row('Qualité vidéo', 'Standard convient au texte à l’écran.', Select('recording.video_quality', [['low', 'Légère'], ['standard', 'Standard'], ['high', 'Haute']])));
+  if (S.mics === undefined) { S.mics = null; send({ type: 'mics' }); }
+  const mic = el('select', 'in'); mic.setAttribute('aria-label', 'Micro');
+  const opts = [['', 'Aucun (pas de son)'], ['default', 'Micro par défaut']].concat((S.mics || []).map(m => [m.id, m.name]));
+  for (const [v, l] of opts) { const o = el('option', '', l); o.value = v; mic.appendChild(o); }
+  const cur = C.recording.microphone || '';
+  if (!opts.some(([v]) => v === cur)) { const o = el('option', '', 'Micro débranché'); o.value = cur; mic.appendChild(o); }
+  mic.value = cur;
+  mic.addEventListener('change', () => setCfg('recording.microphone', mic.value));
+  b3.append(Row('Micro (vidéo)', 'Le son du micro est ajouté aux vidéos MP4. Un agent doit le demander et tu confirmes à part.', mic));
+  p.appendChild(c3);
 };
 RENDER.shortcuts = main => {
   const p = Panel(main);
@@ -1127,7 +1143,7 @@ RENDER.agents = main => {
   const always = C.security.confirm.always || [];
   // Keys are "<client>:<what>": grouped by agent, with readable actions,
   // so an "Always" given by mistake is easy to find and undo (#26).
-  const ACT = { connect: 'Voir l’écran (premier contact)', record: 'Filmer l’écran', report_bug: 'Préparer un rapport de bug', full_screen: 'Capturer l’écran entier', focus: 'Mettre au premier plan' };
+  const ACT = { connect: 'Voir l’écran (premier contact)', record: 'Filmer l’écran', record_audio: 'Enregistrer le micro', report_bug: 'Préparer un rapport de bug', full_screen: 'Capturer l’écran entier', focus: 'Mettre au premier plan' };
   const byClient = new Map();
   always.forEach(k => {
     const i = k.indexOf(':');
@@ -1394,6 +1410,7 @@ if (wv) wv.addEventListener('message', ev => {
     case 'saved': { S.config = m.config; C = structuredClone(m.config); const relang = m.lang && m.lang !== I18N.lang; if (relang) { S.lang = m.lang; I18N.set(m.lang); render(); } renderMcp(); toast('Enregistré'); break; }
     case 'error': toast(m.message, false); if (m.config) { S.config = m.config; C = structuredClone(m.config); render(); } break;
     case 'toast': toast(m.message, m.ok); break;
+    case 'mics': S.mics = m.list; if (page === 'capture') render(); break;
     case 'goto': gotoTarget(m.goto); break;
     case 'update': S.update = m.update; toast(m.update.message || 'OK', m.update.state !== 'error'); if (page === 'about') render(); break;
     case 'plan': {

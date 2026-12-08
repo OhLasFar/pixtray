@@ -2406,6 +2406,34 @@ impl Agents {
         let target = args.get("target").cloned().unwrap_or(Value::Null);
         let (area, label) = Self::record_area(client, cfg, &target)?;
         tr.target = Some(format!("record {label}"));
+        // Sound (#27): MP4 only, a microphone set by the user, and its own
+        // permission, so "always record" never implies "always listen".
+        let audio = args.get("audio").and_then(Value::as_bool).unwrap_or(false);
+        if audio {
+            if kind != "video" {
+                return Err(err("INVALID_ARGUMENT", "audio needs format mp4"));
+            }
+            if cfg.recording.microphone.is_empty() {
+                return Err(err(
+                    "DENIED_BY_POLICY",
+                    "no microphone is set in PixTray > Recording; ask the user to choose one, or record without audio",
+                ));
+            }
+            self.consent(
+                cfg,
+                &format!("{client}:record_audio"),
+                crate::i18n::t("PixTray: microphone"),
+                &crate::i18n::tf(
+                    "“{}” wants to record the sound of your microphone along with the screen ({}, up to {} s).",
+                    &[&client, &label, &secs],
+                ),
+                [
+                    crate::i18n::t("Record with the microphone"),
+                    crate::i18n::t("Always let this agent record the microphone"),
+                ],
+            )?;
+            tr.target = Some(format!("record {label} with microphone"));
+        }
         self.consent(
             cfg,
             &format!("{client}:record"),
@@ -2437,6 +2465,7 @@ impl Agents {
                 "--stop-file",
             ])
             .arg(&stop_file)
+            .args(audio.then_some("--audio"))
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
             .spawn()
@@ -2499,6 +2528,7 @@ impl Agents {
                 "recording_id": id,
                 "max_duration_s": secs,
                 "format": if kind == "gif" { "gif" } else { "mp4" },
+                "audio": audio,
                 "area": {"x": area.x, "y": area.y, "w": area.w, "h": area.h},
             }),
             vec![],

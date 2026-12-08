@@ -47,6 +47,50 @@ pub struct Config {
     pub general: GeneralConfig,
     /// Capture defaults (U1, C5, C9).
     pub capture: CaptureConfig,
+    /// GIF and MP4 recordings (#33) and the microphone (#27).
+    pub recording: RecordingConfig,
+}
+
+/// Recording settings, for recordings started from the overlay and by
+/// agents (#33).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RecordingConfig {
+    /// GIF frames per second, 5 to 30.
+    pub gif_fps: u32,
+    /// GIF frames wider than this are scaled down, 320 to 1920.
+    pub gif_max_width: u32,
+    /// MP4 frames per second, 10 to 60.
+    pub video_fps: u32,
+    /// MP4 quality: `low`, `standard` or `high`.
+    pub video_quality: String,
+    /// Microphone in MP4 recordings: `""` = none, `"default"` = the
+    /// first one Windows lists, or a device endpoint id.
+    pub microphone: String,
+}
+
+impl Default for RecordingConfig {
+    fn default() -> Self {
+        Self {
+            gif_fps: 12,
+            gif_max_width: 960,
+            video_fps: 30,
+            video_quality: "standard".into(),
+            microphone: String::new(),
+        }
+    }
+}
+
+impl RecordingConfig {
+    /// MP4 bits per pixel per frame, in hundredths, for `video_quality`.
+    #[must_use]
+    pub fn video_bpp(&self) -> u32 {
+        match self.video_quality.as_str() {
+            "low" => 8,
+            "high" => 30,
+            _ => 15,
+        }
+    }
 }
 
 /// General settings (U1).
@@ -433,6 +477,16 @@ impl Config {
                 "security.mode must be \"denylist\" or \"allowlist\", got {:?}",
                 self.security.mode
             )));
+        }
+        let r = &self.recording;
+        if !(5..=30).contains(&r.gif_fps)
+            || !(320..=1920).contains(&r.gif_max_width)
+            || !(10..=60).contains(&r.video_fps)
+            || !matches!(r.video_quality.as_str(), "low" | "standard" | "high")
+        {
+            return Err(Error::Config(
+                "recording: gif_fps 5-30, gif_max_width 320-1920, video_fps 10-60, video_quality low/standard/high".into(),
+            ));
         }
         if self.mcp.http.bind != "127.0.0.1" && self.mcp.http.bind != "localhost" {
             return Err(Error::Config(format!(

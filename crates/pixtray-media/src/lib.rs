@@ -11,6 +11,8 @@
 //!
 //! Windows only for the grabber and MP4; the GIF encoder is portable.
 
+#[cfg(target_os = "windows")]
+pub mod audio;
 pub mod frames;
 pub mod gif_enc;
 #[cfg(target_os = "windows")]
@@ -106,6 +108,16 @@ pub struct Options {
     pub max: Option<Duration>,
     /// Live black-out rectangles.
     pub mask: Option<Mask>,
+    /// Frames per second (default [`GIF_FPS`] / [`VIDEO_FPS`]), 5 to 60.
+    pub fps: Option<u32>,
+    /// GIF frames wider than this are scaled down (default
+    /// [`GIF_MAX_WIDTH`]).
+    pub gif_max_width: Option<u32>,
+    /// MP4 bits per pixel per frame, in hundredths (default 15).
+    pub video_bpp: Option<u32>,
+    /// MP4 only: record this microphone too (`""`/`"default"` = the
+    /// first one). `None` = no sound.
+    pub microphone: Option<String>,
 }
 
 /// Paint `rects` black in a top-down BGRA frame of `area`.
@@ -227,6 +239,15 @@ impl Drop for Recorder {
     }
 }
 
+/// What the capture loop hands the encoder thread.
+enum Packet {
+    /// A BGRA frame and its time.
+    Video(Vec<u8>, Duration),
+    /// Microphone PCM and its time.
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+    Audio(Vec<u8>, Duration),
+}
+
 /// Encoder interface shared by GIF and MP4.
 trait Sink {
     /// Prepare on the encoder thread (COM objects live there).
@@ -235,11 +256,16 @@ trait Sink {
     }
     /// One top-down BGRA frame (`w`*`h`*4) at `t` since the start.
     fn push(&mut self, bgra: &[u8], t: Duration) -> Result<()>;
+    /// 16-bit PCM from the microphone at `t` (MP4 with sound only).
+    fn push_audio(&mut self, _pcm: &[u8], _t: Duration) -> Result<()> {
+        Ok(())
+    }
     /// Close the file; returns the encoded size.
     fn finish(self: Box<Self>) -> Result<(u32, u32)>;
 }
 
 #[cfg(target_os = "windows")]
+#[allow(clippy::too_many_lines)]
 fn run(
     area: Area,
     kind: MediaKind,
@@ -249,26 +275,78 @@ fn run(
     frames: &AtomicU64,
 ) -> Result<Recording> {
     let mut grab = grab::Grabber::new(area)?;
-    let fps = match kind {
-        MediaKind::Gif => GIF_FPS,
-        MediaKind::Mp4 => VIDEO_FPS,
-    };
+    let fps = opts
+        .fps
+        .unwrap_or(match kind {
+            MediaKind::Gif => GIF_FPS,
+            MediaKind::Mp4 => VIDEO_FPS,
+        })
+        .clamp(5, 60);
     let (w, h) = grab.size();
+    let t0 = Instant::now();
+    // Microphone first (MP4 only): its format must be known before the
+    // MP4 writer declares its tracks (#27).
+    let (atx, arx) = std::sync::mpsc::sync_channel::<audio::Chunk>(64);
+    let mic_stop = Arc::new(AtomicBool::new(false));
+    let mut mic_thread = None;
+    let mut pcm = None;
+    if let (MediaKind::Mp4, Some(id)) = (kind, opts.microphone.clone()) {
+        let (rtx, rrx) = std::sync::mpsc::channel();
+        let stop2 = Arc::clone(&mic_stop);
+        mic_thread = Some(
+            std::thread::Builder::new()
+                .name("pixtray-mic".into())
+                .spawn(move || audio::capture(&id, t0, &rtx, &atx, &stop2))
+                .map_err(Error::Io)?,
+        );
+        pcm = Some(
+            rrx.recv_timeout(Duration::from_secs(5))
+                .map_err(|_| Error::Encode("microphone: no answer".into()))??,
+        );
+    } else {
+        drop(atx);
+    }
     let sink: Box<dyn Sink + Send> = match kind {
-        MediaKind::Gif => Box::new(gif_enc::GifSink::create(out, w, h, fps)?),
-        MediaKind::Mp4 => Box::new(mp4::Mp4Sink::create_deferred(out, w, h, fps)),
+        MediaKind::Gif => Box::new(gif_enc::GifSink::create(
+            out,
+            w,
+            h,
+            opts.gif_max_width.unwrap_or(GIF_MAX_WIDTH).clamp(160, 3840),
+        )?),
+        MediaKind::Mp4 => Box::new(mp4::Mp4Sink::create_deferred(
+            out,
+            w,
+            h,
+            fps,
+            opts.video_bpp.unwrap_or(15).clamp(4, 60),
+            pcm,
+        )),
     };
     // Encoding runs on its own thread: a slow encoder (GIF quantization)
     // drops frames instead of slowing the capture down; delays come from
-    // the capture timestamps, so playback speed stays right.
-    let (tx, rx) = std::sync::mpsc::sync_channel::<(Vec<u8>, Duration)>(8);
+    // the capture timestamps, so playback speed stays right. Sound goes
+    // through the same thread (one writer), never dropped.
+    let (tx, rx) = std::sync::mpsc::sync_channel::<Packet>(8);
+    let audio_fwd = pcm.map(|_| {
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            for c in arx {
+                if tx.send(Packet::Audio(c.pcm, c.t)).is_err() {
+                    break;
+                }
+            }
+        })
+    });
     let encoder = std::thread::Builder::new()
         .name("pixtray-encoder".into())
         .spawn(move || -> Result<(u32, u32)> {
             let mut sink = sink;
             sink.open()?;
-            for (px, t) in rx {
-                sink.push(&px, t)?;
+            for p in rx {
+                match p {
+                    Packet::Video(px, t) => sink.push(&px, t)?,
+                    Packet::Audio(pcm, t) => sink.push_audio(&pcm, t)?,
+                }
             }
             sink.finish()
         })
@@ -277,7 +355,6 @@ fn run(
     let limit = opts
         .max
         .map_or(kind.max_duration(), |m| m.min(kind.max_duration()));
-    let t0 = Instant::now();
     let mut next = t0;
     while !stop.load(Ordering::SeqCst) && t0.elapsed() < limit {
         let t = t0.elapsed();
@@ -288,7 +365,7 @@ fn run(
                 apply_mask(&mut px, Area { w, h, ..area }, &rects);
             }
         }
-        match tx.try_send((px, t)) {
+        match tx.try_send(Packet::Video(px, t)) {
             Ok(()) => {
                 frames.fetch_add(1, Ordering::Relaxed);
             }
@@ -302,6 +379,13 @@ fn run(
         } else {
             next = now;
         }
+    }
+    mic_stop.store(true, Ordering::SeqCst);
+    if let Some(t) = mic_thread {
+        let _ = t.join();
+    }
+    if let Some(t) = audio_fwd {
+        let _ = t.join();
     }
     let duration = t0.elapsed();
     drop(tx);

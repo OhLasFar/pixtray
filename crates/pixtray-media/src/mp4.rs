@@ -18,16 +18,19 @@ use std::path::Path;
 use std::time::Duration;
 
 use windows::Win32::Media::MediaFoundation::{
-    IMFAttributes, IMFSinkWriter, MF_MT_AVG_BITRATE, MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_RATE,
-    MF_MT_FRAME_SIZE, MF_MT_INTERLACE_MODE, MF_MT_MAJOR_TYPE, MF_MT_PIXEL_ASPECT_RATIO,
-    MF_MT_SUBTYPE, MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, MFCreateAttributes, MFCreateMediaType,
-    MFCreateMemoryBuffer, MFCreateSample, MFCreateSinkWriterFromURL, MFMediaType_Video,
-    MFSTARTUP_FULL, MFShutdown, MFStartup, MFVideoFormat_H264, MFVideoFormat_RGB32,
-    MFVideoInterlace_Progressive,
+    IMFAttributes, IMFSinkWriter, MF_MT_AUDIO_AVG_BYTES_PER_SECOND, MF_MT_AUDIO_BITS_PER_SAMPLE,
+    MF_MT_AUDIO_BLOCK_ALIGNMENT, MF_MT_AUDIO_NUM_CHANNELS, MF_MT_AUDIO_SAMPLES_PER_SECOND,
+    MF_MT_AVG_BITRATE, MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE,
+    MF_MT_INTERLACE_MODE, MF_MT_MAJOR_TYPE, MF_MT_PIXEL_ASPECT_RATIO, MF_MT_SUBTYPE,
+    MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, MFAudioFormat_AAC, MFAudioFormat_PCM,
+    MFCreateAttributes, MFCreateMediaType, MFCreateMemoryBuffer, MFCreateSample,
+    MFCreateSinkWriterFromURL, MFMediaType_Audio, MFMediaType_Video, MFSTARTUP_FULL, MFShutdown,
+    MFStartup, MFVideoFormat_H264, MFVideoFormat_RGB32, MFVideoInterlace_Progressive,
 };
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 use windows::core::HSTRING;
 
+use crate::audio::PcmFormat;
 use crate::{Error, Result, Sink};
 
 /// `MF_VERSION` (`MF_SDK_VERSION << 16 | MF_API_VERSION`).
@@ -42,6 +45,10 @@ pub struct Mp4Sink {
     target: Option<(std::path::PathBuf, u32)>,
     writer: Option<IMFSinkWriter>,
     stream: u32,
+    /// Bits per pixel per frame, in hundredths.
+    bpp: u32,
+    /// Microphone track: its PCM format and stream index.
+    audio: Option<(PcmFormat, u32)>,
     len: usize,
     last: Option<Duration>,
     size: (u32, u32),
@@ -58,18 +65,35 @@ unsafe impl Send for Mp4Sink {}
 
 impl Mp4Sink {
     /// Plain settings; the writer is made on the encoder thread.
-    pub fn create_deferred(out: &Path, w: u32, h: u32, fps: u32) -> Self {
+    pub fn create_deferred(
+        out: &Path,
+        w: u32,
+        h: u32,
+        fps: u32,
+        bpp: u32,
+        audio: Option<PcmFormat>,
+    ) -> Self {
         Self {
             target: Some((out.to_path_buf(), fps)),
             writer: None,
             stream: 0,
+            bpp,
+            audio: audio.map(|f| (f, 0)),
             len: (w * h * 4) as usize,
             last: None,
             size: (w, h),
         }
     }
 
-    fn create_writer(out: &Path, w: u32, h: u32, fps: u32) -> Result<(IMFSinkWriter, u32)> {
+    #[allow(clippy::type_complexity)]
+    fn create_writer(
+        out: &Path,
+        w: u32,
+        h: u32,
+        fps: u32,
+        bpp: u32,
+        audio: Option<PcmFormat>,
+    ) -> Result<(IMFSinkWriter, u32, Option<u32>)> {
         // SAFETY: see module docs.
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
@@ -83,8 +107,9 @@ impl Mp4Sink {
             let url = HSTRING::from(out.as_os_str());
             let writer = MFCreateSinkWriterFromURL(&url, None, &attrs).map_err(enc)?;
 
-            // About 0.15 bit per pixel per frame: sharp text, small files.
-            let bitrate = (u64::from(w) * u64::from(h) * u64::from(fps) * 15 / 100)
+            // 0.15 bit per pixel per frame by default: sharp text, small
+            // files; the Recording settings choose lower or higher.
+            let bitrate = (u64::from(w) * u64::from(h) * u64::from(fps) * u64::from(bpp) / 100)
                 .clamp(1_000_000, 40_000_000) as u32;
             let outt = MFCreateMediaType().map_err(enc)?;
             outt.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)
@@ -116,8 +141,43 @@ impl Mp4Sink {
             // Positive stride = top-down rows, as the grabber produces.
             inp.SetUINT32(&MF_MT_DEFAULT_STRIDE, w * 4).map_err(enc)?;
             writer.SetInputMediaType(stream, &inp, None).map_err(enc)?;
+            // Microphone: AAC 128 kb/s from 16-bit PCM (#27).
+            let audio_stream = match audio {
+                Some(f) => {
+                    let a = MFCreateMediaType().map_err(enc)?;
+                    a.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio)
+                        .map_err(enc)?;
+                    a.SetGUID(&MF_MT_SUBTYPE, &MFAudioFormat_AAC).map_err(enc)?;
+                    a.SetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE, 16).map_err(enc)?;
+                    a.SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, f.rate)
+                        .map_err(enc)?;
+                    a.SetUINT32(&MF_MT_AUDIO_NUM_CHANNELS, f.channels)
+                        .map_err(enc)?;
+                    a.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, 16_000)
+                        .map_err(enc)?;
+                    let s = writer.AddStream(&a).map_err(enc)?;
+                    let pcm = MFCreateMediaType().map_err(enc)?;
+                    pcm.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio)
+                        .map_err(enc)?;
+                    pcm.SetGUID(&MF_MT_SUBTYPE, &MFAudioFormat_PCM)
+                        .map_err(enc)?;
+                    pcm.SetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE, 16)
+                        .map_err(enc)?;
+                    pcm.SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, f.rate)
+                        .map_err(enc)?;
+                    pcm.SetUINT32(&MF_MT_AUDIO_NUM_CHANNELS, f.channels)
+                        .map_err(enc)?;
+                    pcm.SetUINT32(&MF_MT_AUDIO_BLOCK_ALIGNMENT, f.channels * 2)
+                        .map_err(enc)?;
+                    pcm.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, f.bytes_per_second())
+                        .map_err(enc)?;
+                    writer.SetInputMediaType(s, &pcm, None).map_err(enc)?;
+                    Some(s)
+                }
+                None => None,
+            };
             writer.BeginWriting().map_err(enc)?;
-            Ok((writer, stream))
+            Ok((writer, stream, audio_stream))
         }
     }
 }
@@ -130,9 +190,42 @@ fn hns(d: Duration) -> i64 {
 impl Sink for Mp4Sink {
     fn open(&mut self) -> Result<()> {
         if let Some((out, fps)) = self.target.take() {
-            let (writer, stream) = Self::create_writer(&out, self.size.0, self.size.1, fps)?;
+            let fmt = self.audio.map(|(f, _)| f);
+            let (writer, stream, audio) =
+                Self::create_writer(&out, self.size.0, self.size.1, fps, self.bpp, fmt)?;
             self.writer = Some(writer);
             self.stream = stream;
+            if let (Some((f, _)), Some(s)) = (self.audio, audio) {
+                self.audio = Some((f, s));
+            }
+        }
+        Ok(())
+    }
+
+    fn push_audio(&mut self, pcm: &[u8], t: Duration) -> Result<()> {
+        let (Some((f, stream)), Some(writer)) = (self.audio, self.writer.as_ref()) else {
+            return Ok(());
+        };
+        if pcm.is_empty() {
+            return Ok(());
+        }
+        let dur = Duration::from_secs_f64(
+            f64::from(u32::try_from(pcm.len()).unwrap_or(u32::MAX))
+                / f64::from(f.bytes_per_second()),
+        );
+        // SAFETY: see module docs.
+        unsafe {
+            let buf = MFCreateMemoryBuffer(pcm.len() as u32).map_err(enc)?;
+            let mut p: *mut u8 = std::ptr::null_mut();
+            buf.Lock(&raw mut p, None, None).map_err(enc)?;
+            std::ptr::copy_nonoverlapping(pcm.as_ptr(), p, pcm.len());
+            buf.Unlock().map_err(enc)?;
+            buf.SetCurrentLength(pcm.len() as u32).map_err(enc)?;
+            let s = MFCreateSample().map_err(enc)?;
+            s.AddBuffer(&buf).map_err(enc)?;
+            s.SetSampleTime(hns(t)).map_err(enc)?;
+            s.SetSampleDuration(hns(dur)).map_err(enc)?;
+            writer.WriteSample(stream, &s).map_err(enc)?;
         }
         Ok(())
     }
@@ -178,6 +271,30 @@ impl Sink for Mp4Sink {
             r?;
         }
         Ok(self.size)
+    }
+}
+
+/// Does the MP4 at `path` carry a sound track?
+#[must_use]
+pub fn has_audio(path: &Path) -> bool {
+    use windows::Win32::Media::MediaFoundation::{
+        MF_SOURCE_READER_FIRST_AUDIO_STREAM, MFCreateSourceReaderFromURL,
+    };
+    // SAFETY: see the module comment; COM/MF start and stop in pairs here.
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        if MFStartup(MF_VERSION, MFSTARTUP_FULL).is_err() {
+            CoUninitialize();
+            return false;
+        }
+        let p = path.to_string_lossy();
+        let p = p.strip_prefix(r"\\?\").unwrap_or(&p);
+        let found = MFCreateSourceReaderFromURL(&HSTRING::from(p), None)
+            .and_then(|r| r.GetCurrentMediaType(MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32))
+            .is_ok();
+        let _ = MFShutdown();
+        CoUninitialize();
+        found
     }
 }
 

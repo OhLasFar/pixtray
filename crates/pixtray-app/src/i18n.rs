@@ -514,6 +514,16 @@ const FR: &[(&str, &str)] = &[
     ("Cleanup: {}, {} MB freed", "Nettoyage : {}, {} Mo libérés"),
     ("Cleanup failed: {}", "Nettoyage impossible : {}"),
     ("Deny", "Refuser"),
+    ("PixTray: microphone", "PixTray : micro"),
+    (
+        "“{}” wants to record the sound of your microphone along with the screen ({}, up to {} s).",
+        "« {} » veut enregistrer le son de ton micro en même temps que l’écran ({}, jusqu’à {} s).",
+    ),
+    ("Record with the microphone", "Enregistrer avec le micro"),
+    (
+        "Always let this agent record the microphone",
+        "Toujours laisser cet agent enregistrer le micro",
+    ),
     (
         "Undo “Always” in PixTray > Agents > Permanent permissions; Ctrl+Alt+Shift+K turns every agent off. No answer counts as a refusal.",
         "Annule un « Toujours » dans PixTray > Agents > Autorisations permanentes ; Ctrl+Alt+Maj+K coupe tous les agents. Sans réponse, c’est un refus.",

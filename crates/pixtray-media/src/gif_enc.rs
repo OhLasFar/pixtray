@@ -20,11 +20,17 @@ pub struct GifSink {
 /// Output size for a `w` x `h` source.
 #[must_use]
 pub fn scaled(w: u32, h: u32) -> (u32, u32) {
-    if w <= GIF_MAX_WIDTH {
+    scaled_to(w, h, GIF_MAX_WIDTH)
+}
+
+/// Output size for a `w` x `h` source at most `max` wide.
+#[must_use]
+pub fn scaled_to(w: u32, h: u32, max: u32) -> (u32, u32) {
+    if w <= max {
         return (w, h);
     }
-    let nh = (u64::from(h) * u64::from(GIF_MAX_WIDTH) / u64::from(w)).max(1);
-    (GIF_MAX_WIDTH, u32::try_from(nh).unwrap_or(1))
+    let nh = (u64::from(h) * u64::from(max) / u64::from(w)).max(1);
+    (max, u32::try_from(nh).unwrap_or(1))
 }
 
 /// Box-scale top-down BGRA into RGBA at `dst` (alpha forced opaque).
@@ -68,9 +74,9 @@ pub fn to_rgba(bgra: &[u8], src: (u32, u32), dst: (u32, u32)) -> Vec<u8> {
 }
 
 impl GifSink {
-    /// Create `out` for `w` x `h` source frames.
-    pub fn create(out: &Path, w: u32, h: u32, _fps: u32) -> Result<Self> {
-        let dst = scaled(w, h);
+    /// Create `out` for `w` x `h` source frames, at most `max_width` wide.
+    pub fn create(out: &Path, w: u32, h: u32, max_width: u32) -> Result<Self> {
+        let dst = scaled_to(w, h, max_width);
         let file = BufWriter::new(File::create(out)?);
         let mut enc = gif::Encoder::new(
             file,
@@ -144,7 +150,7 @@ mod tests {
     fn writes_an_animated_gif() {
         let d = tempfile::tempdir().expect("tmp");
         let p = d.path().join("a.gif");
-        let mut s: Box<dyn Sink> = Box::new(GifSink::create(&p, 16, 8, 12).expect("create"));
+        let mut s: Box<dyn Sink> = Box::new(GifSink::create(&p, 16, 8, 960).expect("create"));
         for i in 0..3u8 {
             let frame = [i * 80, 0, 255 - i * 80, 255].repeat(16 * 8);
             s.push(&frame, Duration::from_millis(u64::from(i) * 83))

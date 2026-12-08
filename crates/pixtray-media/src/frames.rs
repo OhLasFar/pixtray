@@ -12,6 +12,22 @@ use crate::{Error, Result};
 /// `false` to stop early.
 pub type OnFrame<'a> = dyn FnMut(Duration, u32, u32, &[u8]) -> bool + 'a;
 
+/// Does `path` (an MP4) have a sound track? `false` for a GIF.
+#[must_use]
+pub fn has_audio(path: &Path) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        path.extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("mp4"))
+            && crate::mp4::has_audio(path)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = path;
+        false
+    }
+}
+
 /// Stream the frames of `path` (`.gif` or `.mp4`).
 pub fn for_each(path: &Path, step: Duration, f: &mut OnFrame<'_>) -> Result<()> {
     let ext = path
@@ -112,7 +128,7 @@ mod tests {
         let d = tempfile::tempdir().expect("tmp");
         let p = d.path().join("a.gif");
         {
-            let mut s = crate::gif_enc::GifSink::create(&p, 16, 8, 10).expect("create");
+            let mut s = crate::gif_enc::GifSink::create(&p, 16, 8, 960).expect("create");
             for i in 0..10u8 {
                 let px = [i * 20, 0, 255 - i * 20, 255].repeat(16 * 8);
                 crate::Sink::push(&mut s, &px, Duration::from_millis(u64::from(i) * 100))
