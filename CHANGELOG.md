@@ -4,6 +4,23 @@ Every release of PixTray. Built from the commit history with
 [git-cliff](https://git-cliff.org) (`cliff.toml`); the release notes in
 `docs/release-notes/` tell the same story for people.
 
+## 0.1.1 (2026-12-08)
+
+### Fixes
+
+- **capture**: Black screen captures on Windows 11 23H2
+- **capture**: Window titles outside Latin-1 no longer fail the export
+- **hotkeys**: Apply shortcut changes live and report conflicts
+- **cli**: Capture --window honours the export flags, says when minimized
+- **mcp**: Stop an agent's recording when its session ends; tighter input checks
+- **gallery**: MP4 recordings get a thumbnail
+- **connect**: Translated output, VS Code written as a file
+
+### Documentation
+
+- **launch**: V0.1.0 published, registry .mcpb sha256
+- **launch**: PixTray 0.1.0 published to the MCP registry
+
 ## 0.1.0 (2026-12-08)
 
 ### Features
@@ -44,6 +61,7 @@ Every release of PixTray. Built from the commit history with
 - **release**: Let cargo-about fetch the crates of other targets
 - V0.1.0 notes and version
 - V0.1.0 changelog
+- V0.1.0 changelog (dependency fix)
 
 ### Maintenance
 
