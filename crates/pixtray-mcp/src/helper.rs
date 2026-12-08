@@ -43,6 +43,9 @@ pub fn run_stdio_helper() -> Result<i32> {
         eprintln!("pixtray mcp: unexpected handshake response");
         return Ok(1);
     }
+    // Issue #7: tie this connection to the session, so recordings the
+    // agent starts stop when it goes away (an older app ignores it).
+    let _ = pixtray_ipc::call(&mut stream, "session.bind", serde_json::json!({}));
     if let Ok(status) = pixtray_ipc::call(&mut stream, "mcp.status", serde_json::json!({}))
         && status.result.as_ref().and_then(|v| v.get("enabled")) != Some(&serde_json::json!(true))
     {

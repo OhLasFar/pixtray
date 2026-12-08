@@ -37,6 +37,17 @@ pub static LAST_AGENT_CAPTURE: AtomicI64 = AtomicI64::new(0);
 
 static HUB: OnceLock<Arc<Agents>> = OnceLock::new();
 
+thread_local! {
+    /// IPC connection served by this thread (0 = none), so a recording
+    /// knows which MCP session started it (issue #7).
+    static CONNECTION: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Mark the IPC connection the current thread serves.
+pub fn set_connection(id: u64) {
+    CONNECTION.with(|c| c.set(id));
+}
+
 /// Install the process-wide hub (app startup).
 pub fn install(hub: Arc<Agents>) {
     let _ = HUB.set(hub);
@@ -129,6 +140,26 @@ impl Agents {
         let mut c = self.cfg.get();
         c.mcp.enabled = on;
         self.cfg.save(&c).map_err(|e| e.to_string())
+    }
+
+    /// The MCP session on IPC connection `conn` ended (client closed,
+    /// crashed or was killed): stop every recording it left running, so
+    /// none keeps filming the screen with nobody to stop it (issue #7).
+    /// The recorder finishes the file as on a normal stop.
+    pub fn connection_closed(&self, conn: u64) {
+        if conn == 0 {
+            return;
+        }
+        let Ok(recs) = self.recordings.lock() else {
+            return;
+        };
+        for (id, r) in recs.iter() {
+            let running = r.done.lock().is_ok_and(|d| d.is_none());
+            if r.conn == conn && running {
+                tracing::warn!(recording = %id, client = %r.client, "agent session ended, stopping its recording");
+                let _ = std::fs::write(&r.stop_file, b"stop");
+            }
+        }
     }
 
     /// Entry point for IPC `mcp.call`.
@@ -464,6 +495,18 @@ impl Agents {
 
     #[allow(clippy::too_many_lines)]
     fn capture(&self, client: &str, cfg: &Config, args: &Value, tr: &mut Trace) -> ToolResult {
+        // Issue #10: an unknown format was silently replaced; refuse it
+        // before anything is captured.
+        match args.get("format") {
+            None | Some(Value::Null) => {}
+            Some(Value::String(f)) if matches!(f.as_str(), "png" | "jpeg" | "jpg" | "webp") => {}
+            Some(other) => {
+                return Err(err(
+                    "INVALID_ARGUMENT",
+                    format!("format {other}: png, jpeg or webp"),
+                ));
+            }
+        }
         self.rate_check(client, cfg)?;
         let policy = Self::policy(cfg)?;
         let red = Self::redactor(cfg)?;
@@ -899,9 +942,17 @@ impl Agents {
                 vec![],
             )
         };
-        let cursor = crate::agent::cursor().map(|(x, y)| {
-            json!({"x": x, "y": y, "image_x": ((f64::from(x - origin.0)) * factor).round(), "image_y": ((f64::from(y - origin.1)) * factor).round()})
-        });
+        // Issue #10: only when the pointer is over the captured area, so
+        // image_x / image_y always fall inside the returned image.
+        let cursor = crate::agent::cursor()
+            .filter(|&(x, y)| {
+                let dx = i64::from(x) - i64::from(origin.0);
+                let dy = i64::from(y) - i64::from(origin.1);
+                dx >= 0 && dy >= 0 && dx < i64::from(img.w) && dy < i64::from(img.h)
+            })
+            .map(|(x, y)| {
+                json!({"x": x, "y": y, "image_x": ((f64::from(x - origin.0)) * factor).round(), "image_y": ((f64::from(y - origin.1)) * factor).round()})
+            });
         let structured = json!({
             "capture_id": store_id,
             "path": path.display().to_string(),
@@ -1975,6 +2026,8 @@ impl Agents {
 /// An agent recording running in a `pixtray record` child (M10).
 struct AgentRec {
     client: String,
+    /// IPC connection of the MCP session that started it (0 = unknown).
+    conn: u64,
     stop_file: PathBuf,
     started: Instant,
     /// Filled by the watcher thread when the child exits.
@@ -2216,6 +2269,7 @@ impl Agents {
                 id.clone(),
                 AgentRec {
                     client: client.to_string(),
+                    conn: CONNECTION.with(std::cell::Cell::get),
                     stop_file,
                     started: Instant::now(),
                     done,
@@ -3141,6 +3195,14 @@ impl Agents {
         let red = Self::redactor(cfg)?;
         let backend = crate::capture::default_backend();
         let w = Self::resolve_window(client, &policy, args, backend.as_ref())?;
+        // Issue #10: a minimized window's elements sit at -32000 and
+        // looked on screen; say it is minimized, like capture does.
+        if w.minimized {
+            return Err(err(
+                "WINDOW_MINIMIZED",
+                "the window is minimized: focus_window(restore=true) first",
+            ));
+        }
         let t0 = Instant::now();
         let items = self.ui_tree(client, &w, true)?;
         let filter = args
@@ -3558,6 +3620,19 @@ fn agent_shape(
     }
     let shape: pixtray_annotate::Shape =
         serde_json::from_value(Value::Object(o)).map_err(|e| e.to_string())?;
+    // Issue #10: empty shapes were drawn as nothing and left empty layers.
+    match &shape {
+        pixtray_annotate::Shape::Text { text, .. } if text.trim().is_empty() => {
+            return Err("text is empty".into());
+        }
+        pixtray_annotate::Shape::Stroke { points, .. }
+        | pixtray_annotate::Shape::Highlighter { points }
+            if points.len() < 2 =>
+        {
+            return Err("points: at least 2".into());
+        }
+        _ => {}
+    }
     Ok((shape, style))
 }
 
@@ -4005,6 +4080,29 @@ mod tests {
         assert!(agent_shape(&json!({"type": "click", "at": {"x": 1, "y": 1}}), 1).is_err());
         assert!(agent_shape(&json!({"type": "rect"}), 1).is_err());
         assert!(agent_shape(&json!({"type": "rect", "rect": {"x": 0, "y": 0, "w": 1, "h": 1}, "color": "rouge"}), 1).is_err());
+        // Issue #10: empty shapes are refused, not drawn as empty layers.
+        assert!(
+            agent_shape(
+                &json!({"type": "text", "at": {"x": 1, "y": 1}, "text": "  "}),
+                1
+            )
+            .is_err()
+        );
+        assert!(agent_shape(&json!({"type": "stroke", "points": []}), 1).is_err());
+        assert!(
+            agent_shape(
+                &json!({"type": "highlighter", "points": [{"x": 1, "y": 1}]}),
+                1
+            )
+            .is_err()
+        );
+        assert!(
+            agent_shape(
+                &json!({"type": "stroke", "points": [{"x": 1, "y": 1}, {"x": 5, "y": 5}]}),
+                1
+            )
+            .is_ok()
+        );
     }
 
     #[test]

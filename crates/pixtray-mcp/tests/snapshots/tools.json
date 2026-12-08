@@ -1172,7 +1172,7 @@
             "type": "boolean"
           },
           "shapes": {
-            "description": "Drawn in order. Points are {x, y}; boxes are {x, y, w, h}; colours are \"#RRGGBB\" (default red). Kinds: rect {rect, radius?}, ellipse {rect}, line {from, to}, arrow {from, to (tip), bend?}, text {at, text, size?, bold?, bubble?}, step {at, comment?, bbox?} (numbered automatically), highlighter {points}, stroke {points}, blur {rect, sigma?}, pixelate {rect, block?}, redact {rect}, spotlight {rect, dim? 0.1-0.9} (darkens everything else), magnifier {rect, zoom? 2-4, at?} (round lens showing rect enlarged, placed right of it by default). Every shape takes color? and width?; rect / ellipse take fill?.",
+            "description": "Drawn in order. Points are {x, y}; boxes are {x, y, w, h}; colours are \"#RRGGBB\" (default red). Each shape has a `type`: rect {rect, radius?}, ellipse {rect}, line {from, to}, arrow {from, to (tip), bend?}, text {at, text, size?, bold?, bubble?}, step {at, comment?, bbox?} (numbered automatically), highlighter {points}, stroke {points}, blur {rect, sigma?}, pixelate {rect, block?}, redact {rect}, spotlight {rect, dim? 0.1-0.9} (darkens everything else), magnifier {rect, zoom? 2-4, at?} (round lens showing rect enlarged, placed right of it by default). Every shape takes color? and width?; rect / ellipse take fill?.",
             "items": {
               "properties": {
                 "color": {

@@ -174,13 +174,7 @@ pub fn run() -> Result<()> {
     std::thread::spawn({
         let listener = listener;
         let cfg = cfg.clone();
-        move || {
-            if let Err(e) =
-                pixtray_ipc::accept_loop(&listener, move |req| handle_request(req, &cfg))
-            {
-                tracing::error!("ipc accept loop: {e}");
-            }
-        }
+        move || serve_ipc(&listener, &cfg)
     });
 
     // Updates (GitHub releases): drop a leftover old exe, then look once
@@ -329,6 +323,44 @@ fn run_tray(cfg: &pixtray_core::ConfigHandle) -> Result<()> {
     el.run_app(&mut pump)
         .map_err(|e| Error::Config(format!("event loop: {e}")))?;
     Ok(())
+}
+
+/// Accept IPC clients, one thread each. A `pixtray mcp` stdio helper
+/// sends `session.bind` first: when its connection closes, the agent's
+/// session is over and its recordings are stopped (issue #7). Per-request
+/// connections (CLI, HTTP bundle links) never bind.
+fn serve_ipc(listener: &pixtray_ipc::Listener, cfg: &std::sync::Arc<pixtray_core::ConfigHandle>) {
+    let mut next: u64 = 0;
+    loop {
+        match listener.accept() {
+            Ok((stream, peer)) => {
+                tracing::info!(peer = %peer, "ipc client accepted");
+                next += 1;
+                let conn = next;
+                let cfg = std::sync::Arc::clone(cfg);
+                std::thread::spawn(move || {
+                    agent::set_connection(conn);
+                    let bound = std::cell::Cell::new(false);
+                    let _ = pixtray_ipc::handle_connection(stream, |req| {
+                        if req.method == "session.bind" {
+                            bound.set(true);
+                            return Response::ok(req.id, serde_json::json!("bound"));
+                        }
+                        handle_request(req, &cfg)
+                    });
+                    if bound.get()
+                        && let Some(h) = agent::hub()
+                    {
+                        h.connection_closed(conn);
+                    }
+                });
+            }
+            Err(e) => {
+                tracing::error!("ipc accept loop: {e}");
+                return;
+            }
+        }
+    }
 }
 
 /// Method table served over IPC. F2 scope: `ping` and `mcp.status`.
