@@ -36,7 +36,9 @@ off by default), privacy, installer + portable, SBOM and checksums.
    The registry requires "mcp" in the URL, which the file name has.
 2. Fill `fileSha256` from `SHA256SUMS.txt`.
 3. `mcp-publisher login github` (as OhLasFar, namespace
-   `io.github.ohlasfar`), then `mcp-publisher publish`.
+   `io.github.OhLasFar`, case-sensitive), then `mcp-publisher publish`.
+   The description is limited to 100 characters.
+   Done for 0.1.0 on 2026-12-08: `io.github.OhLasFar/pixtray` is active.
 
 ### Glama, Smithery
 
