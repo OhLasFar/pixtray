@@ -4,6 +4,18 @@ Every release of PixTray. Built from the commit history with
 [git-cliff](https://git-cliff.org) (`cliff.toml`); the release notes in
 `docs/release-notes/` tell the same story for people.
 
+## 0.1.3 (2026-12-08)
+
+### Features
+
+- **ui**: Uniform gallery cards, list view, storage usage bar
+- **recording**: Recording settings and microphone sound
+- **tray**: Menu with icons and the user's shortcuts
+
+### Fixes
+
+- **overlay**: No window flash, crosshair cursor, icon bar
+
 ## 0.1.2 (2026-12-08)
 
 ### Features
@@ -25,6 +37,7 @@ Every release of PixTray. Built from the commit history with
 ### Build and release
 
 - Rustfmt, and fuzz on the gnu target
+- V0.1.2
 
 ## 0.1.1 (2026-12-08)
 
