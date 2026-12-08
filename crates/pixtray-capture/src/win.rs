@@ -336,6 +336,37 @@ impl GraphicsCaptureApiHandler for FirstFrame {
     }
 }
 
+/// The optional WGC settings this Windows build accepts. windows-capture
+/// refuses the whole session when a non-default setting is not supported
+/// (secondary windows need 11 24H2, the border toggle and the cursor
+/// toggle need 11 / 10 2004+), so each one falls back to `Default` instead
+/// of failing every capture (issue #1).
+fn wgc_supported_settings(
+    cursor: CursorCaptureSettings,
+) -> (
+    CursorCaptureSettings,
+    DrawBorderSettings,
+    SecondaryWindowSettings,
+) {
+    use windows_capture::graphics_capture_api::GraphicsCaptureApi as Api;
+    let cursor = if Api::is_cursor_settings_supported().unwrap_or(false) {
+        cursor
+    } else {
+        CursorCaptureSettings::Default
+    };
+    let border = if Api::is_border_settings_supported().unwrap_or(false) {
+        DrawBorderSettings::WithoutBorder // IsBorderRequired=false
+    } else {
+        DrawBorderSettings::Default
+    };
+    let secondary = if Api::is_secondary_windows_supported().unwrap_or(false) {
+        SecondaryWindowSettings::Exclude
+    } else {
+        SecondaryWindowSettings::Default
+    };
+    (cursor, border, secondary)
+}
+
 /// One-shot WGC capture: spawn a thread (the API owns it), wait for the
 /// first frame or the session's error, then close the session.
 ///
@@ -354,12 +385,13 @@ where
     } else {
         CursorCaptureSettings::WithoutCursor
     };
+    let (cursor, border, secondary) = wgc_supported_settings(cursor);
     std::thread::spawn(move || {
         let settings = Settings::new(
             item,
             cursor,
-            DrawBorderSettings::WithoutBorder, // IsBorderRequired=false
-            SecondaryWindowSettings::Exclude,
+            border,
+            secondary,
             MinimumUpdateIntervalSettings::Default,
             DirtyRegionSettings::Default,
             if hdr.is_some() {
@@ -550,55 +582,52 @@ impl WindowsBackend {
         let scale = mon.info.scale;
         let hdr = hdr_white(&mon.info.id);
 
-        // 1. WGC
-        let item = windows_capture::monitor::Monitor::from_raw_hmonitor(mon.hmon);
-        let wgc = wgc_frame(item, opts, hdr);
-        if let Ok((w, h, px)) = wgc {
-            return Ok(Frame {
-                data: FrameData::Rgba8(px),
-                w,
-                h,
-                scale,
-                origin,
-                timestamp: SystemTime::now(),
-                backend: "wgc",
-                hdr: hdr.is_some(),
-            });
-        }
-        if let Err(e) = &wgc {
-            tracing::warn!(err = %e, "WGC display capture failed, trying DXGI");
-        }
-
-        // 2. DXGI Desktop Duplication
-        let dxgi = dxgi_frame(item, hdr);
-        if let Ok((w, h, px, tone_mapped)) = dxgi {
-            return Ok(Frame {
-                data: FrameData::Rgba8(px),
-                w,
-                h,
-                scale,
-                origin,
-                timestamp: SystemTime::now(),
-                backend: "dxgi",
-                hdr: tone_mapped,
-            });
-        }
-        if let Err(e) = &dxgi {
-            tracing::warn!(err = %e, "DXGI duplication failed, falling back to GDI");
-        }
-
-        // 3. GDI BitBlt
-        let (w, h, px) = gdi_capture_rect(mon.info.bounds_physical)?;
-        Ok(Frame {
+        let frame = |px: Vec<u8>, w: u32, h: u32, backend: &'static str, hdr: bool| Frame {
             data: FrameData::Rgba8(px),
             w,
             h,
             scale,
             origin,
             timestamp: SystemTime::now(),
-            backend: "gdi",
-            hdr: false,
-        })
+            backend,
+            hdr,
+        };
+
+        // 1. WGC, then 2. DXGI Desktop Duplication.
+        let item = windows_capture::monitor::Monitor::from_raw_hmonitor(mon.hmon);
+        let fast = match wgc_frame(item, opts, hdr) {
+            Ok((w, h, px)) => Some(frame(px, w, h, "wgc", hdr.is_some())),
+            Err(e) => {
+                tracing::warn!(err = %e, "WGC display capture failed, trying DXGI");
+                match dxgi_frame(item, hdr) {
+                    Ok((w, h, px, tone_mapped)) => Some(frame(px, w, h, "dxgi", tone_mapped)),
+                    Err(e) => {
+                        tracing::warn!(err = %e, "DXGI duplication failed, falling back to GDI");
+                        None
+                    }
+                }
+            }
+        };
+
+        // A whole display that comes back black is far more often a failed
+        // grab than protected content (issue #1): ask GDI before trusting it.
+        if let Some(f) = fast {
+            if !matches!(&f.data, FrameData::Rgba8(px) if all_black(px)) {
+                return Ok(f);
+            }
+            tracing::warn!(
+                backend = f.backend,
+                "display frame is all black, trying GDI"
+            );
+            return match gdi_capture_rect(mon.info.bounds_physical) {
+                Ok((w, h, px)) if !all_black(&px) => Ok(frame(px, w, h, "gdi", false)),
+                _ => Ok(f),
+            };
+        }
+
+        // 3. GDI BitBlt
+        let (w, h, px) = gdi_capture_rect(mon.info.bounds_physical)?;
+        Ok(frame(px, w, h, "gdi", false))
     }
 
     fn capture_window(hwnd: u64, opts: &CaptureOpts) -> Result<Frame> {
@@ -657,6 +686,12 @@ impl WindowsBackend {
     }
 }
 
+/// Every pixel is black (RGB all zero), whatever the alpha.
+fn all_black(rgba: &[u8]) -> bool {
+    rgba.chunks_exact(4)
+        .all(|p| p[0] == 0 && p[1] == 0 && p[2] == 0)
+}
+
 /// DPI scale of the monitor that holds most of a window (1.0 = 96 DPI).
 fn window_monitor_scale(hwnd: windows_sys::Win32::Foundation::HWND) -> f64 {
     use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromWindow};
@@ -682,26 +717,40 @@ fn dxgi_frame(
 ) -> Result<(u32, u32, Vec<u8>, bool)> {
     use windows_capture::dxgi_duplication_api::{DxgiDuplicationApi, DxgiDuplicationFormat};
     let mut api = DxgiDuplicationApi::new(item).map_err(|e| Error::Backend(e.to_string()))?;
-    let mut frame = api
-        .acquire_next_frame(500)
-        .map_err(|e| Error::Backend(e.to_string()))?;
-    let buf = frame.buffer().map_err(|e| Error::Backend(e.to_string()))?;
-    let (w, h) = (buf.width(), buf.height());
-    let mut data = Vec::new();
-    let mut px = buf.as_nopadding_buffer(&mut data).to_vec();
-    Ok(match buf.format() {
-        DxgiDuplicationFormat::Rgba16F => {
-            let white = hdr.unwrap_or(1.0);
-            (w, h, crate::hard::tone_map_scrgb(w, h, &px, white), true)
+    // The first frame of a new duplication can carry only pointer data
+    // (LastPresentTime == 0) and an empty, black texture (issue #1): skip
+    // such frames until one holds a desktop image, within a time budget.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1500);
+    loop {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            return Err(Error::Backend("DXGI gave no desktop image in time".into()));
         }
-        DxgiDuplicationFormat::Bgra8 => {
-            for p in px.chunks_exact_mut(4) {
-                p.swap(0, 2);
+        let timeout = u32::try_from(left.as_millis()).unwrap_or(500).max(1);
+        let mut frame = api
+            .acquire_next_frame(timeout)
+            .map_err(|e| Error::Backend(e.to_string()))?;
+        if frame.frame_info().LastPresentTime == 0 {
+            continue;
+        }
+        let buf = frame.buffer().map_err(|e| Error::Backend(e.to_string()))?;
+        let (w, h) = (buf.width(), buf.height());
+        let mut data = Vec::new();
+        let mut px = buf.as_nopadding_buffer(&mut data).to_vec();
+        return Ok(match buf.format() {
+            DxgiDuplicationFormat::Rgba16F => {
+                let white = hdr.unwrap_or(1.0);
+                (w, h, crate::hard::tone_map_scrgb(w, h, &px, white), true)
             }
-            (w, h, px, false)
-        }
-        DxgiDuplicationFormat::Rgba8 => (w, h, px, false),
-    })
+            DxgiDuplicationFormat::Bgra8 => {
+                for p in px.chunks_exact_mut(4) {
+                    p.swap(0, 2);
+                }
+                (w, h, px, false)
+            }
+            DxgiDuplicationFormat::Rgba8 => (w, h, px, false),
+        });
+    }
 }
 
 #[cfg(test)]
@@ -732,6 +781,13 @@ mod tests {
         let mean = diff as f64 / a.len() as f64;
         eprintln!("mean abs diff {mean:.3} over {w}x{h}");
         assert!(mean < 2.0, "mean abs diff {mean}");
+    }
+
+    #[test]
+    fn all_black_ignores_alpha() {
+        assert!(all_black(&[0, 0, 0, 255, 0, 0, 0, 0]));
+        assert!(!all_black(&[0, 0, 0, 255, 0, 1, 0, 255]));
+        assert!(all_black(&[]));
     }
 
     #[test]
