@@ -48,10 +48,10 @@ enum Command {
         #[arg(long)]
         dir: bool,
         /// Export format: png, jpeg, webp (C9). Default: Settings.
-        #[arg(long)]
+        #[arg(long, value_parser = ["png", "jpeg", "jpg", "webp"])]
         format: Option<String>,
         /// JPEG/WebP quality 0-100. Default: Settings.
-        #[arg(long)]
+        #[arg(long, value_parser = clap::value_parser!(u8).range(0..=100))]
         quality: Option<u8>,
         /// Filename template (C9), e.g. `{date}_{time}_{app}_{title}`.
         #[arg(long)]
@@ -78,7 +78,7 @@ enum Command {
         wait_stable: bool,
         /// With `--window`: add to a bundle instead of the gallery:
         /// `current` (the active one, created if none), `new`, or an id.
-        #[arg(long)]
+        #[arg(long, requires = "window", conflicts_with_all = ["out", "dir", "bundle"])]
         out_bundle: Option<String>,
         /// With `--window`: print a JSON line instead of the path.
         #[arg(long)]
@@ -241,11 +241,12 @@ fn main() -> Result<()> {
             out_bundle,
             json,
         }) => {
-            if let Some(q) = window {
-                return run_capture_window(&q, wait_stable, out_bundle.as_deref(), json);
-            }
             let c = load_config().capture;
             let format = format.unwrap_or_else(|| c.format.clone());
+            let quality = quality.unwrap_or(c.quality);
+            // Issue #6: a bad format (also one from Settings) fails before
+            // the delay, the overlay and the capture, not after.
+            pixtray_capture::ExportFormat::parse(&format, quality)?;
             let name_pattern = name_pattern
                 .or_else(|| (!c.name_pattern.is_empty()).then(|| c.name_pattern.clone()));
             let (out, dir) = match out {
@@ -253,19 +254,26 @@ fn main() -> Result<()> {
                 None if !c.folder.is_empty() => (Some(std::path::PathBuf::from(&c.folder)), true),
                 None => (None, dir),
             };
-            run_capture(CaptureArgs {
+            let args = CaptureArgs {
                 kind: &kind,
                 delay_secs: delay.unwrap_or(c.delay_s),
                 out,
                 out_is_dir: dir,
                 format: &format,
-                quality: quality.unwrap_or(c.quality),
+                quality,
                 name_pattern: name_pattern.as_deref(),
                 metadata: !no_metadata,
                 optimize,
                 bundle,
                 profile: profile.as_deref(),
-            })
+            };
+            if let Some(q) = window {
+                if bundle {
+                    bail!("--bundle cannot be combined with --window: use --out-bundle");
+                }
+                return run_capture_window(&q, wait_stable, out_bundle.as_deref(), json, &args);
+            }
+            run_capture(&args)
         }
         Some(Command::Bundle {
             action,
@@ -426,10 +434,10 @@ fn run_connect(client: Option<&str>, write: bool, test: bool) -> Result<()> {
 }
 
 #[allow(clippy::too_many_lines)]
-fn run_capture(args: CaptureArgs<'_>) -> Result<()> {
+fn run_capture(args: &CaptureArgs<'_>) -> Result<()> {
     use std::time::Duration;
 
-    use pixtray_capture::{CaptureKind, CaptureTarget, ExportFormat, ExportMeta, ExportOpts};
+    use pixtray_capture::{CaptureKind, CaptureTarget, ExportMeta};
 
     let kind = match args.kind {
         "region" => CaptureKind::Region,
@@ -504,35 +512,11 @@ fn run_capture(args: CaptureArgs<'_>) -> Result<()> {
         }
     }
 
-    let fmt = ExportFormat::parse(args.format, args.quality)?;
-    let opts = ExportOpts {
-        format: fmt,
-        metadata: args.metadata,
-        optimize_png: args.optimize,
-    };
-
     if args.bundle {
         return append_to_active_bundle(&frame, args.kind, win.as_ref(), &meta);
     }
 
-    let path = match (args.out, args.out_is_dir) {
-        (Some(p), true) => pixtray_capture::export(&frame, &p, args.name_pattern, &opts, &meta)?,
-        (Some(p), false) => {
-            let bytes = pixtray_capture::encode(&frame, &opts, &meta)?;
-            std::fs::write(&p, &bytes).with_context(|| format!("write {}", p.display()))?;
-            p
-        }
-        (None, _) => {
-            let store = pixtray_store::Store::open_default()?;
-            pixtray_capture::export(
-                &frame,
-                &store.captures_dir(),
-                args.name_pattern,
-                &opts,
-                &meta,
-            )?
-        }
-    };
+    let path = save_frame(&frame, &meta, args)?;
 
     // Best-effort history row (F5): store errors never lose the file.
     catalog_capture(&frame, win.as_ref(), &path);
@@ -781,9 +765,51 @@ fn report_integrity(
     i
 }
 
-fn run_capture_window(query: &str, wait: bool, out_bundle: Option<&str>, json: bool) -> Result<()> {
-    let w = pixtray_app::script::find_window(query)
-        .with_context(|| format!("no visible window matches {query:?}"))?;
+/// Encode and write a capture where the export flags say (`--out`,
+/// `--dir`, the Settings folder, or the captures folder), in the chosen
+/// format and naming template.
+fn save_frame(
+    frame: &pixtray_capture::Frame,
+    meta: &pixtray_capture::ExportMeta,
+    args: &CaptureArgs<'_>,
+) -> Result<std::path::PathBuf> {
+    let opts = pixtray_capture::ExportOpts {
+        format: pixtray_capture::ExportFormat::parse(args.format, args.quality)?,
+        metadata: args.metadata,
+        optimize_png: args.optimize,
+    };
+    Ok(match (&args.out, args.out_is_dir) {
+        (Some(p), true) => pixtray_capture::export(frame, p, args.name_pattern, &opts, meta)?,
+        (Some(p), false) => {
+            let bytes = pixtray_capture::encode(frame, &opts, meta)?;
+            std::fs::write(p, &bytes).with_context(|| format!("write {}", p.display()))?;
+            p.clone()
+        }
+        (None, _) => {
+            let store = pixtray_store::Store::open_default()?;
+            pixtray_capture::export(frame, &store.captures_dir(), args.name_pattern, &opts, meta)?
+        }
+    })
+}
+
+fn run_capture_window(
+    query: &str,
+    wait: bool,
+    out_bundle: Option<&str>,
+    json: bool,
+    args: &CaptureArgs<'_>,
+) -> Result<()> {
+    let Some(w) = pixtray_app::script::find_window(query) else {
+        // Issue #5: a minimized match is not "no match".
+        if let Some(m) = pixtray_app::script::find_minimized_window(query) {
+            bail!(
+                "window {:?} ({}) is minimized: restore it, then capture again",
+                m.title,
+                m.process
+            );
+        }
+        bail!("no visible window matches {query:?}");
+    };
     let stable = !wait || pixtray_app::script::wait_stable(&w, std::time::Duration::from_secs(5));
     let frame = pixtray_app::script::capture_window(&w)?;
     let integrity = report_integrity(&frame, Some(w.hwnd));
@@ -791,7 +817,6 @@ fn run_capture_window(query: &str, wait: bool, out_bundle: Option<&str>, json: b
         let dir = bundle_for(which)?;
         (add_frame(&dir, &frame, &w)?, Some(dir))
     } else {
-        let store = pixtray_store::Store::open_default()?;
         let meta = pixtray_capture::ExportMeta {
             id: pixtray_store::Store::new_id(),
             kind: "window".into(),
@@ -799,12 +824,9 @@ fn run_capture_window(query: &str, wait: bool, out_bundle: Option<&str>, json: b
             app: w.process.clone(),
             title: w.title.clone(),
         };
-        let opts = pixtray_capture::ExportOpts {
-            format: pixtray_capture::ExportFormat::parse("png", 90)?,
-            metadata: true,
-            optimize_png: false,
-        };
-        let p = pixtray_capture::export(&frame, &store.captures_dir(), None, &opts, &meta)?;
+        // Issue #4: --out, --dir, --format, --quality, --name-pattern,
+        // --no-metadata and --optimize apply here too.
+        let p = save_frame(&frame, &meta, args)?;
         catalog_capture(&frame, Some(&w), &p);
         (p, None)
     };

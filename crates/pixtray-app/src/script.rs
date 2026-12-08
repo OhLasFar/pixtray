@@ -13,6 +13,25 @@ use serde::{Deserialize, Serialize};
 /// rebuilt app gets a new window: it is looked up again every time.
 #[must_use]
 pub fn find_window(query: &str) -> Option<WindowInfo> {
+    match_window(query, false)
+}
+
+/// The window `find_window` would have picked if it were not minimized,
+/// so the caller can say "minimized" instead of "no match" (issue #5).
+#[must_use]
+pub fn find_minimized_window(query: &str) -> Option<WindowInfo> {
+    match_window(query, true)
+}
+
+fn match_window(query: &str, minimized: bool) -> Option<WindowInfo> {
+    let backend = crate::capture::default_backend();
+    let mut wins = backend.windows().ok()?;
+    wins.retain(|w| w.minimized == minimized);
+    pick_window(wins, query)
+}
+
+/// A program-name match wins over a title match; topmost first.
+fn pick_window(mut wins: Vec<WindowInfo>, query: &str) -> Option<WindowInfo> {
     let q = query.to_lowercase();
     let exe = if std::path::Path::new(&q)
         .extension()
@@ -22,17 +41,15 @@ pub fn find_window(query: &str) -> Option<WindowInfo> {
     } else {
         format!("{q}.exe")
     };
-    let backend = crate::capture::default_backend();
-    let mut wins = backend.windows().ok()?;
     wins.sort_by_key(|w| w.z_order);
-    // A program-name match wins over a title match.
-    wins.iter()
-        .find(|w| !w.minimized && w.process.to_lowercase() == exe)
+    let i = wins
+        .iter()
+        .position(|w| w.process.to_lowercase() == exe)
         .or_else(|| {
             wins.iter()
-                .find(|w| !w.minimized && w.title.to_lowercase().contains(&q))
-        })
-        .cloned()
+                .position(|w| w.title.to_lowercase().contains(&q))
+        })?;
+    Some(wins.swap_remove(i))
 }
 
 /// Wait until the window's screen area stops changing (two calm checks
@@ -173,6 +190,36 @@ pub fn list_watches(root: &Path) -> Vec<WatchState> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn win(process: &str, title: &str, z: u32) -> WindowInfo {
+        WindowInfo {
+            hwnd: u64::from(z),
+            title: title.into(),
+            process: process.into(),
+            pid: 1,
+            bounds: pixtray_capture::Rect::new(0, 0, 10, 10),
+            minimized: false,
+            maximized: false,
+            z_order: z,
+            display_id: None,
+        }
+    }
+
+    #[test]
+    fn program_name_beats_title_then_topmost() {
+        let wins = vec![
+            win("chrome.exe", "Discord in a tab", 0),
+            win("Discord.exe", "@someone - Discord", 3),
+            win("Discord.exe", "Discord updater", 2),
+        ];
+        let w = pick_window(wins.clone(), "discord.exe").expect("match");
+        assert_eq!(w.z_order, 2);
+        let w = pick_window(wins.clone(), "Discord").expect("match");
+        assert_eq!(w.process, "Discord.exe");
+        let w = pick_window(wins, "in a tab").expect("match");
+        assert_eq!(w.process, "chrome.exe");
+        assert!(pick_window(Vec::new(), "x").is_none());
+    }
 
     #[test]
     fn watch_ids_are_slugs() {
