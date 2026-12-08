@@ -513,6 +513,42 @@ const FR: &[(&str, &str)] = &[
     ("Test failed: {}", "Test échoué : {}"),
     ("Cleanup: {}, {} MB freed", "Nettoyage : {}, {} Mo libérés"),
     ("Cleanup failed: {}", "Nettoyage impossible : {}"),
+    ("Deny", "Refuser"),
+    (
+        "No answer within 45 s counts as a refusal. Undo “Always” in PixTray > Agents > Permanent permissions; Ctrl+Alt+Shift+K turns every agent off.",
+        "Sans réponse sous 45 s, c’est un refus. Annule un « Toujours » dans PixTray > Agents > Autorisations permanentes ; Ctrl+Alt+Maj+K coupe tous les agents.",
+    ),
+    (
+        "Let it see the screen for this session",
+        "Le laisser voir l’écran pour cette session",
+    ),
+    (
+        "Always trust this agent",
+        "Toujours faire confiance à cet agent",
+    ),
+    ("Capture the whole screen", "Capturer tout l’écran"),
+    (
+        "Always let this agent capture the whole screen",
+        "Toujours laisser cet agent capturer tout l’écran",
+    ),
+    (
+        "Bring the window to the front",
+        "Mettre la fenêtre au premier plan",
+    ),
+    (
+        "Always let this agent bring {} to the front",
+        "Toujours laisser cet agent mettre {} au premier plan",
+    ),
+    ("Prepare the report", "Préparer le rapport"),
+    (
+        "Always let this agent prepare reports",
+        "Toujours laisser cet agent préparer des rapports",
+    ),
+    ("Record this area", "Filmer cette zone"),
+    (
+        "Always let this agent record the screen",
+        "Toujours laisser cet agent filmer l’écran",
+    ),
     (
         " ({} file(s) in use could not be deleted)",
         " ({} fichier(s) en cours d’utilisation n’ont pas pu être supprimés)",

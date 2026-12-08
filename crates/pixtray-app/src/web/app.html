@@ -1094,10 +1094,37 @@ RENDER.agents = main => {
   body(c3).appendChild(lim); p.appendChild(c3);
 
   const always = C.security.confirm.always || [];
-  const c4 = Card('Autorisations permanentes', always.length ? 'Données avec « Toujours » dans une confirmation.' : 'Aucune pour l\u2019instant.');
+  // Keys are "<client>:<what>": grouped by agent, with readable actions,
+  // so an "Always" given by mistake is easy to find and undo (#26).
+  const ACT = { connect: 'Voir l’écran (premier contact)', record: 'Filmer l’écran', report_bug: 'Préparer un rapport de bug', full_screen: 'Capturer l’écran entier', focus: 'Mettre au premier plan' };
+  const byClient = new Map();
+  always.forEach(k => {
+    const i = k.indexOf(':');
+    const cl = i < 0 ? k : k.slice(0, i);
+    if (!byClient.has(cl)) byClient.set(cl, []);
+    byClient.get(cl).push([k, i < 0 ? '' : k.slice(i + 1)]);
+  });
+  const c4 = Card('Autorisations permanentes', always.length ? 'Données avec « Toujours » dans une confirmation. Retire une ligne pour que PixTray redemande, ou oublie un agent entier.' : 'Aucune pour l’instant.');
   if (always.length) {
     const tl = el('div', 'tbl');
-    always.forEach((a, i) => { const tr = el('div', 'tr c-one'); tr.appendChild(el('span', 'mono', a)); const x = el('button', 'x'); x.appendChild(I('x')); x.title = 'Retirer'; x.addEventListener('click', () => { const l = [...always]; l.splice(i, 1); setCfg('security.confirm.always', l); render(); }); tr.appendChild(x); tl.appendChild(tr); });
+    for (const [cl, items] of byClient) {
+      const head = el('div', 'tr c-one'); head.appendChild(el('b', '', cl));
+      const f = Btn('Oublier cet agent', 'ghost sm', () => { setCfg('security.confirm.always', always.filter(k => !k.startsWith(cl + ':') && k !== cl)); render(); }, 'x');
+      f.setAttribute('aria-label', 'Oublier cet agent : ' + cl);
+      head.appendChild(f); tl.appendChild(head);
+      for (const [k, what] of items) {
+        const j = what.indexOf(':');
+        const act = j < 0 ? what : what.slice(0, j);
+        const arg = j < 0 ? '' : what.slice(j + 1);
+        const tr = el('div', 'tr c-one'); const lab = el('span');
+        lab.appendChild(el('span', '', ACT[act] || what));
+        if (arg && ACT[act]) { lab.appendChild(document.createTextNode(' ')); lab.appendChild(el('span', 'mono', arg)); }
+        tr.appendChild(lab);
+        const x = el('button', 'x'); x.appendChild(I('x')); x.title = 'Retirer';
+        x.addEventListener('click', () => { setCfg('security.confirm.always', always.filter(a => a !== k)); render(); });
+        tr.appendChild(x); tl.appendChild(tr);
+      }
+    }
     body(c4, true).appendChild(tl);
   } else $('.card-b', c4).remove();
   p.appendChild(c4);

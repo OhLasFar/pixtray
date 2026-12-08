@@ -65,10 +65,161 @@ unsafe extern "system" {
 
 const MB_TIMEDOUT: i32 = 32000;
 
-/// Permission prompt: Yes = allow for this session, No = always for this client,
-/// Cancel = deny. The text spells the mapping out because `MessageBoxW`
-/// buttons cannot be relabelled. Default is Cancel (deny).
-pub fn ask_permission(title: &str, text: &str) -> Answer {
+/// A permission prompt (#25): what is asked, and buttons that say what
+/// they do instead of Yes / No.
+pub struct Prompt<'a> {
+    /// Window title.
+    pub title: &'a str,
+    /// What the agent wants, in one or two sentences.
+    pub text: &'a str,
+    /// Button that allows it for this session, e.g. "Record this area".
+    pub allow: &'a str,
+    /// Button that always allows it, with its scope, e.g. "Always let
+    /// this agent record".
+    pub always: &'a str,
+}
+
+/// Ask the user. Default answer: deny; no answer in 45 s: timeout.
+pub fn ask_permission(p: &Prompt<'_>) -> Answer {
+    task_dialog(p).unwrap_or_else(|| ask_with_message_box(p.title, p.text))
+}
+
+const ID_ALLOW: i32 = 1001;
+const ID_ALWAYS: i32 = 1002;
+const ID_DENY: i32 = 1003;
+
+/// State shared with the task dialog callback.
+struct PromptState {
+    timed_out: std::cell::Cell<bool>,
+}
+
+unsafe extern "system" fn prompt_callback(
+    hwnd: windows_sys::Win32::Foundation::HWND,
+    msg: u32,
+    wparam: usize,
+    _lparam: isize,
+    data: isize,
+) -> i32 {
+    use windows_sys::Win32::UI::Controls::{TDM_CLICK_BUTTON, TDN_CREATED, TDN_TIMER};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        HWND_TOPMOST, IsIconic, SW_RESTORE, SW_SHOWNORMAL, SWP_NOMOVE, SWP_NOSIZE, SendMessageW,
+        SetForegroundWindow, SetWindowPos, ShowWindow,
+    };
+    // SAFETY: `data` is the address of the `PromptState` that outlives the
+    // `TaskDialogIndirect` call running this callback; `hwnd` is the live
+    // dialog window Windows passes in.
+    unsafe {
+        if msg == TDN_CREATED as u32 {
+            // Visible and on top whatever the app was started with: a
+            // prompt nobody sees can only time out.
+            ShowWindow(hwnd, SW_SHOWNORMAL);
+            SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+            SetForegroundWindow(hwnd);
+        } else if msg == TDN_TIMER as u32 && IsIconic(hwnd) != 0 {
+            // Started minimized (the app's start-up show state applies to
+            // its first window): bring the prompt back up.
+            ShowWindow(hwnd, SW_RESTORE);
+            SetForegroundWindow(hwnd);
+        }
+        if msg == TDN_TIMER as u32 && wparam >= PROMPT_TIMEOUT_MS as usize {
+            if let Some(st) = (data as *const PromptState).as_ref() {
+                st.timed_out.set(true);
+            }
+            SendMessageW(hwnd, TDM_CLICK_BUTTON as u32, ID_DENY as usize, 0);
+        }
+    }
+    0
+}
+
+/// The Windows task dialog with labelled buttons. `None` when it is not
+/// available (no common controls 6 in this process, e.g. test runs): the
+/// caller falls back to a message box.
+fn task_dialog(p: &Prompt<'_>) -> Option<Answer> {
+    use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+    use windows_sys::Win32::UI::Controls::{
+        TASKDIALOG_BUTTON, TASKDIALOGCONFIG, TD_INFORMATION_ICON, TDF_ALLOW_DIALOG_CANCELLATION,
+        TDF_CALLBACK_TIMER, TDF_USE_COMMAND_LINKS,
+    };
+    type TaskDialogIndirect =
+        unsafe extern "system" fn(*const TASKDIALOGCONFIG, *mut i32, *mut i32, *mut i32) -> i32;
+    let lib = wide("comctl32.dll");
+    let footer = crate::i18n::t(
+        "No answer within 45 s counts as a refusal. Undo “Always” in PixTray > Agents > Permanent permissions; Ctrl+Alt+Shift+K turns every agent off.",
+    );
+    let (title, text, allow, always, deny, footer) = (
+        wide(p.title),
+        wide(p.text),
+        wide(p.allow),
+        wide(p.always),
+        wide(crate::i18n::t("Deny")),
+        wide(footer),
+    );
+    let buttons = [
+        TASKDIALOG_BUTTON {
+            nButtonID: ID_ALLOW,
+            pszButtonText: allow.as_ptr(),
+        },
+        TASKDIALOG_BUTTON {
+            nButtonID: ID_ALWAYS,
+            pszButtonText: always.as_ptr(),
+        },
+        TASKDIALOG_BUTTON {
+            nButtonID: ID_DENY,
+            pszButtonText: deny.as_ptr(),
+        },
+    ];
+    let state = PromptState {
+        timed_out: std::cell::Cell::new(false),
+    };
+    // SAFETY: `TaskDialogIndirect` is looked up by name in comctl32 and
+    // only called when found (version 6); every pointer in the config
+    // points at a local buffer or array that outlives the modal call; the
+    // callback data is `&state`, alive for the whole call.
+    unsafe {
+        let module = LoadLibraryW(lib.as_ptr());
+        if module.is_null() {
+            return None;
+        }
+        let f = GetProcAddress(module, c"TaskDialogIndirect".as_ptr().cast())?;
+        let f: TaskDialogIndirect = std::mem::transmute(f);
+        let mut cfg: TASKDIALOGCONFIG = std::mem::zeroed();
+        cfg.cbSize = u32::try_from(std::mem::size_of::<TASKDIALOGCONFIG>()).unwrap_or(0);
+        cfg.dwFlags = TDF_USE_COMMAND_LINKS | TDF_CALLBACK_TIMER | TDF_ALLOW_DIALOG_CANCELLATION;
+        cfg.pszWindowTitle = title.as_ptr();
+        cfg.Anonymous1.pszMainIcon = TD_INFORMATION_ICON;
+        cfg.pszMainInstruction = text.as_ptr();
+        cfg.cButtons = 3;
+        cfg.pButtons = buttons.as_ptr();
+        cfg.nDefaultButton = ID_DENY;
+        cfg.pszFooter = footer.as_ptr();
+        cfg.pfCallback = Some(prompt_callback);
+        cfg.lpCallbackData = &raw const state as isize;
+        let mut pressed = 0i32;
+        if f(
+            &raw const cfg,
+            &raw mut pressed,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        ) != 0
+        {
+            return None;
+        }
+        Some(if state.timed_out.get() {
+            Answer::Timeout
+        } else {
+            match pressed {
+                ID_ALLOW => Answer::Once,
+                ID_ALWAYS => Answer::Always,
+                _ => Answer::Deny,
+            }
+        })
+    }
+}
+
+/// Fallback prompt (no task dialog): Yes = allow for this session, No =
+/// always for this client, Cancel = deny. The text spells the mapping out
+/// because `MessageBoxW` buttons cannot be relabelled. Default: Cancel.
+fn ask_with_message_box(title: &str, text: &str) -> Answer {
     let body = crate::i18n::tf(
         "{}\n\nYes: allow for this session\nNo: always allow for this client\nCancel: deny\n\nNo answer within 45 s counts as a refusal.",
         &[&text],

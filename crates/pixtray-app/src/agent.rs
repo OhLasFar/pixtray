@@ -325,7 +325,16 @@ impl Agents {
     }
 
     /// Ask the user (S4). `key` identifies the rule for "always".
-    fn consent(&self, cfg: &Config, key: &str, title: &str, text: &str) -> Result<(), ToolError> {
+    /// `buttons`: the "allow for this session" and "always allow" labels,
+    /// saying what each one does (#25).
+    fn consent(
+        &self,
+        cfg: &Config,
+        key: &str,
+        title: &str,
+        text: &str,
+        buttons: [&str; 2],
+    ) -> Result<(), ToolError> {
         let conn = CONNECTION.with(std::cell::Cell::get);
         if Self::always(cfg, key)
             || self
@@ -344,10 +353,15 @@ impl Agents {
             }
         }
         #[cfg(target_os = "windows")]
-        let answer = crate::win_ui::ask_permission(title, text);
+        let answer = crate::win_ui::ask_permission(&crate::win_ui::Prompt {
+            title,
+            text,
+            allow: buttons[0],
+            always: buttons[1],
+        });
         #[cfg(not(target_os = "windows"))]
         let answer = {
-            let _ = (title, text);
+            let _ = (title, text, buttons);
             return Err(err("UNSUPPORTED_ON_PLATFORM", "confirmations need Windows"));
         };
         #[cfg(target_os = "windows")]
@@ -394,6 +408,10 @@ impl Agents {
                 "“{}” wants to see your screen through PixTray (captures, window list, your captures and bundles). It can neither click nor type.",
                 &[&client],
             ),
+            [
+                crate::i18n::t("Let it see the screen for this session"),
+                crate::i18n::t("Always trust this agent"),
+            ],
         )
     }
 
@@ -692,6 +710,10 @@ impl Agents {
                             "“{}” wants to capture the whole screen ({}).",
                             &[&client, &d.name],
                         ),
+                        [
+                            crate::i18n::t("Capture the whole screen"),
+                            crate::i18n::t("Always let this agent capture the whole screen"),
+                        ],
                     )?;
                 }
                 (CaptureTarget::Display(d.id.clone()), None, Some(d))
@@ -1109,6 +1131,10 @@ impl Agents {
                     "“{}” wants to bring “{}” ({}) to the front.",
                     &[&client, &title, &w.process],
                 ),
+                [
+                    crate::i18n::t("Bring the window to the front"),
+                    &crate::i18n::tf("Always let this agent bring {} to the front", &[&w.process]),
+                ],
             )?;
         }
         #[cfg(target_os = "windows")]
@@ -2073,6 +2099,10 @@ impl Agents {
                 "“{}” wants to prepare a PixTray bug report for GitHub: its description, PixTray and Windows versions, its last calls{}. Secrets are masked. PixTray sends nothing; the agent will ask before filing it.",
                 &[&client, &if include_logs { crate::i18n::t(" and the last 200 log lines") } else { "" }],
             ),
+            [
+                crate::i18n::t("Prepare the report"),
+                crate::i18n::t("Always let this agent prepare reports"),
+            ],
         )?;
         let red = Self::redactor(cfg)?;
         let clean = |s: &str| -> String {
@@ -2384,6 +2414,10 @@ impl Agents {
                 "“{}” wants to record {} for up to {} s. A pink frame shows the area; click Stop or press Esc to end it.",
                 &[&client, &label, &secs],
             ),
+            [
+                crate::i18n::t("Record this area"),
+                crate::i18n::t("Always let this agent record the screen"),
+            ],
         )?;
         let id = pixtray_store::Store::new_id();
         let stop_file = std::env::temp_dir().join(format!("pixtray-stop-{id}"));

@@ -131,7 +131,9 @@ const EN = {
   'Mise au premier plan': 'Bring to front', 'Demander avant qu’un agent change de fenêtre.': 'Ask before an agent switches windows.',
   'Écran entier': 'Whole screen', 'Demander avant une capture de tout l’écran.': 'Ask before a capture of the whole screen.',
   'Captures par minute et par client': 'Captures per minute and per client', '0 = illimité.': '0 = unlimited.',
-  'Autorisations permanentes': 'Permanent permissions', 'Données avec « Toujours » dans une confirmation.': 'Given with “Always” in a confirmation.', 'Aucune pour l’instant.': 'None yet.',
+  'Autorisations permanentes': 'Permanent permissions', 'Données avec « Toujours » dans une confirmation. Retire une ligne pour que PixTray redemande, ou oublie un agent entier.': 'Given with “Always” in a confirmation. Remove a line so PixTray asks again, or forget a whole agent.',
+  'Voir l’écran (premier contact)': 'See the screen (first contact)', 'Filmer l’écran': 'Record the screen', 'Préparer un rapport de bug': 'Prepare a bug report', 'Capturer l’écran entier': 'Capture the whole screen', 'Mettre au premier plan': 'Bring to the front', 'Oublier cet agent': 'Forget this agent',
+  'Données avec « Toujours » dans une confirmation.': 'Given with “Always” in a confirmation.', 'Aucune pour l’instant.': 'None yet.',
   // security
   'Fenêtres que les agents voient': 'Windows agents can see',
   'Toujours cachés : gestionnaires de mots de passe, Sécurité Windows, fenêtres protégées, PixTray.': 'Always hidden: password managers, Windows Security, protected windows, PixTray.',
@@ -180,6 +182,7 @@ const EN = {
   'Taille à l\'export': 'Export size', 'Annuler le recadrage': 'Undo the crop',
 };
 const RX = [
+  [/^Oublier cet agent : (.+)$/, 'Forget this agent: $1'],
   [/^il y a (\d+) min$/, '$1 min ago'], [/^(\d+) sélectionnées$/, '$1 selected'],
   [/^Supprimer (\d+) captures \?$/, 'Delete $1 captures?'], [/^Supprimer (\d+) captures$/, 'Delete $1 captures'],
   [/^Nouveau dossier avec (\d+) capture\(s\)$/, 'New folder with $1 capture(s)'], [/^Bundle de (\d+) capture\(s\)$/, 'Bundle of $1 capture(s)'],
