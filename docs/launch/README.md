@@ -5,7 +5,7 @@ posts it himself. Order matters: each step links to the previous one.
 
 ## Before launch day
 
-- [ ] v0.1.0 published (draft release from the tag, P5, read and
+- [x] v0.1.0 published (draft release from the tag, P5, read and
       published by LasFar).
 - [ ] Landing online with the 20 s demo (L2, `site/README.md`), domain
       chosen (E3).

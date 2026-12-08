@@ -13,7 +13,7 @@
       "registryType": "mcpb",
       "identifier": "https://github.com/OhLasFar/pixtray/releases/download/v0.1.0/pixtray-mcp-v0.1.0-windows-x64.mcpb",
       "version": "0.1.0",
-      "fileSha256": "TO-FILL-FROM-SHA256SUMS",
+      "fileSha256": "0c0f5bd41bc9845b9b26262f9de9efd4f5988a4f3a17396a00c006a7dcb24533",
       "transport": { "type": "stdio" }
     }
   ]
