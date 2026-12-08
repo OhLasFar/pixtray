@@ -197,9 +197,18 @@ pub fn encode(frame: &Frame, opts: &ExportOpts, meta: &ExportMeta) -> Result<Vec
                         ("pixtray:backend", frame.backend),
                     ];
                     for (k, v) in chunks {
-                        if !v.is_empty() {
-                            let _ = enc.add_text_chunk(k.to_string(), v.to_string());
+                        if v.is_empty() {
+                            continue;
                         }
+                        // tEXt is Latin-1 only: a title like "● main.rs" or
+                        // an emoji made write_header fail, and the whole
+                        // capture with it (issue #3). Non-ASCII values go
+                        // to a UTF-8 iTXt chunk instead.
+                        let _ = if v.is_ascii() {
+                            enc.add_text_chunk(k.to_string(), v.to_string())
+                        } else {
+                            enc.add_itxt_chunk(k.to_string(), v.to_string())
+                        };
                     }
                 }
                 enc.write_header()
@@ -290,6 +299,37 @@ mod tests {
         assert!(!n.contains(['<', '>', ':', '"', '/', '\\', '|', '?', '*']));
         assert!(n.contains("Code.exe"));
         assert!(n.contains("bad_name_here"));
+    }
+
+    #[test]
+    fn png_metadata_with_non_latin1_title() {
+        use std::time::SystemTime;
+        let f = Frame {
+            data: crate::types::FrameData::Rgba8(vec![9u8; 4 * 4 * 4]),
+            w: 4,
+            h: 4,
+            scale: 1.0,
+            origin: (0, 0),
+            timestamp: SystemTime::now(),
+            backend: "test",
+            hdr: false,
+        };
+        let title = "\u{25cf} main.rs - \u{6f22}\u{5b57} \u{1f600}";
+        let meta = ExportMeta {
+            id: "ID1".into(),
+            app: "Code.exe".into(),
+            title: title.into(),
+            ..ExportMeta::default()
+        };
+        let png = encode(&f, &ExportOpts::default(), &meta).expect("png with a UTF-8 title");
+        let dec = png::Decoder::new(std::io::Cursor::new(&png))
+            .read_info()
+            .expect("png read");
+        let kept =
+            dec.info().utf8_text.iter().any(|c| {
+                c.keyword == "pixtray:title" && c.get_text().ok().as_deref() == Some(title)
+            });
+        assert!(kept, "title kept as UTF-8 iTXt");
     }
 
     #[test]
