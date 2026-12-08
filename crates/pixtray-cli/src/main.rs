@@ -392,11 +392,12 @@ fn run_connect(client: Option<&str>, write: bool, test: bool) -> Result<()> {
             let how = match &c.kind {
                 pixtray_app::connect::Kind::Command => c.command.clone(),
                 pixtray_app::connect::Kind::JsonMcpServers(p)
+                | pixtray_app::connect::Kind::VsCodeMcp(p)
                 | pixtray_app::connect::Kind::CodexToml(p) => {
                     if c.command.is_empty() {
-                        format!("--write : {}", p.display())
+                        pixtray_app::i18n::tf("--write: {}", &[&p.display()])
                     } else {
-                        format!("{}  (ou --write : {})", c.command, p.display())
+                        pixtray_app::i18n::tf("{}  (or --write: {})", &[&c.command, &p.display()])
                     }
                 }
             };
@@ -404,31 +405,40 @@ fn run_connect(client: Option<&str>, write: bool, test: bool) -> Result<()> {
         }
         if test {
             let n = pixtray_app::connect::test_server(&exe).map_err(anyhow::Error::msg)?;
-            println!("test : pixtray mcp répond, {n} outils");
+            println!(
+                "{}",
+                pixtray_app::i18n::tf("test: pixtray mcp answers, {} tools", &[&n])
+            );
         }
         return Ok(());
     };
     let c = all
         .iter()
         .find(|c| c.id == id)
-        .with_context(|| format!("client inconnu {id:?}"))?;
-    println!("{} : {}", c.name, c.doc);
+        .with_context(|| pixtray_app::i18n::tf("unknown client {}", &[&format!("{id:?}")]))?;
+    println!("{}: {}", c.name, c.doc);
     if !c.command.is_empty() {
-        println!("commande : {}", c.command);
+        println!("{}", pixtray_app::i18n::tf("command: {}", &[&c.command]));
     }
     if write {
         let plan = pixtray_app::connect::plan(c, &exe).map_err(anyhow::Error::msg)?;
-        println!("fichier : {}", plan.path.display());
+        println!(
+            "{}",
+            pixtray_app::i18n::tf("file: {}", &[&plan.path.display()])
+        );
         print!("{}", pixtray_app::connect::diff(&plan.before, &plan.after));
         pixtray_app::connect::apply(&plan).map_err(anyhow::Error::msg)?;
         if let Some(b) = &plan.backup {
-            println!("sauvegarde : {}", b.display());
+            println!("{}", pixtray_app::i18n::tf("backup: {}", &[&b.display()]));
         }
-        println!("écrit.");
+        println!("{}", pixtray_app::i18n::t("written."));
     }
     if test {
         let n = pixtray_app::connect::test_server(&exe).map_err(anyhow::Error::msg)?;
-        println!("test : pixtray mcp répond, {n} outils");
+        println!(
+            "{}",
+            pixtray_app::i18n::tf("test: pixtray mcp answers, {} tools", &[&n])
+        );
     }
     Ok(())
 }

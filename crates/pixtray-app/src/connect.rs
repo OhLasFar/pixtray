@@ -22,6 +22,10 @@ pub enum Kind {
     Command,
     /// JSON file with an `mcpServers` object.
     JsonMcpServers(PathBuf),
+    /// VS Code's user `mcp.json`: a `servers` object whose entries carry
+    /// a `type`. Written as a file because `code --add-mcp '<json>'` needs
+    /// quoting that `cmd.exe` and Windows `PowerShell` 5.1 both break (#9).
+    VsCodeMcp(PathBuf),
     /// `config.toml` with `[mcp_servers.<name>]` (Codex, Grok Build).
     CodexToml(PathBuf),
 }
@@ -54,7 +58,6 @@ fn appdata() -> PathBuf {
 /// Every supported client for `exe` (the `pixtray` binary).
 pub fn clients(exe: &Path) -> Vec<Client> {
     let e = exe.display().to_string();
-    let entry = json!({"name": "pixtray", "command": e, "args": ["mcp"]}).to_string();
     vec![
         Client {
             id: "claude-code",
@@ -94,8 +97,8 @@ pub fn clients(exe: &Path) -> Vec<Client> {
         Client {
             id: "vscode",
             name: "VS Code",
-            command: format!("code --add-mcp '{entry}'"),
-            kind: Kind::Command,
+            command: String::new(),
+            kind: Kind::VsCodeMcp(appdata().join("Code").join("User").join("mcp.json")),
             doc: "https://code.visualstudio.com/docs/copilot/chat/mcp-servers",
         },
         Client {
@@ -121,33 +124,48 @@ pub struct WritePlan {
     pub backup: Option<PathBuf>,
 }
 
+/// Add or update the `pixtray` entry under `key` in a JSON config file,
+/// keeping everything else. Returns `(path, before, after)`.
+fn json_plan(p: &Path, key: &str, entry: Value) -> Result<(PathBuf, String, String), String> {
+    let before = std::fs::read_to_string(p).unwrap_or_default();
+    let mut v: Value = if before.trim().is_empty() {
+        json!({})
+    } else {
+        serde_json::from_str(&before)
+            .map_err(|e| crate::i18n::tf("{} is not valid JSON: {}", &[&p.display(), &e]))?
+    };
+    let root = v
+        .as_object_mut()
+        .ok_or_else(|| crate::i18n::tf("{}: a JSON object was expected", &[&p.display()]))?;
+    let servers = root
+        .entry(key)
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+        .ok_or_else(|| crate::i18n::tf("{} is not an object", &[&key]))?;
+    servers.insert("pixtray".into(), entry);
+    let after = serde_json::to_string_pretty(&v).map_err(|e| e.to_string())? + "\n";
+    Ok((p.to_path_buf(), before, after))
+}
+
 /// Build the write plan for a file-configured client.
 pub fn plan(client: &Client, exe: &Path) -> Result<WritePlan, String> {
     let (path, before, after) = match &client.kind {
-        Kind::Command => return Err(format!("{} se configure par commande", client.name)),
-        Kind::JsonMcpServers(p) => {
-            let before = std::fs::read_to_string(p).unwrap_or_default();
-            let mut v: Value = if before.trim().is_empty() {
-                json!({})
-            } else {
-                serde_json::from_str(&before)
-                    .map_err(|e| format!("{} n'est pas du JSON valide : {e}", p.display()))?
-            };
-            let root = v
-                .as_object_mut()
-                .ok_or_else(|| format!("{} : objet JSON attendu", p.display()))?;
-            let servers = root
-                .entry("mcpServers")
-                .or_insert_with(|| json!({}))
-                .as_object_mut()
-                .ok_or_else(|| "mcpServers n'est pas un objet".to_string())?;
-            servers.insert(
-                "pixtray".into(),
-                json!({"command": exe.display().to_string(), "args": ["mcp"]}),
-            );
-            let after = serde_json::to_string_pretty(&v).map_err(|e| e.to_string())? + "\n";
-            (p.clone(), before, after)
+        Kind::Command => {
+            return Err(crate::i18n::tf(
+                "{} is set up with a command",
+                &[&client.name],
+            ));
         }
+        Kind::JsonMcpServers(p) => json_plan(
+            p,
+            "mcpServers",
+            json!({"command": exe.display().to_string(), "args": ["mcp"]}),
+        )?,
+        Kind::VsCodeMcp(p) => json_plan(
+            p,
+            "servers",
+            json!({"type": "stdio", "command": exe.display().to_string(), "args": ["mcp"]}),
+        )?,
         Kind::CodexToml(p) => {
             let before = std::fs::read_to_string(p).unwrap_or_default();
             let mut t: toml::Table = if before.trim().is_empty() {
@@ -155,13 +173,13 @@ pub fn plan(client: &Client, exe: &Path) -> Result<WritePlan, String> {
             } else {
                 before
                     .parse()
-                    .map_err(|e| format!("{} n'est pas du TOML valide : {e}", p.display()))?
+                    .map_err(|e| crate::i18n::tf("{} is not valid TOML: {}", &[&p.display(), &e]))?
             };
             let servers = t
                 .entry("mcp_servers")
                 .or_insert_with(|| toml::Value::Table(toml::Table::new()))
                 .as_table_mut()
-                .ok_or_else(|| "mcp_servers n'est pas une table".to_string())?;
+                .ok_or_else(|| crate::i18n::t("mcp_servers is not a table").to_string())?;
             let mut entry = toml::Table::new();
             entry.insert("command".into(), exe.display().to_string().into());
             entry.insert(
@@ -195,7 +213,7 @@ pub fn apply(plan: &WritePlan) -> Result<(), String> {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     if let Some(b) = &plan.backup {
-        std::fs::copy(&plan.path, b).map_err(|e| format!("sauvegarde : {e}"))?;
+        std::fs::copy(&plan.path, b).map_err(|e| crate::i18n::tf("backup: {}", &[&e]))?;
     }
     std::fs::write(&plan.path, &plan.after).map_err(|e| e.to_string())
 }
@@ -246,7 +264,7 @@ pub fn test_server(exe: &Path) -> Result<usize, String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|e| format!("lancement de pixtray mcp : {e}"))?;
+        .map_err(|e| crate::i18n::tf("cannot start pixtray mcp: {}", &[&e]))?;
     let mut stdin = child.stdin.take().ok_or("stdin")?;
     let stdout = child.stdout.take().ok_or("stdout")?;
     let (tx, rx) = std::sync::mpsc::channel();
@@ -269,7 +287,7 @@ pub fn test_server(exe: &Path) -> Result<usize, String> {
                 .recv_timeout(Duration::from_secs(15))
                 .map_err(|_| crate::i18n::t("no answer from pixtray mcp (15 s)").to_string())?;
             let v: Value = serde_json::from_str(&line)
-                .map_err(|_| format!("sortie non-MCP sur stdout : {line}"))?;
+                .map_err(|_| crate::i18n::tf("non-MCP output on stdout: {}", &[&line]))?;
             if v.get("id") == Some(&json!(id)) {
                 return Ok(v);
             }
@@ -298,6 +316,25 @@ pub fn test_server(exe: &Path) -> Result<usize, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vscode_is_written_as_a_servers_file_not_a_quoted_command() {
+        let exe = Path::new("C:/Program Files/PixTray/pixtray.exe");
+        let all = clients(exe);
+        let c = all.iter().find(|c| c.id == "vscode").expect("vscode");
+        assert!(c.command.is_empty(), "no shell-quoted command");
+        let dir = tempfile::tempdir().expect("tmp");
+        let p = dir.path().join("mcp.json");
+        std::fs::write(&p, r#"{"servers":{"other":{"type":"http","url":"x"}}}"#).expect("seed");
+        let c = Client {
+            kind: Kind::VsCodeMcp(p),
+            ..c.clone()
+        };
+        let v: Value = serde_json::from_str(&plan(&c, exe).expect("plan").after).expect("json");
+        assert_eq!(v["servers"]["other"]["url"], "x");
+        assert_eq!(v["servers"]["pixtray"]["type"], "stdio");
+        assert_eq!(v["servers"]["pixtray"]["args"], json!(["mcp"]));
+    }
 
     #[test]
     fn json_plan_merges_and_keeps_other_servers() {

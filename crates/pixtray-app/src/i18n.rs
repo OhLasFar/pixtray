@@ -421,6 +421,43 @@ const FR: &[(&str, &str)] = &[
     ),
     ("Invalid shortcut: {}", "Raccourci invalide : {}"),
     (
+        "{} is set up with a command",
+        "{} se configure par commande",
+    ),
+    (
+        "{} is not valid JSON: {}",
+        "{} n'est pas du JSON valide : {}",
+    ),
+    ("{}: a JSON object was expected", "{} : objet JSON attendu"),
+    ("{} is not an object", "{} n'est pas un objet"),
+    (
+        "{} is not valid TOML: {}",
+        "{} n'est pas du TOML valide : {}",
+    ),
+    (
+        "mcp_servers is not a table",
+        "mcp_servers n'est pas une table",
+    ),
+    ("backup: {}", "sauvegarde : {}"),
+    (
+        "cannot start pixtray mcp: {}",
+        "lancement de pixtray mcp impossible : {}",
+    ),
+    (
+        "non-MCP output on stdout: {}",
+        "sortie non-MCP sur stdout : {}",
+    ),
+    ("--write: {}", "--write : {}"),
+    ("{}  (or --write: {})", "{}  (ou --write : {})"),
+    (
+        "test: pixtray mcp answers, {} tools",
+        "test : pixtray mcp répond, {} outils",
+    ),
+    ("unknown client {}", "client inconnu {}"),
+    ("command: {}", "commande : {}"),
+    ("file: {}", "fichier : {}"),
+    ("written.", "écrit."),
+    (
         "Shortcut {} is used by another app: pick another one in Settings",
         "Le raccourci {} est déjà pris par une autre appli : choisissez-en un autre dans les Réglages",
     ),
