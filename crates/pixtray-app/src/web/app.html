@@ -199,7 +199,27 @@ select.in{cursor:pointer;appearance:auto;min-width:200px}
 @keyframes flash{0%,100%{box-shadow:0 0 0 2px var(--dp-primary),var(--glow)}50%{box-shadow:0 0 0 5px var(--dp-primary),0 0 40px rgb(var(--dp-glow) / .6)}}
 .cap-t .th{aspect-ratio:16/10;background:var(--dp-void) center/contain no-repeat;display:grid;place-items:center;position:relative;
   background-image:linear-gradient(45deg,#ffffff06 25%,transparent 25%,transparent 75%,#ffffff06 75%),linear-gradient(45deg,#ffffff06 25%,transparent 25%,transparent 75%,#ffffff06 75%);background-size:16px 16px;background-position:0 0,8px 8px}
-.cap-t .th img{max-width:100%;max-height:100%;object-fit:contain;display:block;pointer-events:none;-webkit-user-drag:none}
+/* Every card the same: the thumbnail fills its box, cropped from the
+   top (title bars stay visible), like Explorer's thumbnails (#31). */
+.cap-t .th{overflow:hidden}
+.cap-t .th img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:top center;display:block;pointer-events:none;-webkit-user-drag:none}
+/* List view (#31): one row per capture, a small uniform thumbnail. */
+.gwrap.list .grid{grid-template-columns:1fr;gap:6px}
+.gwrap.list .cap-t{display:grid;grid-template-columns:112px 1fr;align-items:center}
+.gwrap.list .cap-t .badges,.gwrap.list .cap-t .qa{top:50%;transform:translateY(-50%);bottom:auto}
+.gwrap.list .cap-t .badges{left:auto;right:150px}
+.gwrap.list .cap-t .ck{top:50%;transform:translateY(-50%)}
+/* Storage usage bar (#32). */
+.ubar{display:flex;height:14px;border-radius:7px;overflow:hidden;background:var(--dp-muted-bg)}
+.ubar span{height:100%;min-width:2px}
+.ulegend{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:12px;font-size:13px}
+.ulegend .k{display:flex;align-items:center;gap:7px}
+.ulegend .swc{width:10px;height:10px;border-radius:3px;flex:none}
+.ulegend .v{font:12px var(--mono);color:var(--dp-muted)}
+.ulimit{margin-top:10px;font:12px var(--mono);color:var(--dp-muted)}
+.vsw{display:flex;gap:2px;padding:2px;border-radius:var(--r-md);box-shadow:0 0 0 1px var(--dp-input)}
+.vsw button{width:32px;height:30px;border-radius:6px;display:grid;place-items:center;color:var(--dp-muted)}
+.vsw button[aria-pressed=true]{background:var(--dp-elevated);color:var(--dp-fg)}
 .cap-t .th .ph{color:var(--dp-muted);font:11px var(--mono)}
 .cap-t .meta{padding:9px 12px 11px;min-width:0}
 .cap-t .nm{font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -324,6 +344,7 @@ const store = {
 const IC = {
   img: '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-5-5L5 21"/>',
   grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  rows: '<rect x="3" y="4" width="5" height="4" rx="1"/><rect x="3" y="10" width="5" height="4" rx="1"/><rect x="3" y="16" width="5" height="4" rx="1"/><path d="M11 6h10M11 12h10M11 18h10"/>',
   box: '<path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h0a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v0a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   cam: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
@@ -836,7 +857,17 @@ RENDER.captures = main => {
   const ts = el('label', 'tilesize'); const r = el('input'); r.type = 'range'; r.min = 140; r.max = 380; r.value = tileSize; r.setAttribute('aria-label', 'Taille des vignettes');
   r.addEventListener('input', () => { document.documentElement.style.setProperty('--tile', r.value + 'px'); store.set('pt-tile', r.value); });
   ts.append(I('grid'), r);
-  $('#h-act').append(ts);
+  // Grid or list (#31), remembered.
+  const vs = el('div', 'vsw'); vs.setAttribute('role', 'group'); vs.setAttribute('aria-label', 'Affichage');
+  const asList = () => store.get('pt-view') === 'list';
+  for (const [k, icon, label] of [['grid', 'grid', 'Grille'], ['list', 'rows', 'Liste']]) {
+    const b = el('button'); b.appendChild(I(icon)); b.title = label; b.setAttribute('aria-label', label);
+    b.setAttribute('aria-pressed', String(asList() === (k === 'list')));
+    b.addEventListener('click', () => { store.set('pt-view', k); $$('button', vs).forEach(x => x.setAttribute('aria-pressed', String(x === b))); wrap.classList.toggle('list', k === 'list'); ts.hidden = k === 'list'; });
+    vs.appendChild(b);
+  }
+  ts.hidden = asList();
+  $('#h-act').append(vs, ts);
 
   const bar = el('div', 'gbar'), sw = el('div', 'search'), q = el('input', 'in'); q.placeholder = 'Rechercher (nom, app, titre, dossier, texte)'; q.type = 'search'; q.setAttribute('aria-label', q.placeholder); q.value = view.q; q.spellcheck = false;
   sw.append(I('search'), q);
@@ -859,7 +890,7 @@ RENDER.captures = main => {
   fs.appendChild(nf);
   main.appendChild(fs);
 
-  const wrap = el('div', 'gwrap'); main.appendChild(wrap);
+  const wrap = el('div', 'gwrap'); wrap.classList.toggle('list', asList()); main.appendChild(wrap);
   function drawGrid() {
     wrap.textContent = '';
     const v = visible();
@@ -1199,6 +1230,24 @@ RENDER.storage = main => {
   body(ct, true).appendChild(Row('Lire le texte des captures', 'En arrière-plan, quelques captures à la fois.', Switch('storage.index_text', 'Lire le texte des captures')));
   p.appendChild(ct);
   const total = items().reduce((a, i) => a + i.size, 0);
+  // Space used per file type, against the size limit (#32).
+  const kinds = [['Images PNG', /\.png$/i, '#ff2d95'], ['Images JPEG', /\.jpe?g$/i, '#ff8cc6'], ['Images WebP', /\.webp$/i, '#c084fc'], ['GIF', /\.gif$/i, '#fbbf24'], ['Vidéos MP4', /\.mp4$/i, '#34d399']];
+  const parts = kinds.map(([label, re, color]) => { const l = items().filter(i => re.test(i.name)); return { label, color, n: l.length, size: l.reduce((a, i) => a + i.size, 0) }; });
+  const rest = total - parts.reduce((a, x) => a + x.size, 0);
+  if (rest > 0) parts.push({ label: 'Autres', color: '#9a8f9e', n: items().filter(i => !kinds.some(([, re]) => re.test(i.name))).length, size: rest });
+  const limit = C.storage.retention_max_bytes || 0;
+  const scale = Math.max(total, limit) || 1;
+  const cu = Card('Espace utilisé'); const bu = body(cu);
+  const bar = el('div', 'ubar'); bar.setAttribute('role', 'img');
+  bar.setAttribute('aria-label', parts.filter(x => x.size).map(x => x.label + ' ' + fmtSize(x.size)).join(', '));
+  for (const x of parts) if (x.size) { const seg = el('span'); seg.style.width = (100 * x.size / scale) + '%'; seg.style.background = x.color; seg.title = x.label + ' · ' + fmtSize(x.size); bar.appendChild(seg); }
+  const lg = el('div', 'ulegend');
+  for (const x of parts) if (x.n) { const k = el('span', 'k'); const sw = el('span', 'swc'); sw.style.background = x.color; k.append(sw, el('span', '', x.label), el('span', 'v', fmtSize(x.size) + ' · ' + x.n)); lg.appendChild(k); }
+  bu.append(bar, lg);
+  const lim = el('div', 'ulimit');
+  lim.textContent = fmtSize(total) + (limit ? ' / ' + fmtSize(limit) + ' (' + Math.round(100 * total / limit) + ' %)' : '');
+  bu.appendChild(lim);
+  p.prepend(cu);
   const c2 = Card('Dossier PixTray', S.root, Btn('Ouvrir', 'outline sm', () => send({ type: 'open_dir', which: 'root' }), 'folder'));
   const n = el('div', 'note'); n.style.marginTop = '0'; n.innerHTML = I18N.html(`<b>${items().length}</b> capture(s), <b>${fmtSize(total)}</b> · <b>${S.gallery.folders.length}</b> dossier(s) · <b>${S.bundles.length}</b> bundle(s)`);
   body(c2).appendChild(n); p.appendChild(c2);

@@ -93,6 +93,8 @@ const EN = {
   'Langue et journal': 'Language and log', 'Langue': 'Language', 'Suit Windows par défaut. Le menu du tray change au prochain démarrage.': 'Follows Windows by default. The tray menu changes at the next start.',
   'Selon Windows': 'Same as Windows', 'Thème': 'Theme', 'Cette fenêtre et l’éditeur. Selon Windows suit le mode des applications.': 'This window and the editor. Same as Windows follows the app mode.',
   // accessibility (U4)
+  'Espace utilisé': 'Space used', 'Images PNG': 'PNG images', 'Images JPEG': 'JPEG images', 'Images WebP': 'WebP images', 'Vidéos MP4': 'MP4 videos', 'Autres': 'Other',
+  'Affichage': 'View', 'Grille': 'Grid', 'Liste': 'List',
   'Taille des vignettes': 'Thumbnail size', 'Trier': 'Sort', 'Sélection': 'Selection', 'Précédente': 'Previous', 'Suivante': 'Next',
   'Clic droit ou Maj+F10 : actions du dossier': 'Right click or Shift+F10: folder actions', 'Ctrl+Maj+C': 'Ctrl+Shift+C', 'Ctrl+Maj+S': 'Ctrl+Shift+S', 'Ctrl+Maj+M': 'Ctrl+Shift+M',
   'Sombre': 'Dark', 'Clair': 'Light', 'Niveau du journal': 'Log level', 'Fichiers dans le dossier logs, jamais envoyés.': 'Files in the logs folder, never sent.',
