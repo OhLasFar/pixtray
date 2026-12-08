@@ -4,7 +4,7 @@ Every release of PixTray. Built from the commit history with
 [git-cliff](https://git-cliff.org) (`cliff.toml`); the release notes in
 `docs/release-notes/` tell the same story for people.
 
-## 0.1.0 (2026-12-06)
+## 0.1.0 (2026-12-08)
 
 ### Features
 
@@ -29,6 +29,7 @@ Every release of PixTray. Built from the commit history with
 - **mcp**: Name stateless clients, cap OCR word boxes, ship an .mcpb bundle
 - **capture**: Detect HDR displays, window DPI scale, distinct button names
 - **studio**: Stylus eraser end erases, tool buttons named for Narrator
+- **deps**: Serde_json 1.0.157 (RUSTSEC-2026-0649, -0650), document unmaintained transitive crates
 
 ### Documentation
 
@@ -42,6 +43,7 @@ Every release of PixTray. Built from the commit history with
 - **release**: Draft releases with changelog, SBOM and third-party licenses (P5)
 - **release**: Let cargo-about fetch the crates of other targets
 - V0.1.0 notes and version
+- V0.1.0 changelog
 
 ### Maintenance
 
