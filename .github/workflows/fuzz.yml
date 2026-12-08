@@ -23,7 +23,8 @@ jobs:
           tool: cargo-fuzz
       - name: Fuzz for 120 s
         # rust-toolchain.toml pins stable for the repo; the variable makes
-        # every cargo and rustc that cargo-fuzz starts use nightly.
+        # every cargo and rustc that cargo-fuzz starts use nightly. The
+        # prebuilt cargo-fuzz is a musl build: name the gnu target.
         env:
           RUSTUP_TOOLCHAIN: nightly
-        run: cargo fuzz run --fuzz-dir fuzz frame_parser -- -max_total_time=120
+        run: cargo fuzz run --target x86_64-unknown-linux-gnu --fuzz-dir fuzz frame_parser -- -max_total_time=120

@@ -5,7 +5,6 @@
 //! stdout. A separate process keeps the tray's threads free and gives the
 //! prompt its own window and message loop.
 
-
 use std::cell::Cell;
 use std::io::Read as _;
 
