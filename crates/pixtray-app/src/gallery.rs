@@ -447,6 +447,33 @@ pub fn references(paths: &[PathBuf], fmt: crate::hotkeys::RefFormat) -> String {
         .join("\n")
 }
 
+fn is_video(p: &Path) -> bool {
+    p.extension().is_some_and(|e| e.eq_ignore_ascii_case("mp4"))
+}
+
+/// First frame of a video for its thumbnail (issue #8: `image` cannot
+/// read MP4, so the card stayed on "preview…" forever). A video that
+/// cannot be decoded gets a plain dark frame rather than no thumbnail.
+fn video_poster(src: &Path) -> image::DynamicImage {
+    let mut first: Option<image::RgbaImage> = None;
+    let _ =
+        pixtray_media::frames::for_each(src, std::time::Duration::ZERO, &mut |_, w, h, rgba| {
+            first = image::RgbaImage::from_raw(w, h, rgba.to_vec());
+            false
+        });
+    first.map_or_else(
+        || {
+            tracing::warn!(path = %src.display(), "no frame to make a video thumbnail");
+            image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+                320,
+                180,
+                image::Rgba([28, 23, 32, 255]),
+            ))
+        },
+        image::DynamicImage::ImageRgba8,
+    )
+}
+
 /// Write a missing thumbnail (long edge [`THUMB_EDGE`]). Returns `true`
 /// when one was written.
 pub fn ensure_thumb(root: &Path, id: &str, src: &Path) -> Result<bool, String> {
@@ -454,7 +481,11 @@ pub fn ensure_thumb(root: &Path, id: &str, src: &Path) -> Result<bool, String> {
     if dst.exists() {
         return Ok(false);
     }
-    let img = image::open(src).map_err(|e| e.to_string())?;
+    let img = if is_video(src) {
+        video_poster(src)
+    } else {
+        image::open(src).map_err(|e| e.to_string())?
+    };
     let small = if img.width().max(img.height()) > THUMB_EDGE {
         img.thumbnail(THUMB_EDGE, THUMB_EDGE)
     } else {
@@ -655,6 +686,31 @@ mod tests {
         assert_eq!(
             references(&ps, crate::hotkeys::RefFormat::AtPath),
             "@C:\\a.png\n@C:\\b.png"
+        );
+    }
+
+    #[test]
+    #[cfg(target_os = "windows")]
+    fn mp4_recordings_get_a_thumbnail() {
+        let d = tempfile::tempdir().expect("tmp");
+        let out = d.path().join("rec.mp4");
+        let area = pixtray_media::Area {
+            x: 0,
+            y: 0,
+            w: 320,
+            h: 240,
+        };
+        let r = pixtray_media::Recorder::start(area, pixtray_media::MediaKind::Mp4, &out)
+            .expect("start");
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        r.stop().expect("stop");
+        assert!(ensure_thumb(d.path(), "vid", &out).expect("thumb"));
+        let t = image::open(thumb_path(d.path(), "vid")).expect("png");
+        assert!(
+            t.width() >= 300 && t.height() >= 220,
+            "{}x{}",
+            t.width(),
+            t.height()
         );
     }
 }
