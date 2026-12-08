@@ -80,8 +80,85 @@ pub struct Prompt<'a> {
 }
 
 /// Ask the user. Default answer: deny; no answer in 45 s: timeout.
+/// First choice: `PixTray`'s own styled prompt (`pixtray consent`); without
+/// `WebView2` (or outside the real app), the Windows task dialog, then a
+/// message box.
 pub fn ask_permission(p: &Prompt<'_>) -> Answer {
-    task_dialog(p).unwrap_or_else(|| ask_with_message_box(p.title, p.text))
+    web_prompt(p)
+        .or_else(|| task_dialog(p))
+        .unwrap_or_else(|| ask_with_message_box(p.title, p.text))
+}
+
+/// Run `pixtray consent` and wait for its answer. `None` when it cannot
+/// run or gives no answer (the caller falls back).
+fn web_prompt(p: &Prompt<'_>) -> Option<Answer> {
+    use std::io::{Read as _, Write as _};
+    let exe = std::env::current_exe().ok()?;
+    let is_app = exe
+        .file_stem()
+        .is_some_and(|s| s.eq_ignore_ascii_case("pixtray"));
+    if !is_app || !crate::webhost::runtime_available() {
+        return None;
+    }
+    let ask = crate::consent_ui::Ask {
+        title: p.title.to_string(),
+        text: p.text.to_string(),
+        allow: p.allow.to_string(),
+        always: p.always.to_string(),
+        seconds: PROMPT_TIMEOUT_MS / 1000,
+    };
+    let mut child = std::process::Command::new(&exe)
+        .arg("consent")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()?;
+    {
+        let mut stdin = child.stdin.take()?;
+        let _ = stdin.write_all(serde_json::to_string(&ask).ok()?.as_bytes());
+    }
+    // The page answers `timeout` itself; this is the backstop.
+    let deadline = std::time::Instant::now()
+        + std::time::Duration::from_millis(u64::from(PROMPT_TIMEOUT_MS) + 8_000);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Some(Answer::Timeout);
+            }
+        }
+    }
+    let mut out = String::new();
+    child.stdout.take()?.read_to_string(&mut out).ok()?;
+    let v: serde_json::Value = out
+        .lines()
+        .rev()
+        .find_map(|l| serde_json::from_str(l).ok())?;
+    Some(match v.get("answer").and_then(serde_json::Value::as_str)? {
+        "once" => Answer::Once,
+        "always" => Answer::Always,
+        "timeout" => Answer::Timeout,
+        _ => Answer::Deny,
+    })
+}
+
+/// Put a window on top and give it the focus (prompts).
+pub fn bring_to_front(hwnd: isize) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow, SetWindowPos,
+    };
+    let h = hwnd as windows_sys::Win32::Foundation::HWND;
+    // SAFETY: plain calls on a window handle; a stale handle just fails.
+    unsafe {
+        SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+        SetForegroundWindow(h);
+    }
 }
 
 const ID_ALLOW: i32 = 1001;

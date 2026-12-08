@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:">
+<title>PixTray</title>
+<!--
+  Agent permission prompt (#25): the same visual system as the PixTray
+  window (app.html, docs/UI.md). Every text comes from the app, already
+  translated; the page only lays it out and sends the answer back.
+-->
+<style>
+/*@FONTS@*/
+:root{--dp-bg:#09080b;--dp-fg:#f1eef2;--dp-card:#131016;--dp-elevated:#1b171f;--dp-muted:#9a8f9e;--dp-primary:#ff2d95;--dp-primary-fg:#1f0011;--dp-ice:#ffb3da;--dp-ring:#ff6bb5;--dp-border:#ffffff14;--dp-input:#ffffff1a;--dp-glow:255 45 149;--ink:255 255 255;--btn-bg:rgb(0 0 0 / .15);color-scheme:dark}
+[data-theme=light]{--dp-bg:#f6f3f7;--dp-fg:#1b1320;--dp-card:#ffffff;--dp-elevated:#ffffff;--dp-muted:#5f5367;--dp-primary:#be0065;--dp-primary-fg:#ffffff;--dp-ice:#9c0057;--dp-ring:#be0065;--dp-border:#28143214;--dp-input:#28143229;--dp-glow:190 0 101;--ink:40 20 50;--btn-bg:#ffffff;color-scheme:light}
+:root{--sans:"Figtree",ui-sans-serif,system-ui,sans-serif;--display:"Syne","Figtree",ui-sans-serif,sans-serif;--r-md:8px;--r-lg:12px;--glow:0 8px 28px rgb(var(--dp-glow) / .32)}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:var(--dp-bg);color:var(--dp-fg);font:14px/1.5 var(--sans);overflow:hidden;-webkit-user-select:none;user-select:none;
+  background-image:radial-gradient(700px 300px at 50% -20%, rgb(var(--dp-glow) / .18), rgb(var(--dp-glow) / 0) 60%);
+  display:flex;flex-direction:column;padding:22px 24px 18px;gap:16px}
+.head{display:flex;align-items:center;gap:10px}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--dp-primary);box-shadow:0 0 12px rgb(var(--dp-glow) / .8)}
+.brand{font:700 13px/1 var(--display);letter-spacing:.08em;text-transform:uppercase;color:var(--dp-ice)}
+.title{font:600 13px/1.2 var(--sans);color:var(--dp-muted);margin-left:auto}
+h1{font:700 19px/1.35 var(--display);letter-spacing:-.01em}
+.acts{display:flex;flex-direction:column;gap:8px;margin-top:auto}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+.btn{min-height:44px;padding:10px 16px;border-radius:var(--r-md);display:flex;align-items:center;gap:10px;font-weight:600;font-size:14px;text-align:left;width:100%}
+.btn:focus-visible{outline:2px solid var(--dp-ring);outline-offset:2px}
+.btn.primary{background:var(--dp-primary);color:var(--dp-primary-fg);box-shadow:var(--glow)}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn.outline{box-shadow:0 0 0 1px var(--dp-input);background:var(--btn-bg)}
+.btn.outline:hover{background:var(--dp-elevated)}
+.btn.ghost{color:var(--dp-muted);justify-content:center}
+.btn.ghost:hover{background:var(--dp-elevated);color:var(--dp-fg)}
+.foot{font-size:12px;color:var(--dp-muted);border-top:1px solid var(--dp-border);padding-top:12px;display:flex;gap:12px;align-items:flex-start}
+.left{margin-left:auto;font:600 12px/1.5 var(--sans);color:var(--dp-ice);white-space:nowrap}
+@media (forced-colors:active){.btn{border:1px solid CanvasText}}
+</style>
+</head>
+<body>
+<div class="head"><span class="dot"></span><span class="brand">PixTray</span><span class="title" id="title"></span></div>
+<h1 id="text" role="alert"></h1>
+<div class="acts">
+  <button class="btn primary" id="once"></button>
+  <button class="btn outline" id="always"></button>
+  <button class="btn ghost" id="deny"></button>
+</div>
+<div class="foot"><span id="footer"></span><span class="left" id="left" aria-live="off"></span></div>
+<script>
+'use strict';
+const wv = window.chrome && window.chrome.webview;
+const send = m => wv && wv.postMessage(m);
+const $ = id => document.getElementById(id);
+let done = false;
+const answer = a => { if (done) return; done = true; send({ type: 'answer', answer: a }); };
+$('once').addEventListener('click', () => answer('once'));
+$('always').addEventListener('click', () => answer('always'));
+$('deny').addEventListener('click', () => answer('deny'));
+addEventListener('keydown', e => { if (e.key === 'Escape') answer('deny'); });
+if (wv) wv.addEventListener('message', ev => {
+  const m = ev.data;
+  if (!m || m.type !== 'init') return;
+  document.documentElement.dataset.theme = m.light ? 'light' : 'dark';
+  document.documentElement.lang = m.lang || 'en';
+  for (const k of ['title', 'text', 'footer']) $(k).textContent = m[k] || '';
+  $('once').textContent = m.allow; $('always').textContent = m.always; $('deny').textContent = m.deny;
+  // Deny has the focus: a stray Enter never allows anything.
+  $('deny').focus();
+  let left = m.seconds;
+  const tick = () => {
+    $('left').textContent = left + ' s';
+    if (left <= 0) { answer('timeout'); return; }
+    left -= 1; setTimeout(tick, 1000);
+  };
+  tick();
+});
+send({ type: 'ready' });
+</script>
+</body>
+</html>

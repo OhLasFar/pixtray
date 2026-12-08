@@ -128,6 +128,10 @@ enum Command {
         #[arg(long)]
         test: bool,
     },
+    /// Agent permission prompt (internal: the app runs it and reads the
+    /// answer on stdout).
+    #[command(hide = true)]
+    Consent,
     /// Record a GIF or an MP4 video of a screen area (the capture overlay
     /// starts it when GIF or Video is picked in its bar).
     Record {
@@ -303,6 +307,16 @@ fn main() -> Result<()> {
             {
                 let _ = (image, at);
                 bail!("pinning is Windows-only for now")
+            }
+        }
+        Some(Command::Consent) => {
+            #[cfg(target_os = "windows")]
+            {
+                pixtray_app::consent_ui::run().map_err(anyhow::Error::msg)
+            }
+            #[cfg(not(target_os = "windows"))]
+            {
+                bail!("the permission prompt is Windows-only")
             }
         }
         Some(Command::Record {

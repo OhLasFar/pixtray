@@ -515,6 +515,10 @@ const FR: &[(&str, &str)] = &[
     ("Cleanup failed: {}", "Nettoyage impossible : {}"),
     ("Deny", "Refuser"),
     (
+        "Undo “Always” in PixTray > Agents > Permanent permissions; Ctrl+Alt+Shift+K turns every agent off. No answer counts as a refusal.",
+        "Annule un « Toujours » dans PixTray > Agents > Autorisations permanentes ; Ctrl+Alt+Maj+K coupe tous les agents. Sans réponse, c’est un refus.",
+    ),
+    (
         "No answer within 45 s counts as a refusal. Undo “Always” in PixTray > Agents > Permanent permissions; Ctrl+Alt+Shift+K turns every agent off.",
         "Sans réponse sous 45 s, c’est un refus. Annule un « Toujours » dans PixTray > Agents > Autorisations permanentes ; Ctrl+Alt+Maj+K coupe tous les agents.",
     ),

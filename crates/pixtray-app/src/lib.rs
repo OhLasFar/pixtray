@@ -10,6 +10,8 @@ pub mod capture;
 pub mod clip_annotate;
 pub mod clipboard_files;
 pub mod connect;
+#[cfg(target_os = "windows")]
+pub mod consent_ui;
 pub mod editor;
 pub mod gallery;
 pub mod hotkeys;
