@@ -659,6 +659,11 @@ const FR: &[(&str, &str)] = &[
     ),
     ("Cut agent access", "Couper l'accès des agents"),
     (
+        "Capture for an agent (file + path)",
+        "Capturer pour un agent (fichier + chemin)",
+    ),
+    ("Print Screen", "Impr. écran"),
+    (
         "Global shortcuts apply a second after they are saved.",
         "Les raccourcis globaux s'appliquent une seconde après l'enregistrement.",
     ),

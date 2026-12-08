@@ -16,6 +16,7 @@ pub mod editor;
 pub mod gallery;
 pub mod hotkeys;
 pub mod i18n;
+pub mod icons;
 pub mod logo;
 pub mod mcp_http;
 pub mod overlay;
@@ -216,6 +217,7 @@ pub fn run() -> Result<()> {
 
 /// winit pump loop driving the tray icon and menu events (H5).
 #[cfg(target_os = "windows")]
+#[allow(clippy::too_many_lines)]
 fn run_tray(cfg: &pixtray_core::ConfigHandle) -> Result<()> {
     use winit::application::ApplicationHandler;
     use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
@@ -251,6 +253,13 @@ fn run_tray(cfg: &pixtray_core::ConfigHandle) -> Result<()> {
                 tracing::error!("{e}");
                 hotkeys::toast("PixTray", &e);
             }
+            if let Some(t) = &self.tray {
+                t.set_shortcuts(
+                    &s.capture_copy_image,
+                    &s.capture_copy_path,
+                    &s.agent_kill_switch,
+                );
+            }
         }
     }
 
@@ -262,6 +271,14 @@ fn run_tray(cfg: &pixtray_core::ConfigHandle) -> Result<()> {
                     initial_profile: self.profile.clone(),
                     data_root: self.data_root.clone(),
                     agent_apps: self.agent_apps.clone(),
+                    shortcuts: {
+                        let k = self.cfg.get().shortcuts;
+                        [
+                            k.capture_copy_image,
+                            k.capture_copy_path,
+                            k.agent_kill_switch,
+                        ]
+                    },
                 };
                 match tray::Tray::new(&ctx) {
                     Ok(t) => self.tray = Some(t),

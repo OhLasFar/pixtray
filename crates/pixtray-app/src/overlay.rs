@@ -242,151 +242,30 @@ mod imp {
     /// One white line icon per bar button, drawn into the BGRA bitmap
     /// (white is the same in any channel order).
     fn draw_icon(bytes: &mut [u8], w: i32, h: i32, btn: BarBtn, r: (i32, i32, i32, i32), sf: f32) {
-        use tiny_skia::{
-            LineCap, LineJoin, Paint, PathBuilder, PixmapMut, Rect as SkRect, Stroke, Transform,
-        };
-        let Some(mut pm) = PixmapMut::from_bytes(bytes, w as u32, h as u32) else {
+        use crate::icons::Glyph;
+        let Some(mut pm) = tiny_skia::PixmapMut::from_bytes(bytes, w as u32, h as u32) else {
             return;
         };
-        let mut paint = Paint::default();
-        paint.set_color_rgba8(255, 255, 255, 255);
-        paint.anti_alias = true;
-        let stroke = Stroke {
-            width: 1.7 * sf,
-            line_cap: LineCap::Round,
-            line_join: LineJoin::Round,
-            ..Stroke::default()
+        let g = match btn {
+            BarBtn::Out(Output::Shot) => Glyph::Shot,
+            BarBtn::Out(Output::Gif) => Glyph::Gif,
+            BarBtn::Out(Output::Video) => Glyph::Video,
+            BarBtn::Out(Output::Pin) => Glyph::Pin,
+            BarBtn::Shape(Mode::Region) => Glyph::Region,
+            BarBtn::Shape(Mode::Window) => Glyph::Window,
+            BarBtn::Shape(Mode::Screen) => Glyph::Screen,
+            BarBtn::Shape(Mode::Picker) => Glyph::Color,
+            BarBtn::Shape(Mode::Ruler) => Glyph::Ruler,
+            BarBtn::Close => Glyph::Close,
         };
-        // A 20 x 20 design grid centred in the button.
-        let u = sf;
-        let ox = (r.0 + r.2) as f32 / 2.0 - 10.0 * u;
-        let oy = (r.1 + r.3) as f32 / 2.0 - 10.0 * u;
-        let p = |x: f32, y: f32| (ox + x * u, oy + y * u);
-        let mut pb = PathBuilder::new();
-        let rect = |pb: &mut PathBuilder, x0: f32, y0: f32, x1: f32, y1: f32| {
-            let (a, b) = (p(x0, y0), p(x1, y1));
-            if let Some(rc) = SkRect::from_ltrb(a.0, a.1, b.0, b.1) {
-                pb.push_rect(rc);
-            }
-        };
-        let line = |pb: &mut PathBuilder, x0: f32, y0: f32, x1: f32, y1: f32| {
-            let (a, b) = (p(x0, y0), p(x1, y1));
-            pb.move_to(a.0, a.1);
-            pb.line_to(b.0, b.1);
-        };
-        let circle = |pb: &mut PathBuilder, x: f32, y: f32, rad: f32| {
-            let c = p(x, y);
-            pb.push_circle(c.0, c.1, rad * u);
-        };
-        match btn {
-            BarBtn::Out(Output::Shot) => {
-                rect(&mut pb, 2.0, 6.0, 18.0, 17.0);
-                line(&mut pb, 7.0, 6.0, 8.5, 3.5);
-                line(&mut pb, 8.5, 3.5, 11.5, 3.5);
-                line(&mut pb, 11.5, 3.5, 13.0, 6.0);
-                circle(&mut pb, 10.0, 11.5, 3.2);
-            }
-            BarBtn::Out(Output::Gif) => {
-                // A loop: an animation that repeats.
-                let c = p(10.0, 10.0);
-                pb.push_circle(c.0, c.1, 6.5 * u);
-                pb.move_to(p(8.5, 7.0).0, p(8.5, 7.0).1);
-                pb.line_to(p(13.0, 10.0).0, p(13.0, 10.0).1);
-                pb.line_to(p(8.5, 13.0).0, p(8.5, 13.0).1);
-                pb.close();
-                line(&mut pb, 15.0, 2.0, 18.0, 4.5);
-                line(&mut pb, 18.0, 4.5, 15.5, 6.5);
-            }
-            BarBtn::Out(Output::Video) => {
-                rect(&mut pb, 2.0, 5.0, 13.0, 15.0);
-                pb.move_to(p(13.0, 8.5).0, p(13.0, 8.5).1);
-                pb.line_to(p(18.0, 6.0).0, p(18.0, 6.0).1);
-                pb.line_to(p(18.0, 14.0).0, p(18.0, 14.0).1);
-                pb.line_to(p(13.0, 11.5).0, p(13.0, 11.5).1);
-            }
-            BarBtn::Out(Output::Pin) => {
-                // A push pin.
-                line(&mut pb, 6.5, 2.5, 13.5, 2.5);
-                line(&mut pb, 8.0, 2.5, 8.0, 8.5);
-                line(&mut pb, 12.0, 2.5, 12.0, 8.5);
-                line(&mut pb, 5.0, 10.5, 15.0, 10.5);
-                line(&mut pb, 8.0, 8.5, 5.0, 10.5);
-                line(&mut pb, 12.0, 8.5, 15.0, 10.5);
-                line(&mut pb, 10.0, 10.5, 10.0, 17.5);
-            }
-            BarBtn::Shape(Mode::Region) => {
-                // Corner marks of a selection.
-                for (x, y, dx, dy) in [
-                    (2.0, 4.0, 1.0, 1.0),
-                    (18.0, 4.0, -1.0, 1.0),
-                    (2.0, 16.0, 1.0, -1.0),
-                    (18.0, 16.0, -1.0, -1.0),
-                ] {
-                    line(&mut pb, x, y, x + 4.0 * dx, y);
-                    line(&mut pb, x, y, x, y + 3.5 * dy);
-                }
-            }
-            BarBtn::Shape(Mode::Window) => {
-                rect(&mut pb, 2.0, 3.5, 18.0, 16.5);
-                line(&mut pb, 2.0, 7.0, 18.0, 7.0);
-            }
-            BarBtn::Shape(Mode::Screen) => {
-                rect(&mut pb, 2.0, 3.0, 18.0, 13.5);
-                line(&mut pb, 10.0, 13.5, 10.0, 17.0);
-                line(&mut pb, 6.5, 17.0, 13.5, 17.0);
-            }
-            BarBtn::Shape(Mode::Picker) => {
-                // A drop.
-                pb.move_to(p(10.0, 2.5).0, p(10.0, 2.5).1);
-                pb.cubic_to(
-                    p(10.0, 2.5).0,
-                    p(10.0, 2.5).1,
-                    p(4.5, 9.5).0,
-                    p(4.5, 9.5).1,
-                    p(4.5, 12.0).0,
-                    p(4.5, 12.0).1,
-                );
-                pb.cubic_to(
-                    p(4.5, 15.5).0,
-                    p(4.5, 15.5).1,
-                    p(7.0, 17.5).0,
-                    p(7.0, 17.5).1,
-                    p(10.0, 17.5).0,
-                    p(10.0, 17.5).1,
-                );
-                pb.cubic_to(
-                    p(13.0, 17.5).0,
-                    p(13.0, 17.5).1,
-                    p(15.5, 15.5).0,
-                    p(15.5, 15.5).1,
-                    p(15.5, 12.0).0,
-                    p(15.5, 12.0).1,
-                );
-                pb.cubic_to(
-                    p(15.5, 9.5).0,
-                    p(15.5, 9.5).1,
-                    p(10.0, 2.5).0,
-                    p(10.0, 2.5).1,
-                    p(10.0, 2.5).0,
-                    p(10.0, 2.5).1,
-                );
-                pb.close();
-            }
-            BarBtn::Shape(Mode::Ruler) => {
-                rect(&mut pb, 1.5, 7.0, 18.5, 13.0);
-                for x in [4.5, 7.5, 10.5, 13.5, 16.5] {
-                    let len = if (x - 10.5f32).abs() < 0.1 { 3.5 } else { 2.0 };
-                    line(&mut pb, x, 7.0, x, 7.0 + len);
-                }
-            }
-            BarBtn::Close => {
-                line(&mut pb, 5.0, 5.0, 15.0, 15.0);
-                line(&mut pb, 15.0, 5.0, 5.0, 15.0);
-            }
-        }
-        if let Some(path) = pb.finish() {
-            pm.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
-        }
+        // White: the same in any channel order of the BGRA bitmap.
+        crate::icons::stroke_into(
+            &mut pm,
+            g,
+            (r.0 as f32, r.1 as f32, r.2 as f32, r.3 as f32),
+            sf,
+            [255, 255, 255, 255],
+        );
     }
 
     fn bar_hit(sf: f32, win_w: i32, x: f64, y: f64) -> Option<usize> {

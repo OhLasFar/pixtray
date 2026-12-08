@@ -15,11 +15,14 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use pixtray_core::Error;
-use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
+use tray_icon::menu::{IconMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
+
+use crate::icons::Glyph;
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 mod ids {
     pub const CAPTURE_REGION: &str = "capture.region";
+    pub const CAPTURE_AGENT: &str = "capture.agent";
     pub const CAPTURE_WINDOW: &str = "capture.window";
     pub const CAPTURE_DISPLAY: &str = "capture.display";
     pub const BUNDLE: &str = "bundle.start";
@@ -115,15 +118,56 @@ pub struct TrayCtx {
     pub data_root: PathBuf,
     /// Auto profile: executables that want a file reference.
     pub agent_apps: Vec<String>,
+    /// Shortcuts shown in the menu: image capture, agent capture, kill
+    /// switch (#34).
+    pub shortcuts: [String; 3],
+}
+
+/// Menu icon size: 16 px at 100 % scaling.
+fn menu_icon(g: Glyph) -> Option<tray_icon::menu::Icon> {
+    #[cfg(target_os = "windows")]
+    // SAFETY: a plain query with no arguments.
+    #[allow(unsafe_code)]
+    let dpi = unsafe { windows::Win32::UI::HiDpi::GetDpiForSystem() }.max(96);
+    #[cfg(not(target_os = "windows"))]
+    let dpi = 96u32;
+    let size = (16 * dpi).div_ceil(96);
+    // PixTray pink, readable on light and dark menus.
+    tray_icon::menu::Icon::from_rgba(crate::icons::rgba(g, size, [214, 0, 110]), size, size).ok()
+}
+
+/// A shortcut as people read it (`PrintScreen` -> `Print Screen`).
+fn pretty_key(k: &str) -> String {
+    k.split('+')
+        .map(|p| match p.trim() {
+            "PrintScreen" => crate::i18n::t("Print Screen").to_string(),
+            other => other.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join("+")
+}
+
+/// `text`, then the shortcut right-aligned (a tab in a Windows menu).
+fn with_key(text: &str, key: &str) -> String {
+    if key.trim().is_empty() {
+        text.to_string()
+    } else {
+        format!("{text}\t{}", pretty_key(key))
+    }
 }
 
 /// State shared with menu dispatch: the dynamic icon + busy flag.
 pub struct Tray {
     icon: TrayIcon,
     mcp_item: MenuItem,
-    mcp_toggle: MenuItem,
+    mcp_toggle: IconMenuItem,
     shown_busy: Mutex<bool>,
-    bundle_item: MenuItem,
+    bundle_item: IconMenuItem,
+    region_item: IconMenuItem,
+    agent_item: IconMenuItem,
+    /// Shortcuts shown now: image, agent, kill switch (#34).
+    keys: Mutex<[String; 3]>,
+    enabled_shown: Mutex<bool>,
     profile_items: [MenuItem; 4],
     profile: Mutex<crate::hotkeys::Profile>,
     /// Executable of the last real app window in front (Auto profile).
@@ -139,60 +183,83 @@ impl Tray {
     #[allow(clippy::too_many_lines)]
     pub fn new(ctx: &TrayCtx) -> Result<Self, Error> {
         let menu = Menu::new();
-        let region = MenuItem::with_id(
+        // Greenshot-style (#34): an icon per entry and the shortcut on the
+        // right, from the user's settings.
+        let [k_image, k_path, k_kill] = ctx.shortcuts.clone();
+        let item = |id: &str, text: String, g: Glyph| {
+            IconMenuItem::with_id(id, text, true, menu_icon(g), None)
+        };
+        let region = item(
             ids::CAPTURE_REGION,
-            crate::i18n::t("Capture a region"),
-            true,
-            None,
+            with_key(crate::i18n::t("Capture a region"), &k_image),
+            Glyph::Region,
         );
-        let window = MenuItem::with_id(
+        let agent = item(
+            ids::CAPTURE_AGENT,
+            with_key(
+                crate::i18n::t("Capture for an agent (file + path)"),
+                &k_path,
+            ),
+            Glyph::AgentShot,
+        );
+        let window = item(
             ids::CAPTURE_WINDOW,
-            crate::i18n::t("Capture a window"),
-            true,
-            None,
+            crate::i18n::t("Capture a window").to_string(),
+            Glyph::Window,
         );
-        let display = MenuItem::with_id(
+        let display = item(
             ids::CAPTURE_DISPLAY,
-            crate::i18n::t("Capture the screen"),
-            true,
-            None,
+            crate::i18n::t("Capture the screen").to_string(),
+            Glyph::Screen,
         );
-        let bundle = MenuItem::with_id(
+        let bundle = item(
             ids::BUNDLE,
-            crate::i18n::t("Start a bundle session"),
-            true,
-            None,
+            crate::i18n::t("Start a bundle session").to_string(),
+            Glyph::Bundle,
         );
         let profile_menu = Submenu::new(crate::i18n::t("Profile"), true);
-        let item =
+        let pitem =
             |i: usize, id: &str| MenuItem::with_id(id, crate::i18n::t(PROFILES[i].1), true, None);
-        let p_auto = item(0, ids::PROFILE_AUTO);
-        let p_amis = item(1, ids::PROFILE_AMIS);
-        let p_agent = item(2, ids::PROFILE_AGENT);
-        let p_annoter = item(3, ids::PROFILE_ANNOTER);
+        let p_auto = pitem(0, ids::PROFILE_AUTO);
+        let p_amis = pitem(1, ids::PROFILE_AMIS);
+        let p_agent = pitem(2, ids::PROFILE_AGENT);
+        let p_annoter = pitem(3, ids::PROFILE_ANNOTER);
         let _ = profile_menu.append_items(&[&p_auto, &p_amis, &p_agent, &p_annoter]);
-        let history = MenuItem::with_id(ids::HISTORY, crate::i18n::t("My captures"), true, None);
-        let settings = MenuItem::with_id(ids::SETTINGS, crate::i18n::t("Settings"), true, None);
-        let connect = MenuItem::with_id(
+        let history = item(
+            ids::HISTORY,
+            crate::i18n::t("My captures").to_string(),
+            Glyph::Gallery,
+        );
+        let settings = item(
+            ids::SETTINGS,
+            crate::i18n::t("Settings").to_string(),
+            Glyph::Sliders,
+        );
+        let connect = item(
             ids::CONNECT,
-            crate::i18n::t("Connect an agent…"),
-            true,
-            None,
+            crate::i18n::t("Connect an agent…").to_string(),
+            Glyph::Plug,
         );
         let mcp = MenuItem::with_id(ids::MCP_STATUS, mcp_label(ctx.mcp_enabled, 0), false, None);
-        let mcp_toggle =
-            MenuItem::with_id(ids::MCP_TOGGLE, toggle_label(ctx.mcp_enabled), true, None);
-        let annotate = MenuItem::with_id(
-            ids::ANNOTATE_CLIPBOARD,
-            crate::i18n::t("Annotate the clipboard"),
-            true,
-            None,
+        let mcp_toggle = item(
+            ids::MCP_TOGGLE,
+            toggle_label(ctx.mcp_enabled, &k_kill),
+            Glyph::Power,
         );
-        let update =
-            MenuItem::with_id(ids::UPDATE, crate::i18n::t("Check for updates"), true, None);
-        let quit = MenuItem::with_id(ids::QUIT, crate::i18n::t("Quit"), true, None);
-        let items: [&dyn tray_icon::menu::IsMenuItem; 17] = [
+        let annotate = item(
+            ids::ANNOTATE_CLIPBOARD,
+            crate::i18n::t("Annotate the clipboard").to_string(),
+            Glyph::Pencil,
+        );
+        let update = item(
+            ids::UPDATE,
+            crate::i18n::t("Check for updates").to_string(),
+            Glyph::Refresh,
+        );
+        let quit = item(ids::QUIT, crate::i18n::t("Quit").to_string(), Glyph::Close);
+        let items: [&dyn tray_icon::menu::IsMenuItem; 18] = [
             &region,
+            &agent,
             &window,
             &display,
             &annotate,
@@ -233,6 +300,10 @@ impl Tray {
             mcp_toggle,
             shown_busy: Mutex::new(false),
             bundle_item: bundle,
+            region_item: region,
+            agent_item: agent,
+            keys: Mutex::new(ctx.shortcuts.clone()),
+            enabled_shown: Mutex::new(ctx.mcp_enabled),
             profile_items: [p_auto, p_amis, p_agent, p_annoter],
             profile: Mutex::new(crate::hotkeys::Profile::parse(&ctx.initial_profile)),
             last_app: Mutex::new(None),
@@ -241,6 +312,26 @@ impl Tray {
             idle_icon,
             busy_icon,
         })
+    }
+
+    /// The shortcuts changed in Settings: refresh the menu labels (#34).
+    pub fn set_shortcuts(&self, image: &str, path: &str, kill: &str) {
+        let new = [image.to_string(), path.to_string(), kill.to_string()];
+        let Ok(mut k) = self.keys.lock() else {
+            return;
+        };
+        if *k == new {
+            return;
+        }
+        *k = new;
+        self.region_item
+            .set_text(with_key(crate::i18n::t("Capture a region"), image));
+        self.agent_item.set_text(with_key(
+            crate::i18n::t("Capture for an agent (file + path)"),
+            path,
+        ));
+        let enabled = self.enabled_shown.lock().map(|e| *e).unwrap_or(false);
+        self.mcp_toggle.set_text(toggle_label(enabled, kill));
     }
 
     /// Show or clear the "capture in progress" badge (S4).
@@ -267,6 +358,9 @@ impl Tray {
         while let Ok(ev) = MenuEvent::receiver().try_recv() {
             match ev.id().0.as_str() {
                 ids::CAPTURE_REGION => self.spawn_capture("region"),
+                ids::CAPTURE_AGENT => {
+                    crate::hotkeys::run_shortcut(crate::hotkeys::ClipMode::Path);
+                }
                 ids::CAPTURE_WINDOW => self.spawn_capture("window"),
                 ids::CAPTURE_DISPLAY => self.spawn_capture("display"),
                 ids::BUNDLE => Self::toggle_bundle(),
@@ -533,7 +627,11 @@ impl Tray {
         };
         let enabled = h.enabled();
         self.set_mcp_status(enabled, h.client_count());
-        self.mcp_toggle.set_text(toggle_label(enabled));
+        let kill = self.keys.lock().map(|k| k[2].clone()).unwrap_or_default();
+        if let Ok(mut e) = self.enabled_shown.lock() {
+            *e = enabled;
+        }
+        self.mcp_toggle.set_text(toggle_label(enabled, &kill));
         let last = crate::agent::LAST_AGENT_CAPTURE.load(std::sync::atomic::Ordering::SeqCst);
         let busy = pixtray_store::Store::now_ms() - last < 1500
             || crate::agent::AGENT_BUSY.load(Ordering::SeqCst) > 0
@@ -582,11 +680,11 @@ pub fn notify_capture(text: &str, path: Option<&Path>) {
     }
 }
 
-fn toggle_label(enabled: bool) -> &'static str {
+fn toggle_label(enabled: bool, kill: &str) -> String {
     if enabled {
-        crate::i18n::t("Cut agent access (Ctrl+Alt+Shift+K)")
+        with_key(crate::i18n::t("Cut agent access"), kill)
     } else {
-        crate::i18n::t("Allow AI agents (MCP)…")
+        crate::i18n::t("Allow AI agents (MCP)…").to_string()
     }
 }
 

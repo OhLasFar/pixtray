@@ -340,7 +340,7 @@ pub fn open_editor(path: &std::path::Path, origin: (i32, i32)) -> Result<(), Str
 /// overlay here could never open), which exports, records the capture in
 /// the history and fills the clipboard; the tray shows a clickable toast.
 #[cfg(target_os = "windows")]
-fn run_shortcut(mode: ClipMode) {
+pub(crate) fn run_shortcut(mode: ClipMode) {
     let profile = match mode {
         ClipMode::Image => Profile::Amis,
         ClipMode::Path => Profile::Agent,
