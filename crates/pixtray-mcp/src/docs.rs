@@ -56,7 +56,9 @@ pub fn example(name: &str) -> Option<Value> {
             "title": "capture returns a black image of the second screen",
             "what_happened": "capture with target screen DISPLAY2 returned an all-black image; DISPLAY1 works.",
             "tool": "capture",
-            "error": "none, but the image is black"
+            "error": "none, but the image is black",
+            "agent": "Claude Code",
+            "model": "claude-opus-5-5"
         }),
         _ => return None,
     })
@@ -196,8 +198,8 @@ pub fn reference_markdown() -> String {
     }
     out.push_str(
         "## Resources\n\n`pixtray://history/recent` (the 20 latest captures, JSON) can be \
-         subscribed to: the server sends `notifications/resources/updated` when the user makes a \
-         new capture. `resources/list` also lists the recent captures and bundles. Templates:\n\n",
+         subscribed to: the server sends `notifications/resources/updated` within 2 s of any \
+         new capture (by the user or an agent). `resources/list` also lists the recent captures and bundles. Templates:\n\n",
     );
     for t in crate::server::resource_templates() {
         let _ = writeln!(
@@ -232,7 +234,7 @@ pub fn reference_markdown() -> String {
     out.push('\n');
     out.push_str(
         "## Errors\n\nA failed call returns `isError: true` with a code: \
-         `MCP_DISABLED`, `USER_DECLINED`, `DENIED_BY_POLICY`, `RATE_LIMITED`, `NOT_FOUND`, \
+         `MCP_DISABLED`, `USER_DECLINED`, `CONSENT_TIMEOUT` (nobody answered the permission prompt in 45 s), `DENIED_BY_POLICY`, `RATE_LIMITED`, `NOT_FOUND`, \
          `INVALID_ARGUMENT`, `WINDOW_MINIMIZED`, `OFFSCREEN`, `SIZE_MISMATCH`, `BUSY`, `TIMEOUT`, \
          `OCR_LANGUAGE_MISSING`, `CAPTURE_FAILED`, `BUNDLE_SEALED`, `DENIED` (Windows refused a \
          focus change), `UNSUPPORTED_ON_PLATFORM`, `INTERNAL`. \

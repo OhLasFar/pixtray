@@ -598,16 +598,18 @@ pub fn all() -> Vec<ToolDef> {
         ToolDef {
             name: "report_bug",
             title: "Prepare a PixTray bug report",
-            description: "When PixTray itself misbehaves (a tool errors, hangs or returns something wrong), prepare a GitHub issue for its maintainers. The user is asked first and sees what the report holds. Returns a title and an English Markdown body with your description, PixTray and Windows versions, the last agent calls and recent log lines with secrets masked. PixTray sends nothing: show the report to the user and, with their OK, file it with the returned gh command (body on stdin) or let them open the returned URL. Reports must be in English.",
+            description: "When PixTray itself misbehaves (a tool errors, hangs or returns something wrong), prepare a GitHub issue for its maintainers. The user is asked first and sees what the report holds. Give your agent name and model so the maintainers know which agent found it. Returns a title and an English Markdown body with your description, your agent and model, PixTray and Windows versions, the last agent calls and recent log lines with secrets masked. PixTray sends nothing: show the report to the user and, with their OK, file it with the returned gh command (body on stdin) or let them open the returned URL. Reports must be in English.",
             input: obj(
                 json!({
                     "title": {"type": "string", "maxLength": 120, "description": "Short English summary, e.g. \"capture fails on a second monitor\""},
                     "what_happened": {"type": "string", "maxLength": 4000, "description": "English: what you were doing, what PixTray did, what you expected"},
                     "tool": {"type": "string", "description": "The PixTray tool that failed, if any"},
                     "error": {"type": "string", "maxLength": 2000, "description": "Error code and message you got"},
-                    "include_logs": {"type": "boolean", "default": true}
+                    "include_logs": {"type": "boolean", "default": true},
+                    "agent": {"type": "string", "maxLength": 64, "description": "Your product name, e.g. \"Claude Code\", \"Devin\", \"Cursor\", \"Codex\""},
+                    "model": {"type": "string", "maxLength": 64, "description": "The exact model id you run on, e.g. \"claude-opus-5-5\""}
                 }),
-                &["title", "what_happened"],
+                &["title", "what_happened", "agent", "model"],
             ),
             output: Some(json!({"type": "object", "properties": {
                     "repo": {"type": "string"},

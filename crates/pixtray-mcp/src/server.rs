@@ -226,14 +226,21 @@ pub fn to_result(v: &Value) -> CallToolResult {
         }
     }
     let structured = v.get("structured").cloned().filter(|s| !s.is_null());
-    let text = v
-        .get("text")
-        .and_then(Value::as_str)
-        .map(str::to_string)
-        .or_else(|| structured.as_ref().map(Value::to_string))
-        .unwrap_or_default();
-    content.insert(0, ContentBlock::text(text));
+    // The text block carries the data too (issue #21): many clients only
+    // show `content` to the model, and the MCP spec asks for the JSON of
+    // `structuredContent` in a text block for them.
+    let summary = v.get("text").and_then(Value::as_str).unwrap_or_default();
     let is_error = v.get("is_error").and_then(Value::as_bool).unwrap_or(false);
+    let text = match &structured {
+        Some(_) if is_error => summary.to_string(),
+        Some(s) if summary.is_empty() => s.to_string(),
+        Some(s) => format!(
+            "{summary}
+{s}"
+        ),
+        None => summary.to_string(),
+    };
+    content.insert(0, ContentBlock::text(text));
     let mut r = if is_error {
         CallToolResult::error(content)
     } else {
@@ -420,15 +427,27 @@ impl ServerHandler for PixServer {
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, McpError> {
         let name: Cow<'static, str> = request.name.clone();
-        if !tools::all().iter().any(|t| t.name == name) {
-            return Ok(error_result("NOT_FOUND", &format!("unknown tool {name}")).into());
+        // Unknown tool: a protocol error, as the MCP spec says (issue #24).
+        let Some(def) = tools::all().into_iter().find(|t| t.name == name) else {
+            return Err(McpError::invalid_params(
+                format!("unknown tool {name}"),
+                None,
+            ));
+        };
+        let args = request
+            .arguments
+            .map_or(Value::Object(JsonObject::new()), Value::Object);
+        // Declared bounds and enums are enforced (issue #24); a tool error
+        // so the model can read it and fix its call.
+        if let Err(e) = crate::validate::check(&def.input, &args) {
+            return Ok(error_result("INVALID_ARGUMENT", &e).into());
         }
         let (client, version) = client_of(&context);
         let params = json!({
             "client": client,
             "client_version": version,
             "tool": name,
-            "args": request.arguments.map_or(Value::Object(JsonObject::new()), Value::Object),
+            "args": args,
         });
         let ipc = Arc::clone(&self.ipc);
         let answer = tokio::task::spawn_blocking(move || {

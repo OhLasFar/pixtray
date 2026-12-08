@@ -82,7 +82,8 @@ pub struct Agents {
     root: PathBuf,
     audit: AuditLog,
     limiter: Mutex<(u32, Arc<RateLimiter>)>,
-    session_ok: Mutex<HashSet<String>>,
+    /// "Allow for this session" answers, per IPC connection (SEC-05).
+    session_ok: Mutex<HashSet<(u64, String)>>,
     session_denied: Mutex<Vec<(String, Instant)>>,
     clients: Mutex<HashSet<String>>,
     capture_lock: Mutex<()>,
@@ -94,6 +95,8 @@ pub struct Agents {
 /// Per-call bookkeeping for the audit line.
 #[derive(Default)]
 struct Trace {
+    /// MCP `clientInfo.version` of the caller.
+    client_version: String,
     target: Option<String>,
     bytes: u64,
     redactions: u32,
@@ -150,6 +153,9 @@ impl Agents {
         if conn == 0 {
             return;
         }
+        if let Ok(mut s) = self.session_ok.lock() {
+            s.retain(|(c, _)| *c != conn);
+        }
         let Ok(recs) = self.recordings.lock() else {
             return;
         };
@@ -159,6 +165,13 @@ impl Agents {
                 tracing::warn!(recording = %id, client = %r.client, "agent session ended, stopping its recording");
                 let _ = std::fs::write(&r.stop_file, b"stop");
             }
+        }
+    }
+
+    /// An unbound IPC connection closed: drop its session answers.
+    pub fn forget_connection(&self, conn: u64) {
+        if let Ok(mut s) = self.session_ok.lock() {
+            s.retain(|(c, _)| *c != conn);
         }
     }
 
@@ -188,7 +201,10 @@ impl Agents {
         if let Ok(mut c) = self.clients.lock() {
             c.insert(client.clone());
         }
-        let mut trace = Trace::default();
+        let mut trace = Trace {
+            client_version: version.clone(),
+            ..Trace::default()
+        };
         let res = self.dispatch(&client, &tool, &args, &mut trace);
         let (result, bytes) = match &res {
             Ok(v) => ("ok".to_string(), v.to_string().len() as u64),
@@ -233,7 +249,7 @@ impl Agents {
             "bundle_list" => self.bundle_list(args),
             "get_annotations" => self.get_annotations(args),
             "annotate_capture" => self.annotate_capture(client, &cfg, args, tr),
-            "report_bug" => self.report_bug(client, &cfg, args),
+            "report_bug" => self.report_bug(client, &tr.client_version.clone(), &cfg, args),
             // M8: resources (not in tools/list; the MCP server maps
             // resources/list and resources/read onto these).
             "_resources_list" => self.resources_list(client, &cfg, tr),
@@ -267,7 +283,13 @@ impl Agents {
 
     /// Ask the user (S4). `key` identifies the rule for "always".
     fn consent(&self, cfg: &Config, key: &str, title: &str, text: &str) -> Result<(), ToolError> {
-        if Self::always(cfg, key) || self.session_ok.lock().is_ok_and(|s| s.contains(key)) {
+        let conn = CONNECTION.with(std::cell::Cell::get);
+        if Self::always(cfg, key)
+            || self
+                .session_ok
+                .lock()
+                .is_ok_and(|s| s.contains(&(conn, key.to_string())))
+        {
             return Ok(());
         }
         // A refusal sticks for a minute so a looping agent cannot spam
@@ -289,9 +311,20 @@ impl Agents {
         match answer {
             crate::win_ui::Answer::Once => {
                 if let Ok(mut s) = self.session_ok.lock() {
-                    s.insert(key.to_string());
+                    s.insert((conn, key.to_string()));
                 }
                 Ok(())
+            }
+            crate::win_ui::Answer::Timeout => {
+                // Treated like a refusal for a minute, so a looping agent
+                // does not pile prompts up (issue #23).
+                if let Ok(mut d) = self.session_denied.lock() {
+                    d.push((key.to_string(), Instant::now()));
+                }
+                Err(err(
+                    "CONSENT_TIMEOUT",
+                    "the user did not answer the PixTray permission prompt within 45 s; ask them to look at their screen, then retry",
+                ))
             }
             crate::win_ui::Answer::Always => {
                 self.remember_always(key);
@@ -1900,7 +1933,13 @@ impl Agents {
     /// Prepare (never send) a GitHub issue about `PixTray`, after the
     /// user agreed; logs are masked with the same redactor as images.
     #[allow(clippy::format_push_string, clippy::too_many_lines)]
-    fn report_bug(&self, client: &str, cfg: &Config, args: &Value) -> ToolResult {
+    fn report_bug(
+        &self,
+        client: &str,
+        client_version: &str,
+        cfg: &Config,
+        args: &Value,
+    ) -> ToolResult {
         let text = |k: &str, max: usize| -> String {
             args.get(k)
                 .and_then(Value::as_str)
@@ -1913,6 +1952,16 @@ impl Agents {
             return Err(err(
                 "INVALID_ARGUMENT",
                 "title and what_happened are required (in English)",
+            ));
+        }
+        // Who wrote the report: the maintainers tighten the rules per
+        // agent and model when one misbehaves.
+        let agent = text("agent", 64);
+        let model = text("model", 64);
+        if agent.trim().is_empty() || model.trim().is_empty() {
+            return Err(err(
+                "INVALID_ARGUMENT",
+                "agent and model are required: your product name (e.g. Claude Code, Devin, Cursor) and the exact model id you run on (e.g. claude-opus-5-5)",
             ));
         }
         let include_logs = args
@@ -1941,6 +1990,7 @@ impl Agents {
             }
             out
         };
+        let tick = |s: &str| clean(s).replace('`', "'");
         let mut body = String::new();
         body.push_str(&format!("### What happened\n\n{}\n\n", clean(&what)));
         let tool = text("tool", 64);
@@ -1953,10 +2003,20 @@ impl Agents {
             ));
         }
         body.push_str(&format!(
-            "### Environment\n\n- PixTray {}\n- {}\n- reported by agent: `{}`\n\n",
+            "### Reported by\n\n- agent: `{}`\n- model: `{}`\n- MCP client: `{}`{}\n\n",
+            tick(&agent),
+            tick(&model),
+            client.replace('`', "'"),
+            if client_version.is_empty() {
+                String::new()
+            } else {
+                format!(" `{}`", client_version.replace('`', "'"))
+            }
+        ));
+        body.push_str(&format!(
+            "### Environment\n\n- PixTray {}\n- {}\n\n",
             env!("CARGO_PKG_VERSION"),
             windows_version(),
-            client.replace('`', "'")
         ));
         let calls: Vec<String> = self
             .audit
@@ -1984,7 +2044,7 @@ impl Agents {
             "\n_Prepared by PixTray's `report_bug` tool and reviewed by the user before filing._\n",
         );
         let repo = crate::update::REPO;
-        let full_title = format!("[agent] {}", clean(&title));
+        let full_title = format!("[agent: {}] {}", tick(&agent), clean(&title));
         let q = |s: &str| -> String {
             s.bytes()
                 .map(|b| match b {
@@ -3280,10 +3340,13 @@ impl Agents {
                     .and_then(|p| Path::new(p).file_name())
                     .map_or_else(|| id.to_string(), |n| n.to_string_lossy().into_owned());
                 let path = it.get("path").and_then(Value::as_str).unwrap_or("");
+                // `resources/read` returns a masked webp copy (the first
+                // frame for a video), so that is what is announced.
+                let video = is_video(Path::new(path));
                 out.push(json!({
                     "uri": format!("pixtray://captures/{id}"),
-                    "name": name,
-                    "mime": mime_for(Path::new(path)),
+                    "name": if video { format!("{name} (first frame)") } else { name },
+                    "mime": "image/webp",
                 }));
             }
         }
@@ -3365,18 +3428,20 @@ impl Agents {
         }
     }
 
-    /// M8: id of the newest capture made by the user (subscriptions poll
-    /// this cheaply; nothing about the capture is returned).
-    pub fn latest_user_capture(&self) -> Option<String> {
+    /// M8: id of the newest capture, by the user or an agent: what
+    /// `pixtray://history/recent` lists, so a subscriber hears about every
+    /// change to it (issue #24). Subscriptions poll this cheaply; nothing
+    /// about the capture is returned.
+    pub fn latest_capture(&self) -> Option<String> {
         if !self.cfg.get().mcp.enabled {
             return None;
         }
         self.store()
             .ok()?
-            .list_captures(50)
+            .list_captures(1)
             .ok()?
             .into_iter()
-            .find(|c| c.source == pixtray_store::Source::User)
+            .next()
             .map(|c| c.id)
     }
 }
@@ -3688,6 +3753,7 @@ fn mime_for(p: &Path) -> &'static str {
         Some("jpg" | "jpeg") => "image/jpeg",
         Some("webp") => "image/webp",
         Some("gif") => "image/gif",
+        Some("mp4") => "video/mp4",
         _ => "image/png",
     }
 }
@@ -3862,11 +3928,35 @@ fn frame_image(f: &pixtray_capture::Frame) -> Result<Image, ToolError> {
 }
 
 fn decode_any(path: &Path) -> Result<Image, ToolError> {
+    if is_video(path) {
+        return first_video_frame(path);
+    }
     let bytes = std::fs::read(path).map_err(|e| err("NOT_FOUND", e.to_string()))?;
     let dynimg = image::load_from_memory(&bytes).map_err(|e| err("INTERNAL", e.to_string()))?;
     let rgba = dynimg.to_rgba8();
     let (w, h) = rgba.dimensions();
     Image::new(w, h, rgba.into_raw()).map_err(|e| err("INTERNAL", e.to_string()))
+}
+
+fn is_video(p: &Path) -> bool {
+    p.extension().is_some_and(|e| e.eq_ignore_ascii_case("mp4"))
+}
+
+/// The first frame of an MP4 recording: what an agent gets when it asks
+/// for the image of a video capture (issue #22).
+fn first_video_frame(path: &Path) -> Result<Image, ToolError> {
+    let mut first: Option<(u32, u32, Vec<u8>)> = None;
+    let _ = pixtray_media::frames::for_each(path, Duration::ZERO, &mut |_, w, h, rgba| {
+        first = Some((w, h, rgba.to_vec()));
+        false
+    });
+    let (w, h, rgba) = first.ok_or_else(|| {
+        err(
+            "CAPTURE_FAILED",
+            "this recording has no readable frame; try extract_frames",
+        )
+    })?;
+    Image::new(w, h, rgba).map_err(|e| err("INTERNAL", e.to_string()))
 }
 
 /// OCR + secret rules on the image (S3 c). Returns (count, note).

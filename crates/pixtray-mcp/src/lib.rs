@@ -15,6 +15,7 @@ pub mod http;
 pub mod links;
 pub mod server;
 pub mod tools;
+pub mod validate;
 
 pub use helper::run_stdio_helper;
 

@@ -670,12 +670,14 @@ Example `tools/call` params:
 
 **Prepare a PixTray bug report** · read-only
 
-When PixTray itself misbehaves (a tool errors, hangs or returns something wrong), prepare a GitHub issue for its maintainers. The user is asked first and sees what the report holds. Returns a title and an English Markdown body with your description, PixTray and Windows versions, the last agent calls and recent log lines with secrets masked. PixTray sends nothing: show the report to the user and, with their OK, file it with the returned gh command (body on stdin) or let them open the returned URL. Reports must be in English.
+When PixTray itself misbehaves (a tool errors, hangs or returns something wrong), prepare a GitHub issue for its maintainers. The user is asked first and sees what the report holds. Give your agent name and model so the maintainers know which agent found it. Returns a title and an English Markdown body with your description, your agent and model, PixTray and Windows versions, the last agent calls and recent log lines with secrets masked. PixTray sends nothing: show the report to the user and, with their OK, file it with the returned gh command (body on stdin) or let them open the returned URL. Reports must be in English.
 
 | Argument | Type | Default | Details |
 |---|---|---|---|
+| `agent` (required) | string |  | Your product name, e.g. "Claude Code", "Devin", "Cursor", "Codex" |
 | `error` | string |  | Error code and message you got |
 | `include_logs` | boolean | `true` |  |
+| `model` (required) | string |  | The exact model id you run on, e.g. "claude-opus-5-5" |
 | `title` (required) | string |  | Short English summary, e.g. "capture fails on a second monitor" |
 | `tool` | string |  | The PixTray tool that failed, if any |
 | `what_happened` (required) | string |  | English: what you were doing, what PixTray did, what you expected |
@@ -685,7 +687,9 @@ Example `tools/call` params:
 ```json
 {
   "arguments": {
+    "agent": "Claude Code",
     "error": "none, but the image is black",
+    "model": "claude-opus-5-5",
     "title": "capture returns a black image of the second screen",
     "tool": "capture",
     "what_happened": "capture with target screen DISPLAY2 returned an all-black image; DISPLAY1 works."
@@ -698,7 +702,7 @@ Example `tools/call` params:
 
 ## Resources
 
-`pixtray://history/recent` (the 20 latest captures, JSON) can be subscribed to: the server sends `notifications/resources/updated` when the user makes a new capture. `resources/list` also lists the recent captures and bundles. Templates:
+`pixtray://history/recent` (the 20 latest captures, JSON) can be subscribed to: the server sends `notifications/resources/updated` within 2 s of any new capture (by the user or an agent). `resources/list` also lists the recent captures and bundles. Templates:
 
 - `pixtray://captures/{id}`: The capture as an image, secrets masked (same as get_capture).
 - `pixtray://captures/{id}/meta`: Size, window, time, redactions, path (JSON).
@@ -714,4 +718,4 @@ Reads go through the same policy, masking and audit as the tools.
 
 ## Errors
 
-A failed call returns `isError: true` with a code: `MCP_DISABLED`, `USER_DECLINED`, `DENIED_BY_POLICY`, `RATE_LIMITED`, `NOT_FOUND`, `INVALID_ARGUMENT`, `WINDOW_MINIMIZED`, `OFFSCREEN`, `SIZE_MISMATCH`, `BUSY`, `TIMEOUT`, `OCR_LANGUAGE_MISSING`, `CAPTURE_FAILED`, `BUNDLE_SEALED`, `DENIED` (Windows refused a focus change), `UNSUPPORTED_ON_PLATFORM`, `INTERNAL`. Policy refusals are the user's choice: do not work around them. An `INTERNAL` or `CAPTURE_FAILED` that looks like a PixTray bug: offer `report_bug`.
+A failed call returns `isError: true` with a code: `MCP_DISABLED`, `USER_DECLINED`, `CONSENT_TIMEOUT` (nobody answered the permission prompt in 45 s), `DENIED_BY_POLICY`, `RATE_LIMITED`, `NOT_FOUND`, `INVALID_ARGUMENT`, `WINDOW_MINIMIZED`, `OFFSCREEN`, `SIZE_MISMATCH`, `BUSY`, `TIMEOUT`, `OCR_LANGUAGE_MISSING`, `CAPTURE_FAILED`, `BUNDLE_SEALED`, `DENIED` (Windows refused a focus change), `UNSUPPORTED_ON_PLATFORM`, `INTERNAL`. Policy refusals are the user's choice: do not work around them. An `INTERNAL` or `CAPTURE_FAILED` that looks like a PixTray bug: offer `report_bug`.

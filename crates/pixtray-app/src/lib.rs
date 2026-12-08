@@ -348,10 +348,12 @@ fn serve_ipc(listener: &pixtray_ipc::Listener, cfg: &std::sync::Arc<pixtray_core
                         }
                         handle_request(req, &cfg)
                     });
-                    if bound.get()
-                        && let Some(h) = agent::hub()
-                    {
-                        h.connection_closed(conn);
+                    if let Some(h) = agent::hub() {
+                        if bound.get() {
+                            h.connection_closed(conn);
+                        } else {
+                            h.forget_connection(conn);
+                        }
                     }
                 });
             }
@@ -372,10 +374,9 @@ fn handle_request(req: &Request, cfg: &pixtray_core::ConfigHandle) -> Response {
         // MCP stays OFF until the user enables it in Settings.
         "mcp.status" => Response::ok(req.id, json!({ "enabled": cfg.get().mcp.enabled })),
         // M8: newest user capture id, polled by resource subscriptions.
-        "mcp.latest_user" => Response::ok(
-            req.id,
-            json!(agent::hub().and_then(|h| h.latest_user_capture())),
-        ),
+        "mcp.latest_user" => {
+            Response::ok(req.id, json!(agent::hub().and_then(|h| h.latest_capture())))
+        }
         // M9: HTTP transport state for the settings page (no token).
         "mcp.http_status" => Response::ok(req.id, mcp_http::status(cfg)),
         "mcp.http_regen" => match mcp_http::regenerate(cfg) {

@@ -289,8 +289,8 @@ const FR: &[(&str, &str)] = &[
     ),
     ("unexpected answer: {}", "réponse inattendue : {}"),
     (
-        "{}\n\nYes: allow once\nNo: always allow for this client\nCancel: deny",
-        "{}\n\nOui : autoriser une fois\nNon : toujours autoriser pour ce client\nAnnuler : refuser",
+        "{}\n\nYes: allow for this session\nNo: always allow for this client\nCancel: deny\n\nNo answer within 45 s counts as a refusal.",
+        "{}\n\nOui : autoriser pour cette session\nNon : toujours autoriser pour ce client\nAnnuler : refuser\n\nSans réponse sous 45 s, c’est un refus.",
     ),
     // agents (consent + notifications)
     (

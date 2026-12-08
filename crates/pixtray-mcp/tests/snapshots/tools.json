@@ -2044,6 +2044,11 @@
       "input": {
         "additionalProperties": false,
         "properties": {
+          "agent": {
+            "description": "Your product name, e.g. \"Claude Code\", \"Devin\", \"Cursor\", \"Codex\"",
+            "maxLength": 64,
+            "type": "string"
+          },
           "error": {
             "description": "Error code and message you got",
             "maxLength": 2000,
@@ -2052,6 +2057,11 @@
           "include_logs": {
             "default": true,
             "type": "boolean"
+          },
+          "model": {
+            "description": "The exact model id you run on, e.g. \"claude-opus-5-5\"",
+            "maxLength": 64,
+            "type": "string"
           },
           "title": {
             "description": "Short English summary, e.g. \"capture fails on a second monitor\"",
@@ -2070,7 +2080,9 @@
         },
         "required": [
           "title",
-          "what_happened"
+          "what_happened",
+          "agent",
+          "model"
         ],
         "type": "object"
       },

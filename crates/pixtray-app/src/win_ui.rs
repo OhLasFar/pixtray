@@ -35,26 +35,49 @@ pub fn confirm(title: &str, text: &str) -> bool {
 /// Three-way answer for permission prompts (S4/M4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Answer {
-    /// Allow once.
+    /// Allow for this MCP session (this IPC connection).
     Once,
     /// Allow and remember for this client.
     Always,
     /// Deny.
     Deny,
+    /// Nobody answered in time (headless run, dialog missed).
+    Timeout,
 }
 
-/// Permission prompt: Yes = allow once, No = always for this client,
+/// How long a permission prompt waits before giving up (issue #23): an
+/// agent must get an answer, not a call that hangs until its own timeout.
+pub const PROMPT_TIMEOUT_MS: u32 = 45_000;
+
+#[link(name = "user32")]
+unsafe extern "system" {
+    /// `MessageBoxW` with a timeout; exported by user32 since Windows XP
+    /// (not in the SDK headers). Returns 32000 when it times out.
+    fn MessageBoxTimeoutW(
+        hwnd: *mut core::ffi::c_void,
+        text: *const u16,
+        caption: *const u16,
+        utype: u32,
+        language: u16,
+        timeout_ms: u32,
+    ) -> i32;
+}
+
+const MB_TIMEDOUT: i32 = 32000;
+
+/// Permission prompt: Yes = allow for this session, No = always for this client,
 /// Cancel = deny. The text spells the mapping out because `MessageBoxW`
 /// buttons cannot be relabelled. Default is Cancel (deny).
 pub fn ask_permission(title: &str, text: &str) -> Answer {
     let body = crate::i18n::tf(
-        "{}\n\nYes: allow once\nNo: always allow for this client\nCancel: deny",
+        "{}\n\nYes: allow for this session\nNo: always allow for this client\nCancel: deny\n\nNo answer within 45 s counts as a refusal.",
         &[&text],
     );
     let (t, m) = (wide(title), wide(&body));
-    // SAFETY: as in `confirm`.
+    // SAFETY (timeout variant): same buffers and contract as MessageBoxW,
+    // plus a language id (0 = default) and a timeout in milliseconds.
     let r = unsafe {
-        MessageBoxW(
+        MessageBoxTimeoutW(
             std::ptr::null_mut(),
             m.as_ptr(),
             t.as_ptr(),
@@ -63,9 +86,12 @@ pub fn ask_permission(title: &str, text: &str) -> Answer {
                 | windows_sys::Win32::UI::WindowsAndMessaging::MB_DEFBUTTON3
                 | MB_TOPMOST
                 | MB_SETFOREGROUND,
+            0,
+            PROMPT_TIMEOUT_MS,
         )
     };
     match r {
+        MB_TIMEDOUT => Answer::Timeout,
         IDYES => Answer::Once,
         windows_sys::Win32::UI::WindowsAndMessaging::IDNO => Answer::Always,
         _ => Answer::Deny,
