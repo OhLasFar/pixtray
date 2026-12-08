@@ -94,6 +94,7 @@ pub fn measure_text(dx: i32, dy: i32) -> String {
     clippy::many_single_char_names
 )]
 mod imp {
+
     use super::{CaptureTarget, Display, Output, Rect, Selection, WindowInfo};
     use std::collections::HashMap;
     use std::time::Instant;
@@ -103,7 +104,7 @@ mod imp {
     use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
     use winit::keyboard::{Key, NamedKey};
     use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    use winit::window::{Window, WindowId, WindowLevel};
+    use winit::window::{CursorIcon, Window, WindowId, WindowLevel};
 
     #[derive(Clone, Copy, PartialEq)]
     enum Mode {
@@ -130,6 +131,9 @@ mod imp {
         surface: Option<Surface>,
         /// What the bitmap shows now: skip redraws that change nothing.
         drawn: Option<Drawn>,
+        /// Shown yet: windows start hidden and appear with their first
+        /// frame, so no empty window flashes first (#28).
+        shown: bool,
     }
 
     type Sel = Option<(f64, f64, f64, f64)>;
@@ -213,23 +217,11 @@ mod imp {
     }
 
     /// Button rects `(x0, y0, x1, y1)` in window pixels, centred at the
-    /// top; a wider gap between the groups.
+    /// top; square icon buttons, a wider gap between the groups (#29).
     fn bar_layout(sf: f32, win_w: i32) -> Vec<(BarBtn, (i32, i32, i32, i32))> {
-        let (pad, gap, group, h, top, size) = (
-            16.0 * sf,
-            4.0 * sf,
-            18.0 * sf,
-            38.0 * sf,
-            22.0 * sf,
-            14.0 * sf,
-        );
-        let widths: Vec<f32> = BAR_BTNS
-            .iter()
-            .map(|(_, l)| {
-                pixtray_annotate::text::measure(crate::i18n::t(l), size, true).0 + 2.0 * pad
-            })
-            .collect();
-        let total: f32 = widths.iter().sum::<f32>() + gap * 7.0 + group * 2.0;
+        let (side, gap, group, top) = (40.0 * sf, 4.0 * sf, 18.0 * sf, 22.0 * sf);
+        let n = BAR_BTNS.len() as f32;
+        let total = side * n + gap * (n - 3.0) + group * 2.0;
         let mut x = ((win_w as f32 - total) / 2.0).max(8.0);
         let mut out = Vec::new();
         for (i, (b, _)) in BAR_BTNS.iter().enumerate() {
@@ -240,16 +232,161 @@ mod imp {
             }
             out.push((
                 *b,
-                (
-                    x as i32,
-                    top as i32,
-                    (x + widths[i]) as i32,
-                    (top + h) as i32,
-                ),
+                (x as i32, top as i32, (x + side) as i32, (top + side) as i32),
             ));
-            x += widths[i];
+            x += side;
         }
         out
+    }
+
+    /// One white line icon per bar button, drawn into the BGRA bitmap
+    /// (white is the same in any channel order).
+    fn draw_icon(bytes: &mut [u8], w: i32, h: i32, btn: BarBtn, r: (i32, i32, i32, i32), sf: f32) {
+        use tiny_skia::{
+            LineCap, LineJoin, Paint, PathBuilder, PixmapMut, Rect as SkRect, Stroke, Transform,
+        };
+        let Some(mut pm) = PixmapMut::from_bytes(bytes, w as u32, h as u32) else {
+            return;
+        };
+        let mut paint = Paint::default();
+        paint.set_color_rgba8(255, 255, 255, 255);
+        paint.anti_alias = true;
+        let stroke = Stroke {
+            width: 1.7 * sf,
+            line_cap: LineCap::Round,
+            line_join: LineJoin::Round,
+            ..Stroke::default()
+        };
+        // A 20 x 20 design grid centred in the button.
+        let u = sf;
+        let ox = (r.0 + r.2) as f32 / 2.0 - 10.0 * u;
+        let oy = (r.1 + r.3) as f32 / 2.0 - 10.0 * u;
+        let p = |x: f32, y: f32| (ox + x * u, oy + y * u);
+        let mut pb = PathBuilder::new();
+        let rect = |pb: &mut PathBuilder, x0: f32, y0: f32, x1: f32, y1: f32| {
+            let (a, b) = (p(x0, y0), p(x1, y1));
+            if let Some(rc) = SkRect::from_ltrb(a.0, a.1, b.0, b.1) {
+                pb.push_rect(rc);
+            }
+        };
+        let line = |pb: &mut PathBuilder, x0: f32, y0: f32, x1: f32, y1: f32| {
+            let (a, b) = (p(x0, y0), p(x1, y1));
+            pb.move_to(a.0, a.1);
+            pb.line_to(b.0, b.1);
+        };
+        let circle = |pb: &mut PathBuilder, x: f32, y: f32, rad: f32| {
+            let c = p(x, y);
+            pb.push_circle(c.0, c.1, rad * u);
+        };
+        match btn {
+            BarBtn::Out(Output::Shot) => {
+                rect(&mut pb, 2.0, 6.0, 18.0, 17.0);
+                line(&mut pb, 7.0, 6.0, 8.5, 3.5);
+                line(&mut pb, 8.5, 3.5, 11.5, 3.5);
+                line(&mut pb, 11.5, 3.5, 13.0, 6.0);
+                circle(&mut pb, 10.0, 11.5, 3.2);
+            }
+            BarBtn::Out(Output::Gif) => {
+                // A loop: an animation that repeats.
+                let c = p(10.0, 10.0);
+                pb.push_circle(c.0, c.1, 6.5 * u);
+                pb.move_to(p(8.5, 7.0).0, p(8.5, 7.0).1);
+                pb.line_to(p(13.0, 10.0).0, p(13.0, 10.0).1);
+                pb.line_to(p(8.5, 13.0).0, p(8.5, 13.0).1);
+                pb.close();
+                line(&mut pb, 15.0, 2.0, 18.0, 4.5);
+                line(&mut pb, 18.0, 4.5, 15.5, 6.5);
+            }
+            BarBtn::Out(Output::Video) => {
+                rect(&mut pb, 2.0, 5.0, 13.0, 15.0);
+                pb.move_to(p(13.0, 8.5).0, p(13.0, 8.5).1);
+                pb.line_to(p(18.0, 6.0).0, p(18.0, 6.0).1);
+                pb.line_to(p(18.0, 14.0).0, p(18.0, 14.0).1);
+                pb.line_to(p(13.0, 11.5).0, p(13.0, 11.5).1);
+            }
+            BarBtn::Out(Output::Pin) => {
+                // A push pin.
+                line(&mut pb, 6.5, 2.5, 13.5, 2.5);
+                line(&mut pb, 8.0, 2.5, 8.0, 8.5);
+                line(&mut pb, 12.0, 2.5, 12.0, 8.5);
+                line(&mut pb, 5.0, 10.5, 15.0, 10.5);
+                line(&mut pb, 8.0, 8.5, 5.0, 10.5);
+                line(&mut pb, 12.0, 8.5, 15.0, 10.5);
+                line(&mut pb, 10.0, 10.5, 10.0, 17.5);
+            }
+            BarBtn::Shape(Mode::Region) => {
+                // Corner marks of a selection.
+                for (x, y, dx, dy) in [
+                    (2.0, 4.0, 1.0, 1.0),
+                    (18.0, 4.0, -1.0, 1.0),
+                    (2.0, 16.0, 1.0, -1.0),
+                    (18.0, 16.0, -1.0, -1.0),
+                ] {
+                    line(&mut pb, x, y, x + 4.0 * dx, y);
+                    line(&mut pb, x, y, x, y + 3.5 * dy);
+                }
+            }
+            BarBtn::Shape(Mode::Window) => {
+                rect(&mut pb, 2.0, 3.5, 18.0, 16.5);
+                line(&mut pb, 2.0, 7.0, 18.0, 7.0);
+            }
+            BarBtn::Shape(Mode::Screen) => {
+                rect(&mut pb, 2.0, 3.0, 18.0, 13.5);
+                line(&mut pb, 10.0, 13.5, 10.0, 17.0);
+                line(&mut pb, 6.5, 17.0, 13.5, 17.0);
+            }
+            BarBtn::Shape(Mode::Picker) => {
+                // A drop.
+                pb.move_to(p(10.0, 2.5).0, p(10.0, 2.5).1);
+                pb.cubic_to(
+                    p(10.0, 2.5).0,
+                    p(10.0, 2.5).1,
+                    p(4.5, 9.5).0,
+                    p(4.5, 9.5).1,
+                    p(4.5, 12.0).0,
+                    p(4.5, 12.0).1,
+                );
+                pb.cubic_to(
+                    p(4.5, 15.5).0,
+                    p(4.5, 15.5).1,
+                    p(7.0, 17.5).0,
+                    p(7.0, 17.5).1,
+                    p(10.0, 17.5).0,
+                    p(10.0, 17.5).1,
+                );
+                pb.cubic_to(
+                    p(13.0, 17.5).0,
+                    p(13.0, 17.5).1,
+                    p(15.5, 15.5).0,
+                    p(15.5, 15.5).1,
+                    p(15.5, 12.0).0,
+                    p(15.5, 12.0).1,
+                );
+                pb.cubic_to(
+                    p(15.5, 9.5).0,
+                    p(15.5, 9.5).1,
+                    p(10.0, 2.5).0,
+                    p(10.0, 2.5).1,
+                    p(10.0, 2.5).0,
+                    p(10.0, 2.5).1,
+                );
+                pb.close();
+            }
+            BarBtn::Shape(Mode::Ruler) => {
+                rect(&mut pb, 1.5, 7.0, 18.5, 13.0);
+                for x in [4.5, 7.5, 10.5, 13.5, 16.5] {
+                    let len = if (x - 10.5f32).abs() < 0.1 { 3.5 } else { 2.0 };
+                    line(&mut pb, x, 7.0, x, 7.0 + len);
+                }
+            }
+            BarBtn::Close => {
+                line(&mut pb, 5.0, 5.0, 15.0, 15.0);
+                line(&mut pb, 15.0, 5.0, 5.0, 15.0);
+            }
+        }
+        if let Some(path) = pb.finish() {
+            pm.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+        }
     }
 
     fn bar_hit(sf: f32, win_w: i32, x: f64, y: f64) -> Option<usize> {
@@ -306,10 +443,13 @@ mod imp {
                         u32::try_from(b.width()).unwrap_or(1),
                         u32::try_from(b.height()).unwrap_or(1),
                     ))
-                    .with_position(PhysicalPosition::new(b.left, b.top));
+                    .with_position(PhysicalPosition::new(b.left, b.top))
+                    .with_visible(false);
                 match el.create_window(attrs) {
                     Ok(w) => {
                         exclude_from_capture(&w);
+                        // Area-pick mode reads as such (#30).
+                        w.set_cursor(CursorIcon::Crosshair);
                         let ow = OverlayWindow {
                             window: w,
                             disp: b,
@@ -318,6 +458,7 @@ mod imp {
                             cursor: (0.0, 0.0),
                             surface: None,
                             drawn: None,
+                            shown: false,
                         };
                         self.ovls.insert(ow.window.id(), ow);
                     }
@@ -333,8 +474,24 @@ mod imp {
                     .or_else(|| self.ovls.iter().next())
                     .map(|(id, _)| *id);
             }
-            for ow in self.ovls.values() {
+            // First frame drawn straight away, then shown (#28): a hidden
+            // window gets no paint request of its own.
+            let (mode, output, hover, bar_on) = (self.mode, self.output, self.hover, self.bar_on);
+            for (id, ow) in &mut self.ovls {
+                let bar = (bar_on == Some(*id)).then_some(Bar {
+                    output,
+                    mode,
+                    hover,
+                });
+                if present(ow, mode, bar).is_err() {
+                    tracing::warn!("overlay: first frame failed, showing the window anyway");
+                }
+                ow.shown = true;
+                ow.window.set_visible(true);
                 ow.window.request_redraw();
+            }
+            if let Some(ow) = bar_on.and_then(|id| self.ovls.get(&id)) {
+                ow.window.focus_window();
             }
             if self.ready_ms.is_none() && !self.ovls.is_empty() {
                 self.ready_ms = Some(self.t0.elapsed().as_secs_f64() * 1000.0);
@@ -368,6 +525,12 @@ mod imp {
                         let w = ow.window.inner_size().width as i32;
                         let hv = bar_hit(sf, w, position.x, position.y);
                         if hv != self.hover {
+                            // Arrow over the bar, crosshair elsewhere.
+                            ow.window.set_cursor(if hv.is_some() {
+                                CursorIcon::Pointer
+                            } else {
+                                CursorIcon::Crosshair
+                            });
                             self.hover = hv;
                             ow.window.request_redraw();
                         }
@@ -939,11 +1102,34 @@ mod imp {
                 if let Some(c) = bg {
                     fill(surf.pixels(), w, h, (*x0, *y0, *x1, *y1), c);
                 }
+                // SAFETY: the DIB is w*h*4 bytes.
+                let bytes =
+                    unsafe { std::slice::from_raw_parts_mut(surf.bits.cast::<u8>(), bytes_len) };
+                draw_icon(bytes, w, h, *btn, (*x0, *y0, *x1, *y1), sf);
+            }
+            // The hovered button's name under the bar (a tooltip).
+            if let Some(i) = b.hover
+                && let Some((_, (x0, _, x1, y1))) = rects.get(i)
+            {
                 let label = crate::i18n::t(BAR_BTNS[i].1);
-                let size = 14.0 * sf;
+                let size = 13.0 * sf;
                 let (tw, th) = pixtray_annotate::text::measure(label, size, true);
-                let tx = *x0 as f32 + ((*x1 - *x0) as f32 - tw) / 2.0;
-                let ty = *y0 as f32 + ((*y1 - *y0) as f32 - th) / 2.0;
+                let (px, py) = (8.0 * sf, 5.0 * sf);
+                let cx = (*x0 + *x1) as f32 / 2.0;
+                let bx0 = (cx - tw / 2.0 - px).max(0.0);
+                let by0 = *y1 as f32 + 10.0 * sf;
+                fill(
+                    surf.pixels(),
+                    w,
+                    h,
+                    (
+                        bx0 as i32,
+                        by0 as i32,
+                        (bx0 + tw + 2.0 * px) as i32,
+                        (by0 + th + 2.0 * py) as i32,
+                    ),
+                    bgra(19, 16, 22, 240),
+                );
                 // SAFETY: the DIB is w*h*4 bytes; white text is channel-order independent.
                 let bytes =
                     unsafe { std::slice::from_raw_parts_mut(surf.bits.cast::<u8>(), bytes_len) };
@@ -951,8 +1137,8 @@ mod imp {
                     bytes,
                     w as u32,
                     h as u32,
-                    tx,
-                    ty,
+                    bx0 + px,
+                    by0 + py,
                     label,
                     size,
                     true,
