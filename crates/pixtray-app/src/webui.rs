@@ -827,6 +827,38 @@ fn apply_config(app: &App, value: Value) {
             return refuse(crate::i18n::tf("Invalid shortcut: {}", &[&k]));
         }
     }
+    if cfg.shortcuts.capture_copy_image == cfg.shortcuts.capture_copy_path {
+        return refuse(crate::i18n::t("The two capture shortcuts must be different").to_string());
+    }
+    // Issue #2: a changed shortcut that another app holds would silently
+    // do nothing. Shortcuts PixTray already holds are not re-tested.
+    for (new, old) in [
+        (
+            &cfg.shortcuts.capture_copy_image,
+            &current.shortcuts.capture_copy_image,
+        ),
+        (
+            &cfg.shortcuts.capture_copy_path,
+            &current.shortcuts.capture_copy_path,
+        ),
+        (
+            &cfg.shortcuts.agent_kill_switch,
+            &current.shortcuts.agent_kill_switch,
+        ),
+    ] {
+        let held = [
+            &current.shortcuts.capture_copy_image,
+            &current.shortcuts.capture_copy_path,
+            &current.shortcuts.agent_kill_switch,
+        ]
+        .contains(&new);
+        if !new.is_empty() && new != old && !held && !crate::hotkeys::is_free(new) {
+            return refuse(crate::i18n::tf(
+                "Shortcut {} is used by another app: pick another one in Settings",
+                &[&new],
+            ));
+        }
+    }
     if cfg.general.start_with_windows != crate::win_ui::autostart_enabled()
         && let Err(e) = crate::win_ui::set_autostart(cfg.general.start_with_windows, &app.exe)
     {

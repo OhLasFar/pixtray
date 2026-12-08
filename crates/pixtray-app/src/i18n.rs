@@ -420,6 +420,14 @@ const FR: &[(&str, &str)] = &[
         "Motif invalide, non enregistré : {}",
     ),
     ("Invalid shortcut: {}", "Raccourci invalide : {}"),
+    (
+        "Shortcut {} is used by another app: pick another one in Settings",
+        "Le raccourci {} est déjà pris par une autre appli : choisissez-en un autre dans les Réglages",
+    ),
+    (
+        "The two capture shortcuts must be different",
+        "Les deux raccourcis de capture doivent être différents",
+    ),
     ("Start with Windows: {}", "Démarrage avec Windows : {}"),
     ("Could not save: {}", "Enregistrement impossible : {}"),
     (
@@ -552,8 +560,8 @@ const FR: &[(&str, &str)] = &[
     ),
     ("Cut agent access", "Couper l'accès des agents"),
     (
-        "Global shortcuts are registered again when PixTray restarts.",
-        "Les raccourcis globaux sont réenregistrés au redémarrage de PixTray.",
+        "Global shortcuts apply a second after they are saved.",
+        "Les raccourcis globaux s'appliquent une seconde après l'enregistrement.",
     ),
     (
         "Reference copied for the agent",

@@ -2,8 +2,8 @@
 //! (`pixtray settings`), like the editor, so the tray loop never blocks.
 //!
 //! Every change is written to `config.toml` immediately; the app re-reads
-//! the file on each use, so settings apply without a restart (except the
-//! global hotkey registration, flagged in the UI). MCP stays OFF until the
+//! the file on each use, so settings apply without a restart (the tray
+//! re-binds the global hotkeys within a second). MCP stays OFF until the
 //! user flips it here or in the tray menu.
 
 #[cfg(target_os = "windows")]
@@ -398,10 +398,8 @@ mod imp {
                 }
             }
             ui.label(
-                egui::RichText::new(t(
-                    "Global shortcuts are registered again when PixTray restarts.",
-                ))
-                .weak(),
+                egui::RichText::new(t("Global shortcuts apply a second after they are saved."))
+                    .weak(),
             );
         }
 

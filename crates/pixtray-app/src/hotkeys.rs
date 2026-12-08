@@ -202,7 +202,7 @@ pub fn format_ref(path: &std::path::Path, fmt: RefFormat) -> String {
 }
 
 /// Windows toast when the tray module exists, log line elsewhere.
-fn toast(title: &str, text: &str) {
+pub(crate) fn toast(title: &str, text: &str) {
     #[cfg(target_os = "windows")]
     crate::tray::notify(title, text);
     #[cfg(not(target_os = "windows"))]
@@ -340,7 +340,7 @@ pub fn open_editor(path: &std::path::Path, origin: (i32, i32)) -> Result<(), Str
 /// overlay here could never open), which exports, records the capture in
 /// the history and fills the clipboard; the tray shows a clickable toast.
 #[cfg(target_os = "windows")]
-fn run_shortcut(mode: ClipMode, _ref_fmt: RefFormat) {
+fn run_shortcut(mode: ClipMode) {
     let profile = match mode {
         ClipMode::Image => Profile::Amis,
         ClipMode::Path => Profile::Agent,
@@ -351,51 +351,135 @@ fn run_shortcut(mode: ClipMode, _ref_fmt: RefFormat) {
     crate::tray::cli_capture("region", profile, bundle);
 }
 
-/// Register both shortcuts; on fire, the flow runs on a worker thread.
-/// The returned manager must stay alive for registrations to hold.
+/// The shortcuts currently held, read by the listener on every press.
 #[cfg(target_os = "windows")]
-pub fn register(
-    image: &str,
-    path: &str,
-    kill: &str,
-    ref_fmt: RefFormat,
-) -> Result<GlobalHotKeyManager, String> {
-    let mgr = GlobalHotKeyManager::new().map_err(|e| e.to_string())?;
-    let img_key = parse(image).ok_or(format!("bad hotkey {image:?}"))?;
-    let path_key = parse(path).ok_or(format!("bad hotkey {path:?}"))?;
-    mgr.register(img_key).map_err(|e| e.to_string())?;
-    mgr.register(path_key).map_err(|e| e.to_string())?;
-    // S4 kill switch: optional; a conflict must not disable captures.
-    let kill_key = parse(kill).filter(|k| mgr.register(*k).is_ok());
-    if kill_key.is_none() && !kill.is_empty() {
-        tracing::warn!(kill, "agent kill switch hotkey not registered");
-    }
-    std::thread::spawn(move || {
-        while let Ok(ev) = GlobalHotKeyEvent::receiver().recv() {
-            if ev.state != HotKeyState::Pressed {
-                continue;
-            }
-            if kill_key.is_some_and(|k| k.id() == ev.id) {
-                if let Some(h) = crate::agent::hub() {
-                    let msg = match h.set_enabled(false) {
-                        Ok(()) => crate::i18n::t("Agent access cut"),
-                        Err(_) => crate::i18n::t("Could not cut agent access"),
-                    };
-                    toast("PixTray", msg);
+#[derive(Clone, Copy, Default)]
+struct Bound {
+    image: Option<HotKey>,
+    path: Option<HotKey>,
+    kill: Option<HotKey>,
+}
+
+/// The live global shortcuts (H1-H4). Each one is registered on its own,
+/// so a conflict only loses that one, and [`Hotkeys::apply`] re-binds
+/// them after a Settings change without a restart (issue #2).
+///
+/// Create and use it on the thread that pumps messages (the tray's main
+/// thread): Windows ties a hotkey to the thread that registered it.
+#[cfg(target_os = "windows")]
+pub struct Hotkeys {
+    mgr: GlobalHotKeyManager,
+    bound: std::sync::Arc<std::sync::Mutex<Bound>>,
+    applied: Option<[String; 3]>,
+}
+
+#[cfg(target_os = "windows")]
+impl Hotkeys {
+    /// Start the listener; nothing is bound until [`Hotkeys::apply`].
+    ///
+    /// # Errors
+    /// The hotkey manager could not be created.
+    pub fn new() -> Result<Self, String> {
+        let mgr = GlobalHotKeyManager::new().map_err(|e| e.to_string())?;
+        let bound = std::sync::Arc::new(std::sync::Mutex::new(Bound::default()));
+        let shared = std::sync::Arc::clone(&bound);
+        std::thread::spawn(move || {
+            while let Ok(ev) = GlobalHotKeyEvent::receiver().recv() {
+                if ev.state != HotKeyState::Pressed {
+                    continue;
                 }
-                continue;
+                let now = *shared
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let is = |k: Option<HotKey>| k.is_some_and(|k| k.id() == ev.id);
+                if is(now.kill) {
+                    if let Some(h) = crate::agent::hub() {
+                        let msg = match h.set_enabled(false) {
+                            Ok(()) => crate::i18n::t("Agent access cut"),
+                            Err(_) => crate::i18n::t("Could not cut agent access"),
+                        };
+                        toast("PixTray", msg);
+                    }
+                } else if is(now.image) {
+                    run_shortcut(ClipMode::Image);
+                } else if is(now.path) {
+                    run_shortcut(ClipMode::Path);
+                }
             }
-            let mode = if ev.id == img_key.id() {
-                ClipMode::Image
-            } else if ev.id == path_key.id() {
-                ClipMode::Path
-            } else {
-                continue;
-            };
-            run_shortcut(mode, ref_fmt);
+        });
+        Ok(Self {
+            mgr,
+            bound,
+            applied: None,
+        })
+    }
+
+    /// Bind the image, path and kill-switch shortcuts (empty = none).
+    /// Does nothing when they did not change since the last call.
+    /// Returns one message per shortcut that could not be registered.
+    pub fn apply(&mut self, image: &str, path: &str, kill: &str) -> Vec<String> {
+        let want = [image.to_string(), path.to_string(), kill.to_string()];
+        if self.applied.as_ref() == Some(&want) {
+            return Vec::new();
         }
-    });
-    Ok(mgr)
+        let old = *self
+            .bound
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for k in [old.image, old.path, old.kill].into_iter().flatten() {
+            let _ = self.mgr.unregister(k);
+        }
+        let mut errors = Vec::new();
+        let mut bind = |s: &str| -> Option<HotKey> {
+            if s.is_empty() {
+                return None;
+            }
+            let Some(k) = parse(s) else {
+                errors.push(crate::i18n::tf("Invalid shortcut: {}", &[&s]));
+                return None;
+            };
+            match self.mgr.register(k) {
+                Ok(()) => Some(k),
+                Err(e) => {
+                    tracing::warn!(shortcut = s, err = %e, "hotkey not registered");
+                    errors.push(crate::i18n::tf(
+                        "Shortcut {} is used by another app: pick another one in Settings",
+                        &[&s],
+                    ));
+                    None
+                }
+            }
+        };
+        let now = Bound {
+            image: bind(image),
+            path: bind(path),
+            kill: bind(kill),
+        };
+        *self
+            .bound
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = now;
+        self.applied = Some(want);
+        errors
+    }
+}
+
+/// Whether `shortcut` can be registered right now, i.e. no other app
+/// holds it. Used by Settings before saving a changed shortcut.
+#[cfg(target_os = "windows")]
+#[must_use]
+pub fn is_free(shortcut: &str) -> bool {
+    let Some(k) = parse(shortcut) else {
+        return false;
+    };
+    let Ok(m) = GlobalHotKeyManager::new() else {
+        return true;
+    };
+    let ok = m.register(k).is_ok();
+    if ok {
+        let _ = m.unregister(k);
+    }
+    ok
 }
 
 #[cfg(test)]

@@ -202,30 +202,6 @@ pub fn run() -> Result<()> {
         });
     }
 
-    // H1-H4: register the two global shortcuts with the configured
-    // agent reference format. A config change needs an app restart for
-    // the registration itself (documented; hot-reload is v1 scope).
-    #[cfg(target_os = "windows")]
-    let _hotkeys = {
-        let c = cfg.get();
-        let fmt = hotkeys::RefFormat::parse(&c.shortcuts.agent_ref);
-        match hotkeys::register(
-            &c.shortcuts.capture_copy_image,
-            &c.shortcuts.capture_copy_path,
-            &c.shortcuts.agent_kill_switch,
-            fmt,
-        ) {
-            Ok(m) => {
-                tracing::info!("global hotkeys registered");
-                Some(m)
-            }
-            Err(e) => {
-                tracing::error!("hotkey registration failed: {e}");
-                None
-            }
-        }
-    };
-
     // H5: tray icon + menu on the main thread's message pump.
     #[cfg(target_os = "windows")]
     {
@@ -246,7 +222,12 @@ fn run_tray(cfg: &pixtray_core::ConfigHandle) -> Result<()> {
     use winit::application::ApplicationHandler;
     use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 
-    struct Pump {
+    struct Pump<'a> {
+        cfg: &'a pixtray_core::ConfigHandle,
+        /// H1-H4 global shortcuts, re-bound when Settings change them
+        /// (issue #2). Lives on this thread: it pumps their messages.
+        hotkeys: Option<hotkeys::Hotkeys>,
+        next_hotkey_check: std::time::Instant,
         tray: Option<tray::Tray>,
         mcp_enabled: bool,
         profile: String,
@@ -255,7 +236,27 @@ fn run_tray(cfg: &pixtray_core::ConfigHandle) -> Result<()> {
         welcome: bool,
     }
 
-    impl ApplicationHandler for Pump {
+    impl Pump<'_> {
+        /// Bind the configured shortcuts; a toast names any that another
+        /// app holds, instead of a line in the log only.
+        fn sync_hotkeys(&mut self) {
+            let Some(h) = &mut self.hotkeys else {
+                return;
+            };
+            let s = self.cfg.get().shortcuts;
+            let errors = h.apply(
+                &s.capture_copy_image,
+                &s.capture_copy_path,
+                &s.agent_kill_switch,
+            );
+            for e in errors {
+                tracing::error!("{e}");
+                hotkeys::toast("PixTray", &e);
+            }
+        }
+    }
+
+    impl ApplicationHandler for Pump<'_> {
         fn resumed(&mut self, _el: &ActiveEventLoop) {
             if self.tray.is_none() {
                 let ctx = tray::TrayCtx {
@@ -293,6 +294,12 @@ fn run_tray(cfg: &pixtray_core::ConfigHandle) -> Result<()> {
                 el.exit();
                 return;
             }
+            // The config handle reloads on a file change (one stat).
+            if std::time::Instant::now() >= self.next_hotkey_check {
+                self.next_hotkey_check =
+                    std::time::Instant::now() + std::time::Duration::from_secs(1);
+                self.sync_hotkeys();
+            }
             el.set_control_flow(ControlFlow::wait_duration(
                 std::time::Duration::from_millis(100),
             ));
@@ -300,7 +307,17 @@ fn run_tray(cfg: &pixtray_core::ConfigHandle) -> Result<()> {
     }
 
     let el = EventLoop::new().map_err(|e| Error::Config(format!("event loop: {e}")))?;
+    let hotkeys = match hotkeys::Hotkeys::new() {
+        Ok(h) => Some(h),
+        Err(e) => {
+            tracing::error!("hotkey manager failed: {e}");
+            None
+        }
+    };
     let mut pump = Pump {
+        cfg,
+        hotkeys,
+        next_hotkey_check: std::time::Instant::now(),
         tray: None,
         mcp_enabled: cfg.get().mcp.enabled,
         profile: cfg.get().profile.default.clone(),
