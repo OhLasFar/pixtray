@@ -19,8 +19,10 @@ on:
         type: boolean
         default: true
 
+# Read-only by default; only the job that creates the draft writes
+# (REL-02).
 permissions:
-  contents: write
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -32,8 +34,8 @@ jobs:
     name: cargo-deny (blocking)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: EmbarkStudios/cargo-deny-action@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
         with:
           command: check advisories bans licenses sources
 
@@ -41,13 +43,18 @@ jobs:
     name: build + draft release (windows x64)
     needs: deny
     runs-on: windows-latest
+    permissions:
+      contents: write # create the draft release
+      actions: read # check that CI passed on the tagged commit
     env:
       # Code signing (P2): set these two repository secrets to sign the
       # exe and the installer. Without them the build stays unsigned.
       SIGN_PFX: ${{ secrets.WINDOWS_SIGN_PFX_BASE64 }}
       SIGN_PASSWORD: ${{ secrets.WINDOWS_SIGN_PASSWORD }}
+      # Release key that signs SHA256SUMS.txt for the updater (REL-01).
+      RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0 # git-cliff reads the whole history and the tags
 
@@ -76,7 +83,7 @@ jobs:
           $runs = gh run list --workflow ci.yml --commit "${{ github.sha }}" --json conclusion --jq '.[].conclusion'
           if (-not ($runs -contains "success")) { throw "CI is not green on ${{ github.sha }} (got: $runs)" }
 
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2
         with:
           tool: git-cliff,cargo-about,cargo-cyclonedx
 
@@ -157,9 +164,19 @@ jobs:
           Get-Content dist/SHA256SUMS.txt
           Get-Content dist/RELEASE_NOTES.md | Select-Object -First 40
 
+      - name: Sign checksums (REL-01)
+        # The updater only installs a release whose SHA256SUMS.txt this
+        # key signed. Required for a tag; a dry run without the secret
+        # skips it.
+        if: github.ref_type == 'tag' || env.RELEASE_SIGNING_KEY != ''
+        shell: pwsh
+        run: |
+          python -m pip install --quiet "cryptography>=44,<46"
+          python scripts/sign_sums.py dist/SHA256SUMS.txt
+
       - name: Upload (dry run)
         if: github.ref_type != 'tag'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: pixtray-${{ steps.v.outputs.tag }}-dry-run
           path: dist/

@@ -12,6 +12,8 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+# Release signature check of updates (REL-01): verify only.
+ed25519-dalek = "3"
 pixtray-annotate.workspace = true
 pixtray-bundle.workspace = true
 pixtray-capture.workspace = true

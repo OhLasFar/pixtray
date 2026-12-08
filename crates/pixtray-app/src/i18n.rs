@@ -218,6 +218,14 @@ const FR: &[(&str, &str)] = &[
         "SHA256SUMS.txt is missing from the release",
         "SHA256SUMS.txt manque dans la release",
     ),
+    (
+        "this release is not signed: update refused",
+        "cette version n’est pas signée : mise à jour refusée",
+    ),
+    (
+        "the release signature is not valid: update refused",
+        "la signature de cette version n’est pas valide : mise à jour refusée",
+    ),
     ("unreadable checksums", "sommes de contrôle illisibles"),
     (
         "no checksum for pixtray.exe",

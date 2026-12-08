@@ -39,6 +39,35 @@ pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 /// Release asset that replaces the running exe.
 pub const EXE_ASSET: &str = "pixtray.exe";
 const SUMS_ASSET: &str = "SHA256SUMS.txt";
+/// Ed25519 signature of `SHA256SUMS.txt` (base64), made by the release
+/// workflow with the key in the `RELEASE_SIGNING_KEY` secret.
+const SIG_ASSET: &str = "SHA256SUMS.txt.sig";
+/// Public half of the release signing key (REL-01). An update whose
+/// checksums are not signed by it is refused, even if the hashes match:
+/// whoever could swap the files on a release cannot sign them.
+const RELEASE_PUBLIC_KEY: &str = "00ff752511b9b69aa05e947728dc4b1cee1b638484cb8c19e192c0bd3e47e0c6";
+
+/// `true` when `sig_b64` is the release key's signature of `sums`.
+#[must_use]
+pub fn sums_signed(sums: &[u8], sig_b64: &str) -> bool {
+    use base64::Engine as _;
+    use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+    let Some(key) = (0..32)
+        .map(|i| u8::from_str_radix(&RELEASE_PUBLIC_KEY[i * 2..i * 2 + 2], 16).ok())
+        .collect::<Option<Vec<u8>>>()
+        .and_then(|v| <[u8; 32]>::try_from(v).ok())
+        .and_then(|k| VerifyingKey::from_bytes(&k).ok())
+    else {
+        return false;
+    };
+    let Ok(sig) = base64::engine::general_purpose::STANDARD.decode(sig_b64.trim()) else {
+        return false;
+    };
+    let Ok(sig) = <[u8; 64]>::try_from(sig.as_slice()) else {
+        return false;
+    };
+    key.verify(sums, &Signature::from_bytes(&sig)).is_ok()
+}
 
 /// Installer asset of a release (P1).
 #[must_use]
@@ -152,6 +181,9 @@ pub struct Release {
     /// Installer download, for installed copies.
     #[serde(default)]
     pub setup_url: Option<String>,
+    /// `SHA256SUMS.txt.sig` download.
+    #[serde(default)]
+    pub sig_url: Option<String>,
 }
 
 /// Newest release in the GitHub `releases` list that `current` should be
@@ -182,6 +214,7 @@ pub fn pick_release(json: &str, current: &str) -> Result<Option<Release>, String
             version,
             exe_url: url_of(EXE_ASSET),
             sums_url: url_of(SUMS_ASSET),
+            sig_url: url_of(SIG_ASSET),
             page: if r.html_url.starts_with("https://github.com/") {
                 r.html_url.clone()
             } else {
@@ -329,11 +362,15 @@ pub fn install_now() -> Result<String, String> {
         .sums_url
         .clone()
         .ok_or(crate::i18n::t("SHA256SUMS.txt is missing from the release"))?;
+    let sig_url = rel
+        .sig_url
+        .clone()
+        .ok_or(crate::i18n::t("this release is not signed: update refused"))?;
     s.state = "installing".into();
     s.message = crate::i18n::tf("Installing PixTray {}…", &[&rel.version]);
     save(&s);
     if let (true, Some(setup_url)) = (installed(), rel.setup_url.clone()) {
-        let result = install_with_setup(&rel.version, &setup_url, &sums_url);
+        let result = install_with_setup(&rel.version, &setup_url, &sums_url, &sig_url);
         if let Err(e) = &result {
             s.state = "error".into();
             s.message = crate::i18n::tf("Update failed: {}", &[&e]);
@@ -342,9 +379,7 @@ pub fn install_now() -> Result<String, String> {
         return result;
     }
     let result = (|| {
-        let sums = net::get(&sums_url, "*/*").and_then(|b| {
-            String::from_utf8(b).map_err(|_| crate::i18n::t("unreadable checksums").to_string())
-        })?;
+        let sums = signed_sums(&sums_url, &sig_url)?;
         let want =
             sum_for(&sums, EXE_ASSET).ok_or(crate::i18n::t("no checksum for pixtray.exe"))?;
         let bytes = net::get(&url, "application/octet-stream")?;
@@ -374,6 +409,19 @@ pub fn install_now() -> Result<String, String> {
     result
 }
 
+/// The release's checksums, only if the release key signed them (REL-01).
+#[cfg(target_os = "windows")]
+fn signed_sums(sums_url: &str, sig_url: &str) -> Result<String, String> {
+    let sums = net::get(sums_url, "*/*")?;
+    let sig = net::get(sig_url, "*/*")?;
+    if !sums_signed(&sums, &String::from_utf8_lossy(&sig)) {
+        return Err(
+            crate::i18n::t("the release signature is not valid: update refused").to_string(),
+        );
+    }
+    String::from_utf8(sums).map_err(|_| crate::i18n::t("unreadable checksums").to_string())
+}
+
 /// Installed by the setup (P1): its uninstaller sits next to the exe.
 #[cfg(target_os = "windows")]
 fn installed() -> bool {
@@ -385,11 +433,14 @@ fn installed() -> bool {
 
 /// Download, verify and start the release's installer silently.
 #[cfg(target_os = "windows")]
-fn install_with_setup(version: &str, url: &str, sums_url: &str) -> Result<String, String> {
+fn install_with_setup(
+    version: &str,
+    url: &str,
+    sums_url: &str,
+    sig_url: &str,
+) -> Result<String, String> {
     let name = setup_asset(version);
-    let sums = net::get(sums_url, "*/*").and_then(|b| {
-        String::from_utf8(b).map_err(|_| crate::i18n::t("unreadable checksums").to_string())
-    })?;
+    let sums = signed_sums(sums_url, sig_url)?;
     let want = sum_for(&sums, &name).ok_or(crate::i18n::t("no checksum for the installer"))?;
     let bytes = net::get(url, "application/octet-stream")?;
     if pixtray_bundle::sha256_hex(&bytes) != want {
@@ -562,6 +613,16 @@ mod net {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_release_key_signature_passes() {
+        let sums = b"0000  pixtray.exe\n";
+        let sig = "paelyCkptmvpx7cZFty0SCnRRp22gSiDGCQ6jBUfxGHhIKPaggEum0zEP1PiH551MiRc2bFBK4FFplLflW3YDw==";
+        assert!(sums_signed(sums, sig));
+        assert!(!sums_signed(b"1111  pixtray.exe\n", sig));
+        assert!(!sums_signed(sums, "not base64"));
+        assert!(!sums_signed(sums, ""));
+    }
 
     fn v(s: &str) -> Version {
         Version::parse(s).expect(s)

@@ -1,0 +1,25 @@
+name: Fuzz
+
+# The IPC frame parser reads bytes from other processes: fuzz it for two
+# minutes every week, and on demand (MAINT-03).
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  frame-parser:
+    name: cargo fuzz (frame_parser)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Nightly toolchain
+        run: rustup toolchain install nightly --profile minimal
+      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2
+        with:
+          tool: cargo-fuzz
+      - name: Fuzz for 120 s
+        run: cargo +nightly fuzz run --fuzz-dir fuzz frame_parser -- -max_total_time=120

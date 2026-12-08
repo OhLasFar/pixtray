@@ -37,6 +37,7 @@ releases.
 | `pixtray-vX.Y.Z.cdx.json` | SBOM, CycloneDX 1.5 (`cargo cyclonedx`) |
 | `pixtray-mcp-vX.Y.Z-windows-x64.mcpb` | MCP bundle for Claude Desktop and the MCP registry (`scripts/mcpb.ps1`: manifest, exe, icon; tools from the schema snapshot) |
 | `SHA256SUMS.txt` | SHA-256 of every file above (read by the auto-update) |
+| `SHA256SUMS.txt.sig` | Ed25519 signature of `SHA256SUMS.txt` by the release key; the auto-update refuses a release without a valid one |
 
 The notes are `docs/release-notes/vX.Y.Z.md` followed by every commit
 since the previous tag (`git cliff --latest`, `cliff.toml`).
@@ -46,6 +47,15 @@ since the previous tag (`git cliff --latest`, `cliff.toml`).
 `deny.toml` is the gate: only permissive licenses plus GPL-3.0-or-later
 (PixTray itself), no AGPL (gifski, Cap), no bundled ffmpeg, and no HTTP
 or TLS client crate. `about.toml` accepts the same list.
+
+## Release key
+
+`scripts/sign_sums.py` signs `SHA256SUMS.txt` with the base64 Ed25519
+seed in the `RELEASE_SIGNING_KEY` repository secret; a tag cannot be
+released without it. The public half is `RELEASE_PUBLIC_KEY` in
+`crates/pixtray-app/src/update.rs`. LasFar keeps an offline copy of the
+seed. To rotate: ship a release (signed with the old key) whose
+`update.rs` holds the new public key, then replace the secret.
 
 ## Code signing
 
