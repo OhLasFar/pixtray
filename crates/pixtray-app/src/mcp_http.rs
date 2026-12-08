@@ -105,12 +105,12 @@ pub fn spawn(cfg: Arc<ConfigHandle>) {
                 // A server that stopped on an error (port in use) is not
                 // retried until the port or the token changes.
                 let same = cur.as_ref().is_some_and(|r| r.key == key);
-                if !want || !same {
-                    if let Some(r) = cur.take() {
-                        r.stop.cancel();
-                        let _ = r.thread.join();
-                        set_status(String::new());
-                    }
+                if (!want || !same)
+                    && let Some(r) = cur.take()
+                {
+                    r.stop.cancel();
+                    let _ = r.thread.join();
+                    set_status(String::new());
                 }
                 if want && cur.is_none() {
                     cur = Some(start(key));

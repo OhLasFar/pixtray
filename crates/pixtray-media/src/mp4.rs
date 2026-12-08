@@ -283,7 +283,7 @@ pub fn read_frames(path: &Path, step: Duration, f: &mut crate::frames::OnFrame<'
                     let len = len as usize;
                     let pitch = [h as usize, (h as usize + 15) & !15]
                         .into_iter()
-                        .find(|&hh| len % hh == 0 && len / hh >= row)
+                        .find(|&hh| len.is_multiple_of(hh) && len / hh >= row)
                         .map_or(stride.unsigned_abs() as usize, |hh| len / hh);
                     for y in 0..h as usize {
                         // Negative default stride = bottom-up rows.

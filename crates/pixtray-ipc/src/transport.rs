@@ -197,11 +197,12 @@ pub fn call_streaming(
                 "peer closed the connection mid-stream",
             ))
         })?;
-        if let Some(progress) = &resp.progress {
-            if resp.result.is_none() && resp.error.is_none() {
-                on_progress(progress);
-                continue;
-            }
+        if let Some(progress) = &resp.progress
+            && resp.result.is_none()
+            && resp.error.is_none()
+        {
+            on_progress(progress);
+            continue;
         }
         return finish(resp);
     }

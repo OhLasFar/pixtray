@@ -121,7 +121,9 @@ The agent boxed the error, numbered the steps, added a callout and
 normal document: reopen it in the editor and change it.
 
 No tool clicks, types or runs anything, and a test makes sure none ever
-will.
+will. What agents can do besides looking: bring a window to the front
+(after your OK), draw on PixTray's copy of a capture, build bundles and
+record the screen (after your OK, with a visible frame).
 
 </td>
 </tr>
@@ -133,18 +135,23 @@ will.
 
 ## Security and privacy
 
-- **Sensitive windows are never shown to agents**: password managers,
+- **Sensitive windows are hidden from agents**: password managers,
   Windows Security, protected windows, PixTray itself, plus your own list
-  (apps, titles, or a strict allowlist).
-- **Automatic redaction** of the copy sent to the agent: API keys,
-  tokens, credit cards (Luhn), IBANs, password fields, emails optionally.
-  OCR runs locally (Windows OCR).
+  (apps, titles, or a strict allowlist). The rule applies to live
+  captures, your saved captures, bundles and shared links alike.
+- **Automatic redaction** of everything an agent gets, images and the
+  files it may open: API keys, tokens, credit cards (Luhn), IBANs,
+  password fields, emails optionally. OCR runs locally (Windows OCR).
+  It is best effort: OCR can miss text, so the hidden-window list is the
+  real protection. If a check cannot run, nothing is shared.
 - Confirmations (new client, bring to front, whole screen), per-client
   quotas, an **audit log** of every call, and `Ctrl+Alt+Shift+K` to cut
   agents off at once.
-- **No telemetry.** Your captures never leave the PC. The only network
-  access is the GitHub update check, once a day, can be turned off, and
-  sends nothing about you.
+- **No telemetry.** PixTray itself sends nothing anywhere. The only
+  network access is the GitHub update check, once a day, can be turned
+  off, and sends nothing about you; updates are installed only if the
+  PixTray release key signed them. What you let an agent see goes
+  wherever that agent's app sends it (often its AI provider).
 
 Threat model: [docs/security/threat-model.md](docs/security/threat-model.md) ·
 Report a vulnerability: [SECURITY.md](SECURITY.md).

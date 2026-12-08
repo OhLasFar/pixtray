@@ -741,7 +741,7 @@ mod imp {
                 self.src.h,
                 ow,
                 oh,
-                if t.rotate % 4 == 0 {
+                if t.rotate.is_multiple_of(4) {
                     String::new()
                 } else {
                     format!(" · rot {}°", u32::from(t.rotate % 4) * 90)

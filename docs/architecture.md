@@ -1,6 +1,15 @@
 # PixTray process architecture
 
-Status: implemented for F2 (prototype ping). Security hardening lands in F4.
+Status: current as of 0.1.2. The process split below has not changed
+since F2; the agent side grew the tools listed in
+[reference/mcp-tools.md](reference/mcp-tools.md) and the security layer
+described in [security/threat-model.md](security/threat-model.md).
+
+Inside the app, agent calls are handled by `pixtray-app/src/agent.rs`
+(dispatch, capture, recording, OCR, diff) and every read of stored data
+goes through `pixtray-app/src/agent/access.rs` (window policy, masked
+copies, bundle views). Local HTTP (`pixtray-mcp/src/http.rs`) opens one
+IPC connection per MCP session, bound like the stdio helper's.
 
 ## Processes
 
@@ -154,8 +163,10 @@ sequenceDiagram
   image bytes or OCR text.
 - Crash handler: panic hook writes `<root>/logs/crashes/crash-<ts>.txt`
   (message, location, backtrace) locally. Optional real minidumps later.
-- **Zero telemetry**: no network code exists in the app path; startup does
-  no I/O beyond the local config, store, logs and IPC pipe (S5 verifies).
+- **Zero telemetry**: the only network code is the GitHub update check
+  (`update.rs`, WinHTTP, api.github.com and github.com); startup does no
+  other network I/O. Retention (`retention.rs`) runs a minute after start
+  and daily.
 
 ## Later hardening (post-F4)
 

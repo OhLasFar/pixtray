@@ -121,7 +121,10 @@ L'agent a encadré l'erreur, numéroté les étapes, ajouté une bulle et
 document normal : tu le rouvres dans l'éditeur et tu le modifies.
 
 Aucun outil ne clique, ne tape ou ne lance quoi que ce soit, et un test
-vérifie qu'il n'en existera jamais.
+vérifie qu'il n'en existera jamais. Ce que les agents peuvent faire en
+plus de regarder : mettre une fenêtre au premier plan (avec ton accord),
+dessiner sur la copie PixTray d'une capture, faire des lots et filmer
+l'écran (avec ton accord, cadre visible).
 
 </td>
 </tr>
@@ -133,19 +136,26 @@ vérifie qu'il n'en existera jamais.
 
 ## Sécurité et vie privée
 
-- **Les fenêtres sensibles ne sont jamais montrées aux agents** :
+- **Les fenêtres sensibles sont cachées aux agents** :
   gestionnaires de mots de passe, Sécurité Windows, fenêtres protégées,
   PixTray lui-même, plus ta propre liste (apps, titres, ou liste blanche
-  stricte).
-- **Masquage automatique** de la copie envoyée à l'agent : clés d'API,
-  jetons, cartes bancaires (Luhn), IBAN, champs mot de passe, e-mails en
-  option. L'OCR tourne en local (OCR de Windows).
+  stricte). La règle vaut pour les captures en direct, tes captures
+  enregistrées, les lots et les liens partagés.
+- **Masquage automatique** de tout ce qu'un agent reçoit, images comme
+  fichiers qu'il peut ouvrir : clés d'API, jetons, cartes bancaires (Luhn),
+  IBAN, champs mot de passe, e-mails en option. L'OCR tourne en local
+  (OCR de Windows). C'est au mieux : l'OCR peut rater du texte, la vraie
+  protection est la liste des fenêtres cachées. Si un contrôle ne peut
+  pas tourner, rien n'est partagé.
 - Confirmations (nouveau client, mise au premier plan, écran entier),
   quotas par client, **journal d'audit** de chaque appel, et
   `Ctrl+Alt+Shift+K` pour couper les agents d'un coup.
-- **Zéro télémétrie.** Tes captures ne quittent jamais le PC. Le seul accès
-  réseau est la vérification des mises à jour sur GitHub, une fois par jour,
-  désactivable, sans aucune donnée envoyée.
+- **Zéro télémétrie.** PixTray lui-même n'envoie rien nulle part. Le seul
+  accès réseau est la vérification des mises à jour sur GitHub, une fois
+  par jour, désactivable, sans aucune donnée envoyée ; une mise à jour
+  n'est installée que si la clé de publication de PixTray l'a signée. Ce
+  que tu laisses voir à un agent part là où son appli l'envoie (souvent
+  son fournisseur d'IA).
 
 Modèle de menace : [docs/security/threat-model.md](docs/security/threat-model.md) ·
 Signaler une faille : [SECURITY.md](SECURITY.md).

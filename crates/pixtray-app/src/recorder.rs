@@ -174,10 +174,10 @@ fn draw_control(pm: &mut Pixmap, sf: f32, elapsed: Duration, stopping: bool, kin
     red.set_color_rgba8(244, 63, 94, 255);
     red.anti_alias = true;
     // Blinking dot while recording.
-    if stopping || elapsed.as_millis() / 500 % 2 == 0 {
-        if let Some(c) = PathBuilder::from_circle(20.0 * sf, h / 2.0, 6.0 * sf) {
-            pm.fill_path(&c, &red, FillRule::Winding, Transform::identity(), None);
-        }
+    if (stopping || (elapsed.as_millis() / 500).is_multiple_of(2))
+        && let Some(c) = PathBuilder::from_circle(20.0 * sf, h / 2.0, 6.0 * sf)
+    {
+        pm.fill_path(&c, &red, FillRule::Winding, Transform::identity(), None);
     }
     let secs = elapsed.as_secs();
     let label = if stopping {
