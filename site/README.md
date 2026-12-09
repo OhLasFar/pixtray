@@ -6,20 +6,17 @@ the system light or dark mode.
 
 Preview: open `site/index.html` in a browser.
 
-## Publish (LasFar's call)
+## Publish
 
-Not published yet: the domain waits for E3 (name, trademarks, domain).
-Either host works, with `site/` as the root and no build command:
+Published on GitHub Pages: https://ohlasfar.github.io/pixtray/ .
+`.github/workflows/pages.yml` deploys `site/` on every push to `main`
+that touches it (no build step). A custom domain can come later (E3);
+then update the `canonical`, `og:url` and `og:image` URLs.
 
-- **Cloudflare Pages**: Create project > Direct upload (or connect the
-  repo with "Build output directory" = `site`).
-- **Vercel**: New project > the repo > Root directory `site`, framework
-  "Other", no build command.
+Each release: update the version in the badge and the two download
+buttons (`pixtray-setup-vX.Y.Z.exe`) and the installer size.
 
-Then point the domain at it and update the `og:image` URL to an absolute
-one.
-
-## Still to do before publishing
+## Still to do
 
 - **Hero demo (20 s)**, recorded with PixTray itself (Video in the
   capture overlay), English UI, demo data only:
