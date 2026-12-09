@@ -367,7 +367,10 @@ mod imp {
                 }
                 ow.shown = true;
                 ow.window.set_visible(true);
-                ow.window.request_redraw();
+                // Showing it reset the layered style (#35): paint again now,
+                // so the first visible frame is the dim, not black.
+                ow.drawn = None;
+                let _ = present(ow, mode, bar);
             }
             if let Some(ow) = bar_on.and_then(|id| self.ovls.get(&id)) {
                 ow.window.focus_window();
@@ -786,8 +789,22 @@ mod imp {
                 (u32::from(c.0) << 16) | (u32::from(c.1) << 8) | u32::from(c.2),
             )
         });
+        let hwnd = match ow
+            .window
+            .window_handle()
+            .map_err(|e| e.to_string())?
+            .as_raw()
+        {
+            RawWindowHandle::Win32(h) => h.hwnd.get() as *mut c_void as HWND,
+            _ => return Err("not a Win32 window".into()),
+        };
+        // winit rewrites the extended style when it shows the window, which
+        // drops WS_EX_LAYERED: the window then shows opaque black until the
+        // next change (#35). Repaint whenever the style was lost.
+        // SAFETY: reading the style of our own window.
+        let layered = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) } & WS_EX_LAYERED as isize != 0;
         let state: Drawn = (ow.selection, ow.snap, mode_tag, bar_tag, probe);
-        if ow.drawn == Some(state) {
+        if layered && ow.drawn == Some(state) {
             return Ok(());
         }
         let size = ow.window.inner_size();
@@ -1026,15 +1043,6 @@ mod imp {
             }
         }
 
-        let hwnd = match ow
-            .window
-            .window_handle()
-            .map_err(|e| e.to_string())?
-            .as_raw()
-        {
-            RawWindowHandle::Win32(h) => h.hwnd.get() as *mut c_void as HWND,
-            _ => return Err("not a Win32 window".into()),
-        };
         let pos = ow.window.outer_position().map_err(|e| e.to_string())?;
         unsafe {
             let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
