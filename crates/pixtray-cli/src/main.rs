@@ -103,7 +103,7 @@ enum Command {
     Ui {
         /// Page: captures, bundles, general, capture, shortcuts, profile,
         /// agents, security, storage, about.
-        #[arg(long, default_value = "captures")]
+        #[arg(long, default_value = "captures", value_parser = UI_PAGES)]
         page: String,
         /// Capture file to select and scroll to in the gallery.
         #[arg(long)]
@@ -113,7 +113,7 @@ enum Command {
     Settings {
         /// Tab to open: general, capture, shortcuts, clipboard, bundles,
         /// agents, security, storage, about.
-        #[arg(long)]
+        #[arg(long, value_parser = UI_PAGES)]
         tab: Option<String>,
     },
     /// Set up an MCP client to use `PixTray` (M11).
@@ -1017,6 +1017,25 @@ fn run_watch(a: &WatchArgs) -> Result<()> {
 }
 
 /// U1/U2 window; the classic egui settings off Windows / without `WebView2`.
+/// Pages of the `PixTray` window (`web/app.html` PAGES), plus the old
+/// settings tab names it still maps (`SETTINGS_ALIASES`). Anything else is
+/// refused instead of opening the gallery (issue #38).
+const UI_PAGES: [&str; 13] = [
+    "captures",
+    "bundles",
+    "general",
+    "capture",
+    "shortcuts",
+    "profile",
+    "agents",
+    "security",
+    "storage",
+    "about",
+    "clipboard",
+    "video",
+    "history",
+];
+
 fn run_ui(page: &str, select: Option<&Path>) -> Result<()> {
     #[cfg(target_os = "windows")]
     return pixtray_app::webui::run(page, select).map_err(anyhow::Error::msg);

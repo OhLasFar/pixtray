@@ -126,7 +126,8 @@ fn at(schema: &Value, v: &Value, path: &str) -> Result<(), String> {
 }
 
 /// `oneOf` with a `type` const per branch: pick the branch by the value's
-/// `type`, so the error talks about that branch.
+/// `type`, so the error talks about that branch. Such a branch takes only
+/// the fields it lists.
 fn one_of(branches: &[Value], v: &Value, path: &str) -> Result<(), String> {
     let kinds: Vec<&str> = branches
         .iter()
@@ -140,7 +141,22 @@ fn one_of(branches: &[Value], v: &Value, path: &str) -> Result<(), String> {
             .iter()
             .find(|b| b.pointer("/properties/type/const").and_then(Value::as_str) == Some(kind))
         {
-            Some(b) => at(b, v, path),
+            Some(b) => {
+                // A branch picked by its `type` is a closed shape: a field
+                // it does not have is a typo, not something to drop (#38).
+                if let (Some(o), Some(props)) = (
+                    v.as_object(),
+                    b.get("properties").and_then(Value::as_object),
+                ) && let Some(k) = o.keys().find(|k| !props.contains_key(*k))
+                {
+                    let known: Vec<&str> = props.keys().map(String::as_str).collect();
+                    return Err(format!(
+                        "{path}: unknown field `{k}` for type {kind:?} (known: {})",
+                        known.join(", ")
+                    ));
+                }
+                at(b, v, path)
+            }
             None => Err(format!(
                 "{path}: unknown type {kind:?} (one of {})",
                 kinds.join(", ")
@@ -178,6 +194,34 @@ mod tests {
             .find(|t| t.name == name)
             .expect("tool")
             .input
+    }
+
+    #[test]
+    fn unknown_fields_inside_a_target_are_refused() {
+        let cap = schema("capture");
+        assert!(
+            check(
+                &cap,
+                &json!({"target": {"type": "window", "window_id": "0xAC0820"}})
+            )
+            .is_ok()
+        );
+        let e = check(
+            &cap,
+            &json!({"target": {"type": "window", "window_id": "0xAC0820", "bogus_field": 1}}),
+        )
+        .expect_err("typo in target");
+        assert!(
+            e.contains("`bogus_field`") && e.contains("window_id"),
+            "{e}"
+        );
+        assert!(
+            check(
+                &schema("ocr"),
+                &json!({"target": {"type": "screen", "displayid": "x"}})
+            )
+            .is_err()
+        );
     }
 
     #[test]
