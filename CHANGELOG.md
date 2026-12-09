@@ -4,6 +4,20 @@ Every release of PixTray. Built from the commit history with
 [git-cliff](https://git-cliff.org) (`cliff.toml`); the release notes in
 `docs/release-notes/` tell the same story for people.
 
+## 0.1.4 (2026-12-09)
+
+### Fixes
+
+- **overlay**: Dim the screen from the first frame, not black
+- **mcp**: A pending permission prompt no longer blocks other calls
+- **bundles**: Accept watch bundle ids like watch-myapp-exe
+- **validation**: Refuse unknown target fields and unknown ui pages
+
+### Refactor
+
+- **agent**: Split agent.rs by tool family
+- **agent**: Typed arguments for focus and recording tools; catalogue test
+
 ## 0.1.3 (2026-12-08)
 
 ### Features
