@@ -1344,14 +1344,17 @@ impl Agents {
     // ----- bundles (M7) ---------------------------------------------------
 
     /// Bundle directory for an agent-supplied id (S5 sandbox: ids are
-    /// ULID-like tokens, never paths). `active` = the user's session.
+    /// tokens, never paths). `active` = the user's session.
     fn bundle_dir(&self, id: &str) -> Result<PathBuf, ToolError> {
         if id == "active" {
             return pixtray_bundle::active(&self.root)
                 .ok_or_else(|| err("NOT_FOUND", "no active bundle session"));
         }
-        if id.is_empty() || id.len() > 64 || !id.chars().all(|c| c.is_ascii_alphanumeric()) {
-            return Err(err("INVALID_ARGUMENT", "bundle_id must be alphanumeric"));
+        if !valid_bundle_id(id) {
+            return Err(err(
+                "INVALID_ARGUMENT",
+                "bundle_id is a bundle id (letters and digits, like \"01J...\", or a watch id like \"watch-myapp\") or \"active\"",
+            ));
         }
         let dir = pixtray_security::resolve_in_sandbox(&self.root.join("bundles"), id)
             .map_err(|e| err("DENIED_BY_POLICY", e.to_string()))?;
@@ -4488,8 +4491,50 @@ mod budget_tests {
     }
 }
 
+/// A bundle id an agent may name: what `bundle_create` makes (letters and
+/// digits) or what `pixtray watch` makes (`watch-` + lowercase words joined
+/// by single dashes, issue #37). Never a path: no dot, slash or backslash.
+fn valid_bundle_id(id: &str) -> bool {
+    if id.is_empty() || id.len() > 64 {
+        return false;
+    }
+    if id.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return true;
+    }
+    id.strip_prefix("watch-").is_some_and(|rest| {
+        !rest.is_empty()
+            && rest.split('-').all(|w| {
+                !w.is_empty()
+                    && w.chars()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+            })
+    })
+}
+
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn bundle_ids_take_watch_ids_but_never_paths() {
+        assert!(valid_bundle_id("01JXYZ0123ABCDEF"));
+        assert!(valid_bundle_id("watch-windowsterminal-exe"));
+        assert!(valid_bundle_id("watch-my-app-dev"));
+        for bad in [
+            "",
+            "watch-",
+            "watch--a",
+            "watch-a-",
+            "watch-A",
+            "../x",
+            "watch-..",
+            "a.b",
+            "watch-a/b",
+            "x-y",
+            "-watch-a",
+        ] {
+            assert!(!valid_bundle_id(bad), "{bad}");
+        }
+    }
     use super::*;
 
     #[test]
