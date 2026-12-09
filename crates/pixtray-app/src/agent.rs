@@ -32,6 +32,7 @@ use serde_json::{Value, json};
 
 mod access;
 mod annotate;
+mod args;
 mod bundles;
 mod capture;
 mod elements;
@@ -1224,6 +1225,56 @@ mod tests {
         h.save(&c).expect("save");
         let a = Agents::new(Arc::new(h), dir.path());
         (dir, a)
+    }
+
+    /// Tool names the dispatcher routes, read from its source.
+    fn routed_tools() -> Vec<String> {
+        let src = include_str!("agent.rs");
+        let start = src.find("fn dispatch(").expect("dispatch");
+        let end = start + src[start..].find("other => Err").expect("fallback arm");
+        src[start..end]
+            .lines()
+            .filter_map(|l| {
+                let l = l.trim_start();
+                let rest = l.strip_prefix('"')?;
+                let (name, tail) = rest.split_once('"')?;
+                tail.trim_start()
+                    .starts_with("=>")
+                    .then(|| name.to_string())
+            })
+            .collect()
+    }
+
+    /// #18: every tool the MCP server lists goes through the one
+    /// dispatcher, behind the kill switch and the audit log; nothing is
+    /// routed that the catalogue does not describe (`_` = resource ops).
+    #[test]
+    fn every_catalogued_tool_is_routed_gated_and_audited() {
+        let catalogue: Vec<&str> = pixtray_mcp::tools::all().iter().map(|t| t.name).collect();
+        let routed = routed_tools();
+        assert!(routed.len() > 20, "{routed:?}");
+        for t in &catalogue {
+            assert!(
+                routed.iter().any(|r| r == t),
+                "{t} is listed but not routed"
+            );
+        }
+        for r in &routed {
+            assert!(
+                r.starts_with('_') || catalogue.contains(&r.as_str()),
+                "{r} is routed but not in the catalogue"
+            );
+        }
+        let (dir, a) = hub(false);
+        for t in &catalogue {
+            let e = a
+                .call(&json!({"client": "test", "tool": t, "args": {}}))
+                .expect_err("agents are off");
+            assert_eq!(e.code, "MCP_DISABLED", "{t}");
+        }
+        let log = AuditLog::new(&dir.path().join("audit")).recent(catalogue.len() + 10);
+        assert_eq!(log.len(), catalogue.len());
+        assert!(log.iter().all(|e| e.result == "MCP_DISABLED"));
     }
 
     #[test]

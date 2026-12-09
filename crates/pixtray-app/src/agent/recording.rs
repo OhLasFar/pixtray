@@ -2,6 +2,7 @@
 
 // The domain modules are parts of `agent.rs` split by tool family: they
 // share its imports and helpers, on every platform (cfg-gated code too).
+use super::args::{StartRecordingArgs, StopRecordingArgs};
 #[allow(clippy::wildcard_imports)]
 use super::*;
 
@@ -126,7 +127,8 @@ impl Agents {
                 ));
             }
         }
-        let format = args.get("format").and_then(Value::as_str).unwrap_or("gif");
+        let opts = StartRecordingArgs::parse(args)?;
+        let format = opts.format();
         let kind = match format {
             "gif" => "gif",
             "mp4" | "video" => "video",
@@ -138,17 +140,13 @@ impl Agents {
             }
         };
         let cap = if kind == "gif" { 60 } else { 120 };
-        let secs = args
-            .get("max_duration_s")
-            .and_then(Value::as_u64)
-            .unwrap_or(30)
-            .clamp(1, cap);
-        let target = args.get("target").cloned().unwrap_or(Value::Null);
+        let secs = opts.max_duration_s(cap);
+        let target = opts.target();
         let (area, label) = Self::record_area(client, cfg, &target)?;
         tr.target = Some(format!("record {label}"));
         // Sound (#27): MP4 only, a microphone set by the user, and its own
         // permission, so "always record" never implies "always listen".
-        let audio = args.get("audio").and_then(Value::as_bool).unwrap_or(false);
+        let audio = opts.audio();
         if audio {
             if kind != "video" {
                 return Err(err("INVALID_ARGUMENT", "audio needs format mp4"));
@@ -277,10 +275,8 @@ impl Agents {
     }
 
     pub(super) fn stop_recording(&self, client: &str, args: &Value, tr: &mut Trace) -> ToolResult {
-        let id = args
-            .get("recording_id")
-            .and_then(Value::as_str)
-            .ok_or_else(|| err("INVALID_ARGUMENT", "recording_id is required"))?;
+        let opts = StopRecordingArgs::parse(args)?;
+        let id = opts.recording_id()?;
         let (stop_file, done) = {
             let recs = self
                 .recordings

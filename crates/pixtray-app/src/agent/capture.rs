@@ -2,6 +2,7 @@
 
 // The domain modules are parts of `agent.rs` split by tool family: they
 // share its imports and helpers, on every platform (cfg-gated code too).
+use super::args::{FocusArgs, RestoreFocusArgs};
 #[allow(clippy::wildcard_imports)]
 use super::*;
 
@@ -674,6 +675,8 @@ impl Agents {
         args: &Value,
         tr: &mut Trace,
     ) -> ToolResult {
+        let opts = FocusArgs::parse(args)?;
+        let (restore, maximize) = (opts.restore_if_minimized(), opts.maximize());
         let policy = Self::policy(cfg)?;
         let red = Self::redactor(cfg)?;
         let backend = crate::capture::default_backend();
@@ -703,14 +706,6 @@ impl Agents {
                 std::thread::sleep(Duration::from_millis(100));
             }
             let previous = crate::win_focus::foreground();
-            let restore = args
-                .get("restore_if_minimized")
-                .and_then(Value::as_bool)
-                .unwrap_or(true);
-            let maximize = args
-                .get("maximize")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
             let focused = crate::win_focus::focus(w.hwnd, restore, maximize);
             if focused
                 && previous != 0
@@ -742,7 +737,7 @@ impl Agents {
         }
         #[cfg(not(target_os = "windows"))]
         {
-            let _ = w;
+            let _ = (w, restore, maximize);
             Err(err(
                 "UNSUPPORTED_ON_PLATFORM",
                 "focus_window is Windows-only",
@@ -761,11 +756,8 @@ impl Agents {
         args: &Value,
         tr: &mut Trace,
     ) -> ToolResult {
-        let id = args
-            .get("previous_window_id")
-            .and_then(Value::as_str)
-            .ok_or_else(|| err("INVALID_ARGUMENT", "previous_window_id is required"))?;
-        let hwnd = parse_hwnd(id)?;
+        let opts = RestoreFocusArgs::parse(args)?;
+        let hwnd = parse_hwnd(opts.previous_window_id()?)?;
         let conn = CONNECTION.with(std::cell::Cell::get);
         let known = self.focus_back.lock().is_ok_and(|mut f| {
             f.retain(|(_, _, t)| t.elapsed() < Duration::from_secs(1800));
