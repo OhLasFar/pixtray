@@ -25,7 +25,7 @@ use crate::tools;
 /// The helper-side MCP server.
 #[derive(Clone)]
 pub struct PixServer {
-    ipc: Arc<Mutex<Connection>>,
+    ipc: Arc<Pool>,
     /// M8: subscribed resource URIs and whether the poller runs.
     subs: Arc<Mutex<std::collections::HashSet<String>>>,
     poller: Arc<std::sync::atomic::AtomicBool>,
@@ -42,10 +42,11 @@ fn client_of(context: &RequestContext<RoleServer>) -> (String, String) {
 }
 
 impl PixServer {
-    /// Wrap an open IPC connection to the app.
+    /// Wrap an open IPC connection to the app and bind it as this agent's
+    /// session (its recordings stop when it closes, issue #7).
     pub fn new(conn: Connection) -> Self {
         Self {
-            ipc: Arc::new(Mutex::new(conn)),
+            ipc: Arc::new(Pool::bind(conn)),
             subs: Arc::new(Mutex::new(std::collections::HashSet::new())),
             poller: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
@@ -54,14 +55,9 @@ impl PixServer {
     /// One IPC call off the async runtime.
     async fn ipc(&self, method: &'static str, params: Value) -> Result<Value, (String, String)> {
         let ipc = Arc::clone(&self.ipc);
-        let r = tokio::task::spawn_blocking(move || {
-            let mut conn = ipc
-                .lock()
-                .map_err(|_| pixtray_ipc::Error::Decode("ipc lock poisoned".into()))?;
-            pixtray_ipc::call(&mut *conn, method, params)
-        })
-        .await
-        .map_err(|e| ("INTERNAL".to_string(), e.to_string()))?;
+        let r = tokio::task::spawn_blocking(move || ipc.call(method, params))
+            .await
+            .map_err(|e| ("INTERNAL".to_string(), e.to_string()))?;
         match r {
             Ok(resp) => Ok(resp.result.unwrap_or(Value::Null)),
             Err(pixtray_ipc::Error::Rpc(e)) => Err((e.code.clone(), e.message.clone())),
@@ -88,6 +84,94 @@ impl PixServer {
                 McpError::invalid_request(format!("{code}: {msg}"), None)
             }
         })
+    }
+}
+
+/// Spare connections opened when every other one is busy.
+const MAX_SPARE: usize = 4;
+
+/// IPC connections to the app for one agent session (issue #36).
+///
+/// The first connection is bound as the session. A call waits on nothing
+/// that another call holds: when the bound connection is busy (say, a
+/// permission prompt nobody answered yet), the call takes an idle spare
+/// connection or opens one, joined to the same session with
+/// `session.attach`, so "allow for this session" answers and recordings
+/// stay shared.
+struct Pool {
+    main: Mutex<Connection>,
+    spare: Mutex<Vec<Connection>>,
+    open: std::sync::atomic::AtomicUsize,
+    /// Session key from `session.bind`; `None` for an app without it.
+    session: Option<String>,
+}
+
+impl Pool {
+    fn bind(mut conn: Connection) -> Self {
+        let session = pixtray_ipc::call(&mut conn, "session.bind", json!({}))
+            .ok()
+            .and_then(|r| r.result)
+            .and_then(|v| v.get("session")?.as_str().map(str::to_string))
+            .filter(|k| !k.is_empty());
+        Self {
+            main: Mutex::new(conn),
+            spare: Mutex::new(Vec::new()),
+            open: std::sync::atomic::AtomicUsize::new(0),
+            session,
+        }
+    }
+
+    /// One request, on the bound connection if it is free, otherwise on a
+    /// spare one. Blocking.
+    fn call(&self, method: &str, params: Value) -> pixtray_ipc::Result<pixtray_ipc::Response> {
+        use std::sync::TryLockError;
+        use std::sync::atomic::Ordering;
+        match self.main.try_lock() {
+            Ok(mut c) => return pixtray_ipc::call(&mut *c, method, params),
+            Err(TryLockError::Poisoned(_)) => {
+                return Err(pixtray_ipc::Error::Decode("ipc lock poisoned".into()));
+            }
+            Err(TryLockError::WouldBlock) => {}
+        }
+        let idle = self.spare.lock().ok().and_then(|mut v| v.pop());
+        let conn = match idle {
+            Some(c) => Some(c),
+            None => self.session.as_ref().and_then(|key| {
+                if self.open.fetch_add(1, Ordering::SeqCst) >= MAX_SPARE {
+                    self.open.fetch_sub(1, Ordering::SeqCst);
+                    return None;
+                }
+                let c = pixtray_ipc::connect(&pixtray_ipc::endpoint_name())
+                    .ok()
+                    .and_then(|mut c| {
+                        let r =
+                            pixtray_ipc::call(&mut c, "session.attach", json!({ "session": key }));
+                        r.is_ok().then_some(c)
+                    });
+                if c.is_none() {
+                    self.open.fetch_sub(1, Ordering::SeqCst);
+                }
+                c
+            }),
+        };
+        let Some(mut conn) = conn else {
+            // No spare to be had: wait for the bound connection.
+            let mut c = self
+                .main
+                .lock()
+                .map_err(|_| pixtray_ipc::Error::Decode("ipc lock poisoned".into()))?;
+            return pixtray_ipc::call(&mut *c, method, params);
+        };
+        let r = pixtray_ipc::call(&mut conn, method, params);
+        if matches!(r, Ok(_) | Err(pixtray_ipc::Error::Rpc(_))) {
+            if let Ok(mut v) = self.spare.lock() {
+                v.push(conn);
+            }
+        } else {
+            // A broken spare is dropped; another can be opened later.
+            self.open.fetch_sub(1, Ordering::SeqCst);
+        }
+        r
     }
 }
 
@@ -450,14 +534,9 @@ impl ServerHandler for PixServer {
             "args": args,
         });
         let ipc = Arc::clone(&self.ipc);
-        let answer = tokio::task::spawn_blocking(move || {
-            let mut conn = ipc
-                .lock()
-                .map_err(|_| pixtray_ipc::Error::Decode("ipc lock poisoned".into()))?;
-            pixtray_ipc::call(&mut *conn, "mcp.call", params)
-        })
-        .await
-        .map_err(|e| McpError::internal_error(e.to_string(), None))?;
+        let answer = tokio::task::spawn_blocking(move || ipc.call("mcp.call", params))
+            .await
+            .map_err(|e| McpError::internal_error(e.to_string(), None))?;
         Ok(match answer {
             Ok(resp) => resp.result.as_ref().map_or_else(
                 || error_result("INTERNAL", "empty answer from PixTray"),

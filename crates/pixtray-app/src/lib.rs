@@ -347,10 +347,23 @@ fn run_tray(cfg: &pixtray_core::ConfigHandle) -> Result<()> {
     Ok(())
 }
 
+/// Session keys handed out by `session.bind`: key -> the bound connection.
+fn sessions() -> &'static std::sync::Mutex<std::collections::HashMap<String, u64>> {
+    static S: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, u64>>> =
+        std::sync::OnceLock::new();
+    S.get_or_init(Default::default)
+}
+
 /// Accept IPC clients, one thread each. A `pixtray mcp` stdio helper
 /// sends `session.bind` first: when its connection closes, the agent's
 /// session is over and its recordings are stopped (issue #7). Per-request
 /// connections (CLI, HTTP bundle links) never bind.
+///
+/// `session.bind` answers a random session key. The helper opens spare
+/// connections when the first one is busy (a permission prompt waiting,
+/// issue #36) and joins them to the session with `session.attach`, so
+/// they share its "for this session" answers and recordings. A spare
+/// connection closing ends nothing; the bound one does.
 fn serve_ipc(listener: &pixtray_ipc::Listener, cfg: &std::sync::Arc<pixtray_core::ConfigHandle>) {
     // One thread per connection, at most this many at once (ROB-02).
     const MAX_CONNECTIONS: usize = 64;
@@ -372,18 +385,63 @@ fn serve_ipc(listener: &pixtray_ipc::Listener, cfg: &std::sync::Arc<pixtray_core
                 live.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 std::thread::spawn(move || {
                     agent::set_connection(conn);
-                    let bound = std::cell::Cell::new(false);
+                    // The session key this connection owns, once bound.
+                    let owned: std::cell::RefCell<Option<String>> = std::cell::RefCell::new(None);
+                    let attached = std::cell::Cell::new(false);
                     let _ = pixtray_ipc::handle_connection(stream, |req| {
-                        if req.method == "session.bind" {
-                            bound.set(true);
-                            return Response::ok(req.id, serde_json::json!("bound"));
+                        match req.method.as_str() {
+                            "session.bind" if !attached.get() => {
+                                let mut key = owned.borrow_mut();
+                                if key.is_none() {
+                                    let k = pixtray_mcp::http::new_token();
+                                    if !k.is_empty()
+                                        && let Ok(mut m) = sessions().lock()
+                                    {
+                                        m.insert(k.clone(), conn);
+                                    }
+                                    *key = Some(k);
+                                }
+                                let k = key.clone().unwrap_or_default();
+                                return Response::ok(req.id, serde_json::json!({ "session": k }));
+                            }
+                            "session.attach" if owned.borrow().is_none() => {
+                                let key = req.params.get("session").and_then(|v| v.as_str());
+                                let target = key
+                                    .filter(|k| !k.is_empty())
+                                    .and_then(|k| sessions().lock().ok()?.get(k).copied());
+                                return match target {
+                                    Some(c) => {
+                                        attached.set(true);
+                                        agent::set_connection(c);
+                                        Response::ok(req.id, serde_json::json!("attached"))
+                                    }
+                                    None => Response::err(
+                                        req.id,
+                                        "NOT_FOUND",
+                                        "no such session (it ended)",
+                                    ),
+                                };
+                            }
+                            "session.bind" | "session.attach" => {
+                                return Response::err(
+                                    req.id,
+                                    "INVALID_ARGUMENT",
+                                    "this connection is already in a session",
+                                );
+                            }
+                            _ => {}
                         }
                         handle_request(req, &cfg)
                     });
+                    if let Some(k) = owned.borrow().as_ref()
+                        && let Ok(mut m) = sessions().lock()
+                    {
+                        m.remove(k);
+                    }
                     if let Some(h) = agent::hub() {
-                        if bound.get() {
+                        if owned.borrow().is_some() {
                             h.connection_closed(conn);
-                        } else {
+                        } else if !attached.get() {
                             h.forget_connection(conn);
                         }
                     }

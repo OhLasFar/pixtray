@@ -141,13 +141,12 @@ fn start(key: (u16, String)) -> Running {
         set_status("listening".into());
         tracing::info!(port, "MCP HTTP transport listening on 127.0.0.1");
         let res = rt.block_on(pixtray_mcp::http::serve(port, token, s2, || {
-            let mut c = pixtray_ipc::connect(&pixtray_ipc::endpoint_name())
-                .map_err(|e| std::io::Error::other(e.to_string()))?;
-            // One IPC connection per MCP session, bound like the stdio
-            // helper's: when the session ends, its recordings stop and its
-            // "for this session" answers are dropped (SEC-07, issue #7).
-            let _ = pixtray_ipc::call(&mut c, "session.bind", serde_json::json!({}));
-            Ok(c)
+            // One IPC connection per MCP session, which `PixServer::new`
+            // binds like the stdio helper's: when the session ends, its
+            // recordings stop and its "for this session" answers are
+            // dropped (SEC-07, issue #7).
+            pixtray_ipc::connect(&pixtray_ipc::endpoint_name())
+                .map_err(|e| std::io::Error::other(e.to_string()))
         }));
         match res {
             Ok(()) => set_status(String::new()),
