@@ -358,6 +358,15 @@ impl DirLock {
                 .open(&p)
             {
                 Ok(_) => return Ok(Self(p)),
+                // Windows answers "access denied" while the previous
+                // holder's lock file is being deleted: busy, not an error.
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::PermissionDenied
+                        && cfg!(windows)
+                        && start.elapsed() <= std::time::Duration::from_secs(5) =>
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(15));
+                }
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
                     let stale = std::fs::metadata(&p)
                         .and_then(|m| m.modified())
