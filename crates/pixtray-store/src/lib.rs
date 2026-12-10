@@ -83,6 +83,16 @@ fn now_ms() -> i64 {
         .unwrap_or(i64::MAX)
 }
 
+/// The editable annotation document of an image, kept next to it:
+/// `shot.png` -> `shot.pixtray.json`. It holds only vector objects drawn
+/// over that image, so it lives and dies with the image.
+pub fn annotation_doc(image: &Path) -> PathBuf {
+    let stem = image
+        .file_stem()
+        .map_or_else(|| "capture".into(), |s| s.to_string_lossy().into_owned());
+    image.with_file_name(format!("{stem}.pixtray.json"))
+}
+
 /// The open store: directory layout + migrated `SQLite` catalog.
 pub struct Store {
     conn: rusqlite::Connection,
@@ -483,6 +493,32 @@ impl Store {
         Ok(Some(cap))
     }
 
+    /// The capture stored at `path`, if any.
+    pub fn capture_by_path(&self, path: &Path) -> Result<Option<Capture>> {
+        self.conn
+            .query_row(
+                &format!("{CAPTURE_COLS} WHERE path = ?1"),
+                [store_path(&self.root, path)],
+                |r| row_to_capture(&self.root, r),
+            )
+            .map(Some)
+            .or_else(|e| match e {
+                rusqlite::Error::QueryReturnedNoRows => Ok(None),
+                e => Err(map_db_err(e)),
+            })
+    }
+
+    /// Replace a capture's `annotations_json`.
+    pub fn set_annotations_json(&self, id: &str, value: &serde_json::Value) -> Result<()> {
+        self.conn
+            .execute(
+                "UPDATE captures SET annotations_json = ?1 WHERE id = ?2",
+                rusqlite::params![json_string(value), id],
+            )
+            .map_err(map_db_err)?;
+        Ok(())
+    }
+
     /// Point a capture at a new file location after a rename or a move.
     pub fn set_capture_path(&self, id: &str, path: &Path) -> Result<()> {
         let n = self
@@ -739,6 +775,62 @@ mod tests {
         assert!(store.get_capture(&doomed).expect("get").is_none());
         assert!(store.captures_dir().join("old.png").is_file());
         assert!(!store.captures_dir().join("doomed.png").exists());
+    }
+
+    /// #51: retention takes the editable document with its image and
+    /// leaves the documents of kept captures alone.
+    #[test]
+    fn purge_removes_the_annotation_document_too() {
+        let (_dir, store) = temp_store();
+        let kept = store
+            .insert_capture(&fake_capture(&store, "kept.png"))
+            .expect("kept");
+        store.set_pinned(&kept, true).expect("pin");
+        store
+            .insert_capture(&fake_capture(&store, "gone.png"))
+            .expect("gone");
+        let dir = store.captures_dir();
+        for name in ["kept.pixtray.json", "gone.pixtray.json"] {
+            std::fs::write(dir.join(name), "{}").expect("doc");
+        }
+        store
+            .conn
+            .execute("UPDATE captures SET created_at = 1", [])
+            .expect("age rows");
+        store
+            .purge(&RetentionPolicy {
+                max_age: Some(std::time::Duration::from_secs(60)),
+                ..Default::default()
+            })
+            .expect("purge");
+        assert!(!dir.join("gone.pixtray.json").exists());
+        assert!(dir.join("kept.pixtray.json").is_file());
+    }
+
+    #[test]
+    fn capture_by_path_and_annotations() {
+        let (_dir, store) = temp_store();
+        let cap = fake_capture(&store, "c.png");
+        let id = store.insert_capture(&cap).expect("insert");
+        let got = store
+            .capture_by_path(&cap.path)
+            .expect("query")
+            .expect("found");
+        assert_eq!(got.id, id);
+        assert!(
+            store
+                .capture_by_path(&store.captures_dir().join("nope.png"))
+                .expect("query")
+                .is_none()
+        );
+        store
+            .set_annotations_json(&id, &serde_json::json!({ "edit_of": "x" }))
+            .expect("set");
+        let got = store.get_capture(&id).expect("get").expect("found");
+        assert_eq!(
+            got.annotations_json,
+            Some(serde_json::json!({ "edit_of": "x" }))
+        );
     }
 
     #[test]

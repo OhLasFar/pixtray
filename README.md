@@ -68,6 +68,11 @@ highlighter, shapes, curved arrows, text and bubbles, **numbered steps
 with comments**, blur / pixelate / redact, crop, rotate, mirror. Live
 `x, y` coordinates.
 
+Saving keeps the work editable: reopen the annotated copy from the
+gallery, even renamed or moved to a folder, and every shape comes back
+as a layer. Only the shapes are stored (a small `.pixtray.json` next to
+the original), never a second full image.
+
 Right click on the tray icon > **Annotate the clipboard**: opens the
 editor on a copied image, a file, a reference or a whole bundle.
 

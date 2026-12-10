@@ -88,10 +88,7 @@ pub fn thumb_path(root: &Path, id: &str) -> PathBuf {
 /// Editor document next to an image.
 #[must_use]
 pub fn sidecar(image: &Path) -> PathBuf {
-    let stem = image
-        .file_stem()
-        .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
-    image.with_file_name(format!("{stem}.pixtray.json"))
+    pixtray_store::annotation_doc(image)
 }
 
 fn folder_of(root: &Path, path: &Path) -> Option<String> {
@@ -205,7 +202,12 @@ pub fn list(store: &Store) -> Result<Listing, String> {
         .map_err(|e| e.to_string())?
         .iter()
         .filter(|c| c.path.is_file())
-        .map(|c| to_item(root, c))
+        .map(|c| {
+            let mut item = to_item(root, c);
+            // An annotated copy reopens its objects in the editor (#51).
+            item.annotated = item.annotated || crate::annot_link::is_editable_copy(store, c);
+            item
+        })
         .collect();
     let mut folders: Vec<Folder> = std::fs::read_dir(captures_dir(root))
         .map(|rd| {

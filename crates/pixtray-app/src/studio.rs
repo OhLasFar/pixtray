@@ -18,7 +18,7 @@ use pixtray_annotate::{Document, Image};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::editor::{EditorArgs, annotated_path, doc_path};
+use crate::editor::{EditorArgs, doc_path};
 use crate::webhost;
 
 const CLASS: &str = "PixTrayStudio";
@@ -53,7 +53,12 @@ enum Msg {
 }
 
 /// Open the studio on `args.image` (blocking until it closes).
-pub fn run(args: EditorArgs) -> Result<(), String> {
+pub fn run(mut args: EditorArgs) -> Result<(), String> {
+    // An annotated copy opens its source with the objects still editable
+    // (#51); saving rewrites that copy.
+    let store = pixtray_store::Store::open_default().ok();
+    args.image = crate::annot_link::editable_source(store.as_ref(), &args.image);
+    drop(store);
     if !webhost::runtime_available() {
         return crate::editor::run(args);
     }
@@ -250,7 +255,7 @@ fn do_action(st: &Studio, action: &str) -> Result<(String, bool), String> {
         }
         "save_as" => {
             let img = render(st)?;
-            let name = file_name(&annotated_path(&st.args.image));
+            let name = file_name(&export_path(&st.args.image));
             let Some(path) = crate::win_ui::save_as(&name, st.args.image.parent()) else {
                 return Ok((crate::i18n::t("Cancelled").into(), false));
             };
@@ -327,7 +332,7 @@ fn do_action(st: &Studio, action: &str) -> Result<(String, bool), String> {
 /// the bundle manifest when the image belongs to a bundle.
 fn save(st: &Studio) -> Result<PathBuf, String> {
     let img = render(st)?;
-    let out = annotated_path(&st.args.image);
+    let out = export_path(&st.args.image);
     let png = img.encode_png().map_err(|e| e.to_string())?;
     std::fs::write(&out, &png).map_err(|e| crate::i18n::tf("cannot write: {}", &[&e]))?;
     let json = st.doc.to_json().map_err(|e| e.to_string())?;
@@ -347,7 +352,17 @@ fn save(st: &Studio) -> Result<PathBuf, String> {
         )?;
     }
     catalog(&out, &img);
+    if let Ok(store) = pixtray_store::Store::open_default() {
+        crate::annot_link::link_path(&store, &out, &st.args.image);
+    }
     Ok(out)
+}
+
+/// The annotated copy of `image`: where it already is (renamed or moved
+/// in the gallery), else `<stem>-annot.png` next to it.
+fn export_path(image: &Path) -> PathBuf {
+    let store = pixtray_store::Store::open_default().ok();
+    crate::annot_link::copy_path(store.as_ref(), image)
 }
 
 fn add_to_bundle(st: &Studio) -> Result<PathBuf, String> {

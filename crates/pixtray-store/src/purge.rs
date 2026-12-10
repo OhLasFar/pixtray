@@ -107,8 +107,14 @@ pub(super) fn unlink_files(root: &Path, paths: &[String]) -> Vec<PathBuf> {
         match std::fs::remove_file(&path) {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(_) => failures.push(path),
+            Err(_) => {
+                failures.push(path);
+                continue;
+            }
         }
+        // The editable annotation document goes with its image (#51):
+        // without the image it could never be opened again.
+        let _ = std::fs::remove_file(crate::annotation_doc(&path));
     }
     failures
 }

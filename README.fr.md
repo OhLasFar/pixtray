@@ -68,6 +68,11 @@ Stylo (pression du stylet), surligneur, formes, flèches courbes, texte
 et bulles, **étapes numérotées avec commentaires**, flou / pixelisation /
 masque, recadrage, rotation, miroir. Coordonnées `x, y` en direct.
 
+L'enregistrement reste modifiable : rouvre la copie annotée depuis la
+galerie, même renommée ou rangée dans un dossier, et chaque forme
+revient en calque. Seules les formes sont gardées (un petit
+`.pixtray.json` à côté de l'original), jamais une deuxième image.
+
 Clic droit sur l'icône > **Annoter le presse-papiers** : ouvre l'éditeur
 sur l'image copiée, un fichier, une référence ou un bundle entier.
 

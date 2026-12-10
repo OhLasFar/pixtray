@@ -39,18 +39,14 @@ impl Agents {
                 "this capture shows a window hidden from agents",
             ));
         }
-        // Annotating an annotated copy edits its source document instead.
-        let source = c
-            .path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .and_then(|s| s.strip_suffix("-annot"))
-            .map(|base| c.path.with_file_name(format!("{base}.png")))
-            .filter(|p| p.is_file())
-            .unwrap_or_else(|| c.path.clone());
+        // Annotating an annotated copy edits its source document instead
+        // (#51: found through the catalog even after a rename or a move).
+        // `listed` is the catalog's path (lookups); `source` the checked,
+        // canonical one (file reads and writes).
+        let listed = crate::annot_link::editable_source(Some(&store), &c.path);
         // Only files inside the PixTray folder are read or written next
         // to (SEC-08): a capture saved elsewhere with `--out` stays as is.
-        let source = access::inside(&self.root, &source)?;
+        let source = access::inside(&self.root, &listed)?;
         let src = image::open(&source)
             .map_err(|e| err("INTERNAL", format!("cannot read the capture: {e}")))?
             .to_rgba8();
@@ -81,7 +77,12 @@ impl Agents {
         }
         let out_img =
             pixtray_annotate::render(&doc, &img).map_err(|e| err("INTERNAL", e.to_string()))?;
-        let out = crate::editor::annotated_path(&source);
+        // The existing copy, even renamed or moved, as long as it is still
+        // inside the PixTray folder (SEC-08); else `<stem>-annot.png`.
+        let out = Some(crate::annot_link::copy_path(Some(&store), &listed))
+            .filter(|p| p.is_file())
+            .and_then(|p| access::inside(&self.root, &p).ok().map(|_| p))
+            .unwrap_or_else(|| crate::annot_link::default_copy(&listed));
         let png = out_img
             .encode_png()
             .map_err(|e| err("INTERNAL", e.to_string()))?;
@@ -93,7 +94,7 @@ impl Agents {
             .list_captures(u32::MAX)
             .unwrap_or_default()
             .into_iter()
-            .find(|x| x.path == out)
+            .find(|x| crate::annot_link::same_file(&x.path, &out))
             .map(|x| x.id);
         let new_id = match existing {
             Some(id) => {
@@ -129,6 +130,7 @@ impl Agents {
                 })
                 .map_err(|e| err("INTERNAL", e.to_string()))?,
         };
+        crate::annot_link::link_path(&store, &out, &listed);
         let _ = std::fs::remove_file(crate::gallery::thumb_path(&self.root, &new_id));
         tr.target = Some(format!("capture {id}"));
 

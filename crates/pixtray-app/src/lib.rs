@@ -6,6 +6,7 @@
 //! MCP helpers, and will host the tray icon and egui windows (ADR-001).
 
 pub mod agent;
+pub mod annot_link;
 pub mod capture;
 pub mod clip_annotate;
 pub mod clipboard_files;

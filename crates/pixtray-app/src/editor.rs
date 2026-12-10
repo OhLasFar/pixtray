@@ -28,18 +28,12 @@ pub struct EditorArgs {
 
 /// Sidecar document path next to a capture: `shot.png` -> `shot.pixtray.json`.
 pub fn doc_path(image: &Path) -> PathBuf {
-    let stem = image
-        .file_stem()
-        .map_or_else(|| "capture".into(), |s| s.to_string_lossy().into_owned());
-    image.with_file_name(format!("{stem}.pixtray.json"))
+    pixtray_store::annotation_doc(image)
 }
 
 /// Annotated export path: `shot.png` -> `shot-annot.png`.
 pub fn annotated_path(image: &Path) -> PathBuf {
-    let stem = image
-        .file_stem()
-        .map_or_else(|| "capture".into(), |s| s.to_string_lossy().into_owned());
-    image.with_file_name(format!("{stem}-annot.png"))
+    crate::annot_link::default_copy(image)
 }
 
 /// Last tool + style, remembered across sessions (A9).
@@ -1594,7 +1588,9 @@ mod imp {
         fn save(&mut self) -> Option<PathBuf> {
             self.commit_text();
             let img = self.export()?;
-            let out = annotated_path(&self.args.image);
+            // The existing copy, even renamed or moved (#51).
+            let store = pixtray_store::Store::open_default().ok();
+            let out = crate::annot_link::copy_path(store.as_ref(), &self.args.image);
             let png = img.encode_png().ok()?;
             if let Err(e) = std::fs::write(&out, &png) {
                 self.say(tf("cannot write: {}", &[&e]));
@@ -1629,6 +1625,9 @@ mod imp {
                 }
             }
             catalog(&out, &img);
+            if let Some(store) = &store {
+                crate::annot_link::link_path(store, &out, &self.args.image);
+            }
             self.saved_rev = self.ed.revision();
             self.last_export = Some(out.clone());
             Some(out)
