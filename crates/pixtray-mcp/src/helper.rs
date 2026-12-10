@@ -72,7 +72,12 @@ pub fn run_stdio_helper() -> Result<i32> {
     rt.block_on(async move {
         use rmcp::ServiceExt as _;
         // Binds the connection as the agent's session (issue #7).
-        let server = crate::server::PixServer::new(stream);
+        // #57: when the app restarts (an update), calls wait for it and
+        // reconnect; if it does not come back, this starts it.
+        let server = crate::server::PixServer::with_reconnect(
+            stream,
+            Box::new(|| crate::server::wait_for_app().or_else(|| connect_or_start_app().ok())),
+        );
         let running = server
             .serve(rmcp::transport::stdio())
             .await

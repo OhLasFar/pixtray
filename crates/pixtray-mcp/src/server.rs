@@ -45,8 +45,14 @@ impl PixServer {
     /// Wrap an open IPC connection to the app and bind it as this agent's
     /// session (its recordings stop when it closes, issue #7).
     pub fn new(conn: Connection) -> Self {
+        Self::with_reconnect(conn, Box::new(wait_for_app))
+    }
+
+    /// Like [`Self::new`], with the way back to the app when it restarts
+    /// (an update, a crash): `pixtray mcp` also starts it if needed.
+    pub fn with_reconnect(conn: Connection, reconnect: Reconnect) -> Self {
         Self {
-            ipc: Arc::new(Pool::bind(conn)),
+            ipc: Arc::new(Pool::bind(conn, reconnect)),
             subs: Arc::new(Mutex::new(std::collections::HashSet::new())),
             poller: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
@@ -103,22 +109,99 @@ struct Pool {
     spare: Mutex<Vec<Connection>>,
     open: std::sync::atomic::AtomicUsize,
     /// Session key from `session.bind`; `None` for an app without it.
-    session: Option<String>,
+    /// Replaced when the app restarts and the session is bound again.
+    session: Mutex<Option<String>>,
+    /// Opens a new connection when the app went away (#57).
+    reconnect: Reconnect,
+}
+
+/// Opens a fresh connection to the app, `None` when it does not come back.
+pub type Reconnect = Box<dyn Fn() -> Option<Connection> + Send + Sync>;
+
+/// How long a call waits for a restarting app (an update restarts it).
+const APP_RETURN: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// Connect again, polling while the app restarts.
+pub(crate) fn wait_for_app() -> Option<Connection> {
+    let deadline = std::time::Instant::now() + APP_RETURN;
+    loop {
+        if let Ok(c) = pixtray_ipc::connect(&pixtray_ipc::endpoint_name()) {
+            return Some(c);
+        }
+        if std::time::Instant::now() >= deadline {
+            return None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+}
+
+/// The connection itself is gone (the app exited or restarted), as
+/// opposed to an answer from the app.
+fn connection_lost(r: &pixtray_ipc::Result<pixtray_ipc::Response>) -> bool {
+    matches!(r, Err(pixtray_ipc::Error::Io(_)))
+}
+
+fn session_of(conn: &mut Connection) -> Option<String> {
+    pixtray_ipc::call(conn, "session.bind", json!({}))
+        .ok()
+        .and_then(|r| r.result)
+        .and_then(|v| v.get("session")?.as_str().map(str::to_string))
+        .filter(|k| !k.is_empty())
 }
 
 impl Pool {
-    fn bind(mut conn: Connection) -> Self {
-        let session = pixtray_ipc::call(&mut conn, "session.bind", json!({}))
-            .ok()
-            .and_then(|r| r.result)
-            .and_then(|v| v.get("session")?.as_str().map(str::to_string))
-            .filter(|k| !k.is_empty());
+    fn bind(mut conn: Connection, reconnect: Reconnect) -> Self {
+        let session = session_of(&mut conn);
         Self {
             main: Mutex::new(conn),
             spare: Mutex::new(Vec::new()),
             open: std::sync::atomic::AtomicUsize::new(0),
-            session,
+            session: Mutex::new(session),
+            reconnect,
         }
+    }
+
+    /// #57: the app restarted under us. Open a new bound connection, drop
+    /// the dead spares, and run the call once more. A new app is a new
+    /// session: an "allow for this session" answer is asked again.
+    fn rebind_and_retry(
+        &self,
+        main: &mut Connection,
+        method: &str,
+        params: Value,
+    ) -> pixtray_ipc::Result<pixtray_ipc::Response> {
+        let Some(mut fresh) = (self.reconnect)() else {
+            return Err(pixtray_ipc::Error::Io(std::io::Error::new(
+                std::io::ErrorKind::NotConnected,
+                "the PixTray app is not running",
+            )));
+        };
+        let key = session_of(&mut fresh);
+        *main = fresh;
+        if let Ok(mut s) = self.session.lock() {
+            *s = key;
+        }
+        if let Ok(mut v) = self.spare.lock() {
+            let n = v.len();
+            v.clear();
+            self.open.fetch_sub(n, std::sync::atomic::Ordering::SeqCst);
+        }
+        eprintln!("pixtray mcp: reconnected to the PixTray app");
+        pixtray_ipc::call(main, method, params)
+    }
+
+    /// A call on the bound connection, reconnecting once if it is gone.
+    fn call_main(
+        &self,
+        c: &mut Connection,
+        method: &str,
+        params: Value,
+    ) -> pixtray_ipc::Result<pixtray_ipc::Response> {
+        let r = pixtray_ipc::call(c, method, params.clone());
+        if connection_lost(&r) {
+            return self.rebind_and_retry(c, method, params);
+        }
+        r
     }
 
     /// One request, on the bound connection if it is free, otherwise on a
@@ -127,7 +210,7 @@ impl Pool {
         use std::sync::TryLockError;
         use std::sync::atomic::Ordering;
         match self.main.try_lock() {
-            Ok(mut c) => return pixtray_ipc::call(&mut *c, method, params),
+            Ok(mut c) => return self.call_main(&mut c, method, params),
             Err(TryLockError::Poisoned(_)) => {
                 return Err(pixtray_ipc::Error::Decode("ipc lock poisoned".into()));
             }
@@ -136,7 +219,7 @@ impl Pool {
         let idle = self.spare.lock().ok().and_then(|mut v| v.pop());
         let conn = match idle {
             Some(c) => Some(c),
-            None => self.session.as_ref().and_then(|key| {
+            None => self.session_key().and_then(|key| {
                 if self.open.fetch_add(1, Ordering::SeqCst) >= MAX_SPARE {
                     self.open.fetch_sub(1, Ordering::SeqCst);
                     return None;
@@ -160,8 +243,9 @@ impl Pool {
                 .main
                 .lock()
                 .map_err(|_| pixtray_ipc::Error::Decode("ipc lock poisoned".into()))?;
-            return pixtray_ipc::call(&mut *c, method, params);
+            return self.call_main(&mut c, method, params);
         };
+        let params_retry = params.clone();
         let r = pixtray_ipc::call(&mut conn, method, params);
         if matches!(r, Ok(_) | Err(pixtray_ipc::Error::Rpc(_))) {
             if let Ok(mut v) = self.spare.lock() {
@@ -171,7 +255,20 @@ impl Pool {
             // A broken spare is dropped; another can be opened later.
             self.open.fetch_sub(1, Ordering::SeqCst);
         }
+        if connection_lost(&r) {
+            // The spare died with the app: go through the bound
+            // connection, which reconnects.
+            let mut c = self
+                .main
+                .lock()
+                .map_err(|_| pixtray_ipc::Error::Decode("ipc lock poisoned".into()))?;
+            return self.call_main(&mut c, method, params_retry);
+        }
         r
+    }
+
+    fn session_key(&self) -> Option<String> {
+        self.session.lock().ok().and_then(|s| s.clone())
     }
 }
 
@@ -330,7 +427,13 @@ pub fn to_result(v: &Value) -> CallToolResult {
     } else {
         CallToolResult::success(content)
     };
-    r.structured_content = structured;
+    // #57: an error carries no structuredContent. It could not match the
+    // tool's output schema, and strict clients (Cursor) then reject the
+    // whole answer with a schema error instead of showing ours. The
+    // `CODE: message` text holds it all.
+    if !is_error {
+        r.structured_content = structured;
+    }
     r
 }
 
@@ -338,7 +441,6 @@ pub fn to_result(v: &Value) -> CallToolResult {
 pub fn error_result(code: &str, message: &str) -> CallToolResult {
     to_result(&json!({
         "text": format!("{code}: {message}"),
-        "structured": {"error": {"code": code, "message": message}},
         "is_error": true,
     }))
 }
@@ -589,11 +691,8 @@ mod tests {
         assert_eq!(r.structured_content, Some(json!({"w": 10})));
         let e = error_result("MCP_DISABLED", "off");
         assert_eq!(e.is_error, Some(true));
-        assert_eq!(
-            e.structured_content
-                .as_ref()
-                .map(|s| s["error"]["code"].clone()),
-            Some(json!("MCP_DISABLED"))
-        );
+        // #57: no structuredContent on an error, the text says it all.
+        assert_eq!(e.structured_content, None);
+        assert!(format!("{:?}", e.content).contains("MCP_DISABLED"));
     }
 }

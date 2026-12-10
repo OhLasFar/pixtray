@@ -70,8 +70,11 @@ impl Client {
 
 fn error_code(result: &Value) -> Option<String> {
     (result.get("isError") == Some(&json!(true))).then(|| {
-        result["structuredContent"]["error"]["code"]
+        // Errors are `CODE: message` text, no structuredContent (#57).
+        assert!(result.get("structuredContent").is_none(), "{result}");
+        result["content"][0]["text"]
             .as_str()
+            .and_then(|t| t.split(':').next())
             .unwrap_or("?")
             .to_string()
     })
@@ -296,4 +299,84 @@ fn mcp_stdio_end_to_end() {
 
     drop(c);
     drop(app);
+}
+
+/// #57: an update restarts the app while `pixtray mcp` keeps running.
+/// The next call reconnects to the new app instead of failing for good.
+#[test]
+fn mcp_helper_survives_an_app_restart() {
+    let exe = env!("CARGO_BIN_EXE_pixtray");
+    let data = tempfile::tempdir().expect("tmp");
+    let instance = format!("e2erestart{}", std::process::id());
+    set_config(data.path(), false);
+    let start_app = || {
+        Proc(
+            Command::new(exe)
+                .env("PIXTRAY_DATA_DIR", data.path())
+                .env("PIXTRAY_INSTANCE", &instance)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .expect("spawn app"),
+        )
+    };
+    let app = start_app();
+    std::thread::sleep(Duration::from_secs(2));
+
+    let mut helper = Command::new(exe)
+        .arg("mcp")
+        .env("PIXTRAY_DATA_DIR", data.path())
+        .env("PIXTRAY_INSTANCE", &instance)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn helper");
+    let stdin = helper.stdin.take().expect("stdin");
+    let stdout = helper.stdout.take().expect("stdout");
+    let (tx, rx) = channel();
+    std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines() {
+            let Ok(line) = line else { break };
+            let v = serde_json::from_str::<Value>(&line)
+                .unwrap_or_else(|_| json!({"stdout_pollution": line}));
+            let _ = tx.send(v);
+        }
+    });
+    let mut c = Client {
+        stdin,
+        rx,
+        next: 0,
+        _proc: Proc(helper),
+    };
+    c.request(
+        "initialize",
+        json!({
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "pixtray-e2e", "version": "1.0"}
+        }),
+    );
+    c.send(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
+
+    // The app answers (agents are off: MCP_DISABLED comes from the app).
+    let before = c.call("list_displays", json!({}));
+    assert_eq!(
+        error_code(&before).as_deref(),
+        Some("MCP_DISABLED"),
+        "{before}"
+    );
+
+    // The app goes away and a new one starts, as an update does.
+    drop(app);
+    std::thread::sleep(Duration::from_millis(500));
+    let _app2 = start_app();
+
+    let after = c.call("list_displays", json!({}));
+    assert_eq!(
+        error_code(&after).as_deref(),
+        Some("MCP_DISABLED"),
+        "{after}"
+    );
 }
