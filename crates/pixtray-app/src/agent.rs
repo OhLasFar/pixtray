@@ -1434,30 +1434,57 @@ mod linux_mcp {
         assert_eq!(err.code, "UNSUPPORTED_ON_PLATFORM");
     }
 
+    /// A small region on the first display. Xvfb is not always at (0, 0).
+    fn region_on_first_display(a: &Agents) -> Value {
+        let listed = tool(a, "list_displays", json!({})).expect("displays");
+        let b = &listed["structured"]["displays"][0]["bounds"];
+        let x = b["x"].as_i64().unwrap_or(0);
+        let y = b["y"].as_i64().unwrap_or(0);
+        let w = b["w"].as_i64().unwrap_or(64).clamp(1, 64);
+        let h = b["h"].as_i64().unwrap_or(48).clamp(1, 48);
+        json!({"type": "region", "x": x, "y": y, "w": w, "h": h})
+    }
+
     #[test]
     fn redaction_that_cannot_run_shares_nothing() {
         if std::env::var_os("DISPLAY").is_none() {
             return;
         }
         let (_dir, ocr_on) = hub(true, false);
+        let region = region_on_first_display(&ocr_on);
         let err = tool(
             &ocr_on,
             "capture",
-            json!({"target": {"type": "region", "x": 0, "y": 0, "w": 64, "h": 48}, "include_image": false}),
+            json!({"target": region, "include_image": false}),
         )
         .expect_err("ocr");
-        assert_eq!(err.code, "REDACTION_FAILED", "{}", err.message);
-        assert!(err.message.contains("ocr"), "{}", err.message);
+        // No EWMH window list (bare Xvfb): the screen is not shared at all.
+        // A real session reaches the OCR check and fails closed there.
+        assert!(
+            err.code == "REDACTION_FAILED" || err.code == "CAPTURE_FAILED",
+            "{}",
+            err.message
+        );
+        if err.code == "REDACTION_FAILED" {
+            assert!(err.message.contains("ocr"), "{}", err.message);
+        }
 
         let (_dir, pw_on) = hub(false, true);
+        let region = region_on_first_display(&pw_on);
         let err = tool(
             &pw_on,
             "capture",
-            json!({"target": {"type": "region", "x": 0, "y": 0, "w": 64, "h": 48}, "include_image": false}),
+            json!({"target": region, "include_image": false}),
         )
         .expect_err("password");
-        assert_eq!(err.code, "REDACTION_FAILED", "{}", err.message);
-        assert!(err.message.contains("password"), "{}", err.message);
+        assert!(
+            err.code == "REDACTION_FAILED" || err.code == "CAPTURE_FAILED",
+            "{}",
+            err.message
+        );
+        if err.code == "REDACTION_FAILED" {
+            assert!(err.message.contains("password"), "{}", err.message);
+        }
     }
 
     #[test]
@@ -1471,7 +1498,30 @@ mod linux_mcp {
             .as_array()
             .expect("displays array");
         assert!(!displays.is_empty());
-        let id = displays[0]["id"].as_str().expect("id");
+        let id = displays[0]["id"].as_str().expect("id").to_string();
+        // Without _NET_CLIENT_LIST_STACKING the window list cannot be
+        // trusted, so a screen capture must share nothing.
+        let windows = match tool(&a, "list_windows", json!({})) {
+            Ok(v) => v,
+            Err(err) => {
+                let shot = tool(
+                    &a,
+                    "capture",
+                    json!({
+                        "target": {"type": "screen", "display_id": id},
+                        "format": "png",
+                        "include_image": false
+                    }),
+                )
+                .expect_err("fail closed");
+                assert_eq!(
+                    shot.code, "CAPTURE_FAILED",
+                    "{} / {}",
+                    shot.message, err.message
+                );
+                return;
+            }
+        };
         let shot = tool(
             &a,
             "capture",
@@ -1487,20 +1537,20 @@ mod linux_mcp {
         let bytes = std::fs::read(path).expect("read png");
         assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
 
-        let windows = tool(&a, "list_windows", json!({})).expect("windows");
-        assert!(windows["structured"]["windows"].is_array());
-
-        let region = tool(
+        let region = region_on_first_display(&a);
+        let region_shot = tool(
             &a,
             "capture",
             json!({
-                "target": {"type": "region", "x": 0, "y": 0, "w": 80, "h": 60},
+                "target": region,
                 "format": "png",
                 "include_image": false
             }),
         )
         .expect("region");
-        let region_path = region["structured"]["path"].as_str().expect("region path");
+        let region_path = region_shot["structured"]["path"]
+            .as_str()
+            .expect("region path");
         let region_bytes = std::fs::read(region_path).expect("region png");
         assert_eq!(&region_bytes[..4], b"\x89PNG");
 

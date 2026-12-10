@@ -84,9 +84,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libxcb1-dev libxrandr-dev libdbus-1-dev \
             libpipewire-0.3-dev libwayland-dev libegl-dev libglib2.0-dev \
-            libgbm-dev clang libclang-dev pkg-config xvfb
-      # xvfb gives list_displays / capture a real X11 server.
-      - run: xvfb-run -a cargo nextest run --workspace --all-targets --locked
+            libgbm-dev clang libclang-dev pkg-config xvfb openbox
+      # Xvfb plus a window manager, so _NET_CLIENT_LIST_STACKING exists
+      # and a screen capture can return a PNG (bare Xvfb fail-closes).
+      - run: |
+          xvfb-run -a -s "-screen 0 1280x1024x24" \
+            bash -c 'openbox >/tmp/openbox.log 2>&1 & sleep 1; exec cargo nextest run --workspace --all-targets --locked'
 
   build-cross:
     name: build (${{ matrix.os }})

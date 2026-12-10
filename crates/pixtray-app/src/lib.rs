@@ -120,13 +120,14 @@ pub fn spawn_detached(exe: &std::path::Path, args: &[&str]) -> std::io::Result<(
 /// the tray would otherwise flash a terminal (Print Screen, editor, UI).
 #[must_use]
 pub fn child(exe: &std::path::Path) -> std::process::Command {
-    let c = std::process::Command::new(exe);
     #[cfg(target_os = "windows")]
     {
-        return hide_console(c);
+        hide_console(std::process::Command::new(exe))
     }
     #[cfg(not(target_os = "windows"))]
-    c
+    {
+        std::process::Command::new(exe)
+    }
 }
 
 /// A child without a console window (Print Screen, editor, UI).
