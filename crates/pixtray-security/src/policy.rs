@@ -160,7 +160,15 @@ impl WindowPolicy {
         {
             return true;
         }
-        self.allowlist && !self.allow_processes.iter().any(|p| same_proc(p, proc))
+        // Allow rules match the name exactly (only `.exe` and case are
+        // ignored): the token match above is fine for deny rules, where
+        // hiding more is safe, but here it would let `evil-code` through
+        // an allowlist that names `code`.
+        self.allowlist
+            && !self
+                .allow_processes
+                .iter()
+                .any(|p| proc_key(p) == proc_key(proc))
     }
 }
 
@@ -258,6 +266,11 @@ mod tests {
         assert!(p.blocks(None, &win("chrome.exe", "x")));
         assert!(p.blocks(None, &win("keepass.exe", "x")), "deny wins");
         assert!(!p.allowlist_is_empty());
+        // Same app on X11 (`WM_CLASS`, no `.exe`) is allowed...
+        assert!(!p.blocks(None, &win("Code", "x")));
+        // ...but an allow rule never matches a different, longer name.
+        assert!(p.blocks(None, &win("evil-code.exe", "x")));
+        assert!(p.blocks(None, &win("org.evil.Code", "x")));
     }
 
     #[test]
