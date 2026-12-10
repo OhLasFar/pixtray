@@ -199,7 +199,8 @@ jobs:
   linux:
     name: linux binary (x64)
     needs: [deny, windows]
-    runs-on: ubuntu-latest
+    # 24.04: the 26.04 runner image cannot install the X11 build packages.
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
