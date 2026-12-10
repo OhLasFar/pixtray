@@ -35,6 +35,8 @@ jobs:
     if: github.event_name != 'release'
     runs-on: ubuntu-latest
     permissions:
+      # deploy-pages lists this run's artifacts to find the site.
+      actions: read
       contents: read
       pages: write
       id-token: write
