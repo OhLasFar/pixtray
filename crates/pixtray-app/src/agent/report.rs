@@ -58,17 +58,10 @@ impl Agents {
             ],
         )?;
         let red = Self::redactor(cfg)?;
+        let home = user_home();
         let clean = |s: &str| -> String {
-            let mut out = red.redact_text(s).0;
-            if let Some(home) = std::env::var_os("USERPROFILE") {
-                let home = home.to_string_lossy().to_string();
-                if !home.is_empty() {
-                    out = out
-                        .replace(&home, "%USERPROFILE%")
-                        .replace(&home.replace('\\', "/"), "%USERPROFILE%");
-                }
-            }
-            out
+            let out = red.redact_text(s).0;
+            mask_home(&out, home.as_ref())
         };
         let tick = |s: &str| clean(s).replace('`', "'");
         let mut body = String::new();
@@ -236,4 +229,90 @@ pub(super) fn last_log_lines(dir: &Path, n: usize) -> String {
     let text = std::fs::read_to_string(f.path()).unwrap_or_default();
     let lines: Vec<&str> = text.lines().collect();
     lines[lines.len().saturating_sub(n)..].join("\n")
+}
+
+/// The user's home folder and how a report names it instead: the
+/// profile on Windows, `$HOME` elsewhere (#52).
+fn user_home() -> Option<(String, &'static str)> {
+    let (var, label) = if cfg!(windows) {
+        ("USERPROFILE", "%USERPROFILE%")
+    } else {
+        ("HOME", "~")
+    };
+    let home = std::env::var_os(var)?.to_string_lossy().into_owned();
+    Some((home, label))
+}
+
+/// Replace the home folder in `s` with its label, in both slash styles.
+/// Only whole path parts match: `/home/al` leaves `/home/alice` alone.
+/// A home of `/` (or empty) is ignored, it would mask every path.
+fn mask_home(s: &str, home: Option<&(String, &str)>) -> String {
+    let Some((home, label)) = home else {
+        return s.to_string();
+    };
+    let home = home.trim_end_matches(['/', '\\']);
+    if home.is_empty() {
+        return s.to_string();
+    }
+    let mut out = s.to_string();
+    for form in [home.to_string(), home.replace('\\', "/")] {
+        let mut done = String::with_capacity(out.len());
+        let mut rest = out.as_str();
+        while let Some(i) = rest.find(&form) {
+            let after = &rest[i + form.len()..];
+            let whole = after
+                .chars()
+                .next()
+                .is_none_or(|c| !(c.is_alphanumeric() || matches!(c, '_' | '-' | '.')));
+            done.push_str(&rest[..i]);
+            done.push_str(if whole { label } else { &form });
+            rest = after;
+        }
+        done.push_str(rest);
+        out = done;
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::mask_home;
+
+    #[test]
+    fn linux_home_is_masked_in_log_lines() {
+        let home = ("/home/alice".to_string(), "~");
+        let log = "INFO pixtray store ready root=/home/alice/.local/share/PixTray\n\
+                   INFO ipc client accepted exe=/home/alice/.local/bin/pixtray\n\
+                   cwd=/home/alice";
+        let out = mask_home(log, Some(&home));
+        assert!(!out.contains("/home/alice"), "{out}");
+        assert!(out.contains("root=~/.local/share/PixTray"));
+        assert!(out.contains("exe=~/.local/bin/pixtray"));
+        assert!(out.ends_with("cwd=~"));
+    }
+
+    #[test]
+    fn only_whole_path_parts_match() {
+        let home = ("/home/al/".to_string(), "~");
+        assert_eq!(
+            mask_home("/home/alice/x and /home/al/y", Some(&home)),
+            "/home/alice/x and ~/y"
+        );
+    }
+
+    #[test]
+    fn windows_profile_in_both_slash_styles() {
+        let home = (r"C:\Users\Bob".to_string(), "%USERPROFILE%");
+        assert_eq!(
+            mask_home(r"C:\Users\Bob\AppData and C:/Users/Bob/x", Some(&home)),
+            r"%USERPROFILE%\AppData and %USERPROFILE%/x"
+        );
+    }
+
+    #[test]
+    fn a_root_or_missing_home_masks_nothing() {
+        let root = ("/".to_string(), "~");
+        assert_eq!(mask_home("/usr/bin", Some(&root)), "/usr/bin");
+        assert_eq!(mask_home("/usr/bin", None), "/usr/bin");
+    }
 }
