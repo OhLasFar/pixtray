@@ -157,18 +157,18 @@ footer .brand{font-size:15px;margin-right:auto}footer .brand img{width:22px;heig
 <main id="main">
 <div class="wrap">
 <div class="hero">
-  <a class="badge" href="https://github.com/OhLasFar/pixtray/releases/tag/v0.1.4"><b>NEW</b> Version 0.1.4 is out &rsaquo;</a>
+  <a class="badge" href="https://github.com/OhLasFar/pixtray/releases/tag/{{TAG}}"><b>NEW</b> Version {{VERSION}} is out &rsaquo;</a>
   <h1>Screenshots for humans <em>and AI agents</em></h1>
   <p class="lead">Capture, annotate and organize on Windows. Then give Claude Code, Codex or Cursor eyes on your screen over MCP. <b>It sees, it never touches</b>: no clicks, no keystrokes.</p>
   <div class="cta">
-    <a class="btn pri" href="https://github.com/OhLasFar/pixtray/releases/download/v0.1.4/pixtray-setup-v0.1.4.exe">
+    <a class="btn pri" href="https://github.com/OhLasFar/pixtray/releases/download/{{TAG}}/pixtray-setup-{{TAG}}.exe">
       <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.5 10.5 4.4v7.1H3V5.5Zm0 13 7.5 1.1v-7H3v5.9Zm8.4 1.2L21 21v-8.4h-9.6v7.1Zm0-15.4v7.2H21V3l-9.6 1.3Z"/></svg>
       Download for Windows</a>
     <a class="btn out" href="https://github.com/OhLasFar/pixtray">
       <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-3.2 19.5c.5.1.7-.2.7-.5v-1.7c-2.8.6-3.4-1.3-3.4-1.3-.4-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.4 1.1 2.9.8.1-.6.4-1.1.6-1.3-2.2-.3-4.6-1.1-4.6-5a3.9 3.9 0 0 1 1-2.7c-.1-.3-.5-1.3.1-2.7 0 0 .9-.3 2.8 1a9.6 9.6 0 0 1 5 0c1.9-1.3 2.8-1 2.8-1 .6 1.4.2 2.4.1 2.7a3.9 3.9 0 0 1 1 2.7c0 3.9-2.4 4.7-4.6 5 .4.3.7.9.7 1.9V21c0 .3.2.6.7.5A10 10 0 0 0 12 2Z"/></svg>
       Star on GitHub</a>
   </div>
-  <p class="fine">Free and open source (GPL-3.0) · Windows 10 22H2 or 11 · 8.8 MB · no admin rights, or a portable exe</p>
+  <p class="fine">Free and open source (GPL-3.0) · Windows 10 22H2 or 11 · {{SIZE}} MB · no admin rights, or a portable exe</p>
 
   <div class="stage">
     <div class="frame">
@@ -278,7 +278,7 @@ footer .brand{font-size:15px;margin-right:auto}footer .brand img{width:22px;heig
       <tr><th scope="row">Path for an agent on the clipboard</th><td class="y us">Yes, one shortcut</td><td class="n">No</td><td class="n">Not built in</td><td class="n">No</td></tr>
       <tr><th scope="row">MCP server for agents</th><td class="y us">Built in, local, off by default</td><td class="n">No</td><td class="n">No</td><td class="y">Yes, for URLs</td></tr>
       <tr><th scope="row">Masks secrets before an agent sees them</th><td class="y us">Yes</td><td class="n">n/a</td><td class="n">n/a</td><td class="n">n/a</td></tr>
-      <tr><th scope="row">Platforms</th><td class="us">Windows (macOS, Linux later)</td><td>Windows</td><td>Windows</td><td>Any (cloud)</td></tr>
+      <tr><th scope="row">Platforms</th><td class="us">Windows (Linux: MCP server; macOS later)</td><td>Windows</td><td>Windows</td><td>Any (cloud)</td></tr>
     </tbody>
   </table>
   </div>
@@ -296,7 +296,7 @@ footer .brand{font-size:15px;margin-right:auto}footer .brand img{width:22px;heig
     <details><summary>Does anything go to the internet?</summary><p>Only a once-a-day update check against GitHub, which sends no user data and can be turned off. Captures, OCR and the MCP server all stay on your PC.</p></details>
     <details><summary>Which agents work with it?</summary><p>Any MCP client: Claude Code, Claude Desktop, Codex, Cursor, VS Code, Gemini CLI, Grok Build and others. Settings &gt; Agents writes the configuration for you. Local HTTP with a token is there for clients in WSL or a container, and signed links for agents on an SSH box.</p></details>
     <details><summary>Windows says "Windows protected your PC". Is it safe?</summary><p>The installer is not code-signed yet, so SmartScreen asks once: choose More info &gt; Run anyway. Every file is listed with its SHA-256 next to an SBOM and the third-party licenses, and the build runs in public on GitHub Actions.</p></details>
-    <details><summary>Mac or Linux?</summary><p>Windows first. The capture and MCP layers are written to be ported; macOS and Linux come later.</p></details>
+    <details><summary>Mac or Linux?</summary><p>Windows first. On Linux (X11), the MCP server already runs: agents can list and capture screens and windows; the tray and editor stay Windows-only. macOS comes later.</p></details>
   </div>
 </section>
 
@@ -304,9 +304,9 @@ footer .brand{font-size:15px;margin-right:auto}footer .brand img{width:22px;heig
   <h2>Give your agent eyes, keep your hands</h2>
   <p class="sub" style="margin-inline:auto">Per-user installer, no admin rights, or a portable exe that runs from anywhere.</p>
   <div class="cta">
-    <a class="btn pri" href="https://github.com/OhLasFar/pixtray/releases/download/v0.1.4/pixtray-setup-v0.1.4.exe">
+    <a class="btn pri" href="https://github.com/OhLasFar/pixtray/releases/download/{{TAG}}/pixtray-setup-{{TAG}}.exe">
       <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.5 10.5 4.4v7.1H3V5.5Zm0 13 7.5 1.1v-7H3v5.9Zm8.4 1.2L21 21v-8.4h-9.6v7.1Zm0-15.4v7.2H21V3l-9.6 1.3Z"/></svg>
-      Download PixTray 0.1.4</a>
+      Download PixTray {{VERSION}}</a>
     <a class="btn out" href="https://github.com/OhLasFar/pixtray/blob/main/docs/guide.md">Read the guide</a>
   </div>
   <p class="fine"><a href="https://github.com/OhLasFar/pixtray/releases/latest">All files and checksums</a> · <code>winget install OhLasFar.PixTray</code> soon</p>

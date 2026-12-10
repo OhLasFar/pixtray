@@ -4,7 +4,8 @@ One static page: `index.html` + `assets/`. No build step, no script, no
 tracker, no external request (fonts are the system ones). It follows
 the system light or dark mode.
 
-Preview: open `site/index.html` in a browser.
+Preview: open `site/index.html` in a browser. `{{TAG}}`, `{{VERSION}}`
+and `{{SIZE}}` stay as is locally; the deploy fills them in.
 
 ## Publish
 
@@ -13,8 +14,10 @@ Published on GitHub Pages: https://ohlasfar.github.io/pixtray/ .
 that touches it (no build step). A custom domain can come later (E3);
 then update the `canonical`, `og:url` and `og:image` URLs.
 
-Each release: update the version in the badge and the two download
-buttons (`pixtray-setup-vX.Y.Z.exe`) and the installer size.
+Each release refreshes the page by itself: publishing a release starts
+the workflow again on `main`, which fills `{{TAG}}`, `{{VERSION}}` and
+`{{SIZE}}` (installer size in MB) from the latest published release.
+Pre-releases are not "latest", so they leave the page alone.
 
 ## Still to do
 
