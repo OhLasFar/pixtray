@@ -4,6 +4,18 @@ Every release of PixTray. Built from the commit history with
 [git-cliff](https://git-cliff.org) (`cliff.toml`); the release notes in
 `docs/release-notes/` tell the same story for people.
 
+## 0.2.2 (2026-12-10)
+
+### Fixes
+
+- **mcp**: Reconnect after the app restarts; errors fit every client
+- **bundle**: A lock file being deleted means busy, not an error
+- **overlay**: Window and Screen modes take the click again
+
+### Documentation
+
+- **launch**: Registry entry for 0.2.1
+
 ## 0.2.1 (2026-12-10)
 
 ### Features
@@ -23,6 +35,7 @@ Every release of PixTray. Built from the commit history with
 ### Build and release
 
 - **pages**: Let the deploy job read this run's artifacts
+- V0.2.1
 
 ## 0.2.0 (2026-12-10)
 
