@@ -20,13 +20,52 @@ fn xc<T>(r: XCapResult<T>) -> Result<T> {
     r.map_err(|e| Error::Backend(e.to_string()))
 }
 
+/// Run an xcap call that may panic instead of failing: its Wayland path
+/// (libwayshot) panics when the compositor lacks a protocol version. A
+/// panic must end as an error for this one call, not take the IPC
+/// connection thread down with it.
+fn guarded<T>(f: impl FnOnce() -> XCapResult<T>) -> Result<T> {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+        Ok(r) => xc(r),
+        Err(p) => {
+            let why = p
+                .downcast_ref::<String>()
+                .map(String::as_str)
+                .or_else(|| p.downcast_ref::<&str>().copied())
+                .unwrap_or("unknown panic");
+            Err(Error::Backend(format!(
+                "screen capture library failed: {why}"
+            )))
+        }
+    }
+}
+
+/// Rewrite "no `_NET_CLIENT_LIST_STACKING`" (a bare X server with no
+/// window manager) into something a user can act on (issue #48).
+#[cfg(target_os = "linux")]
+fn explain_window_list(e: Error) -> Error {
+    match e {
+        Error::Backend(s) if s.contains("_NET_CLIENT_LIST_STACKING") => {
+            let display = std::env::var("DISPLAY").unwrap_or_default();
+            Error::Unsupported(format!(
+                "no EWMH window manager on DISPLAY={display} (_NET_CLIENT_LIST_STACKING is missing). PixTray needs one to know which windows to hide. Start a window manager or a desktop session, then retry"
+            ))
+        }
+        other => other,
+    }
+}
+
+/// Screen and region captures on a Wayland session (see `capture`).
+#[cfg(target_os = "linux")]
+const WAYLAND_SCREEN: &str = "screen and region captures are off on a Wayland session: PixTray cannot see native Wayland windows, so it could not hide the ones the user blocked. Capture a single window (X11 / XWayland apps), or log in to an X11 session";
+
 /// Why capture cannot run on this Linux session, or `None` to proceed.
 ///
 /// X11 (`DISPLAY` set) is the supported path. A Wayland session with no
-/// X11 display cannot list monitors through xcap (it still needs X11 for
-/// enumeration). When both are present, xcap itself sends screen grabs to
-/// xdg-desktop-portal; failures from that path are rewritten by
-/// [`explain`].
+/// X11 display cannot list monitors or windows through xcap (it still
+/// needs X11 for enumeration). With `XWayland`, windows of X11 apps can be
+/// listed and captured; screen and region captures are refused there
+/// (see [`WAYLAND_SCREEN`]).
 #[cfg(target_os = "linux")]
 pub(crate) fn capture_blocker(
     display: Option<&str>,
@@ -41,11 +80,51 @@ pub(crate) fn capture_blocker(
         || wayland.is_some_and(|w| w.to_ascii_lowercase().contains("wayland"));
     if wayland {
         Some(
-            "Wayland session and DISPLAY is unset. PixTray lists windows and captures screens through X11. xdg-desktop-portal is only tried when X11 is also available (XWayland). Start an X11 session, or XWayland, and set DISPLAY.",
+            "Wayland session and DISPLAY is unset. PixTray lists and captures windows through X11 (XWayland). Log in to an X11 session, or make sure XWayland runs and DISPLAY is set.",
         )
     } else {
         Some("no X11 display: set DISPLAY. PixTray on Linux captures through X11.")
     }
+}
+
+/// Direct X11 reads that xcap does not do.
+#[cfg(target_os = "linux")]
+mod x11 {
+    use xcb::XidNew as _;
+    use xcb::x;
+
+    /// `WM_NAME` whatever its type (`STRING` is Latin-1, the usual type
+    /// for Xt / Motif / plain Xlib apps). `None` when unset or empty.
+    pub(super) fn wm_name(id: u32) -> Option<String> {
+        let (conn, _) = xcb::Connection::connect(None).ok()?;
+        let cookie = conn.send_request(&x::GetProperty {
+            delete: false,
+            window: x::Window::new(id),
+            property: x::ATOM_WM_NAME,
+            r#type: x::ATOM_ANY,
+            long_offset: 0,
+            long_length: 1024,
+        });
+        let reply = conn.wait_for_reply(cookie).ok()?;
+        if reply.format() != 8 {
+            return None;
+        }
+        let bytes: &[u8] = reply.value();
+        let name = if reply.r#type() == x::ATOM_STRING {
+            bytes.iter().map(|&b| char::from(b)).collect()
+        } else {
+            String::from_utf8_lossy(bytes).into_owned()
+        };
+        Some(name).filter(|n| !n.is_empty())
+    }
+}
+
+/// Every top-level window, topmost first, with clear errors.
+fn all_windows() -> Result<Vec<xcap::Window>> {
+    let r = guarded(xcap::Window::all);
+    #[cfg(target_os = "linux")]
+    let r = r.map_err(explain_window_list);
+    r.map_err(explain)
 }
 
 #[cfg(target_os = "linux")]
@@ -70,7 +149,7 @@ fn wayland_session() -> bool {
             .is_some_and(|w| w.to_ascii_lowercase().contains("wayland"))
 }
 
-/// Attach a Wayland hint when the portal path failed. No-op off Linux
+/// Attach a Wayland hint when xcap's Wayland path failed. No-op off Linux
 /// and on a plain X11 session.
 fn explain(e: Error) -> Error {
     #[cfg(target_os = "linux")]
@@ -79,11 +158,11 @@ fn explain(e: Error) -> Error {
             return e;
         }
         let msg = match e {
-            Error::Backend(s) | Error::Unsupported(s) => s,
+            Error::Backend(s) => s,
             other => return other,
         };
         Error::Backend(format!(
-            "{msg}. Wayland screen capture goes through xdg-desktop-portal and fails when the portal is missing or the permission was refused. Window listing is X11/XWayland only. For a direct X11 capture, unset WAYLAND_DISPLAY, set XDG_SESSION_TYPE=x11 and set DISPLAY."
+            "{msg}. On a Wayland session PixTray only sees X11 (XWayland) windows; log in to an X11 session for full support."
         ))
     }
     #[cfg(not(target_os = "linux"))]
@@ -102,7 +181,7 @@ impl XcapBackend {
     }
 
     fn monitor(id: &str) -> Result<(xcap::Monitor, Display)> {
-        for m in xc(xcap::Monitor::all())? {
+        for m in guarded(xcap::Monitor::all).map_err(explain)? {
             let d = to_display(&m)?;
             if d.id == id || d.name == id {
                 return Ok((m, d));
@@ -144,11 +223,27 @@ fn to_display(m: &xcap::Monitor) -> Result<Display> {
 
 fn to_window(w: &xcap::Window) -> Result<WindowInfo> {
     let (x, y) = (xc(w.x())?, xc(w.y())?);
+    let id = xc(w.id())?;
+    // X11: a window without `_NET_WM_PID` or `WM_CLASS` must stay in the
+    // list (empty values), or it is neither shown nor masked. A missing
+    // title falls back to `WM_NAME` of any type (xcap only reads
+    // `COMPOUND_TEXT` there), or a deny-title rule would miss it.
+    #[cfg(target_os = "linux")]
+    let (title, process, pid) = {
+        let title = w.title().ok().filter(|t| !t.is_empty());
+        (
+            title.or_else(|| x11::wm_name(id)).unwrap_or_default(),
+            w.app_name().unwrap_or_default(),
+            w.pid().unwrap_or(0),
+        )
+    };
+    #[cfg(not(target_os = "linux"))]
+    let (title, process, pid) = (xc(w.title())?, xc(w.app_name())?, xc(w.pid())?);
     Ok(WindowInfo {
-        hwnd: u64::from(xc(w.id())?),
-        title: xc(w.title())?,
-        process: xc(w.app_name())?,
-        pid: xc(w.pid())?,
+        hwnd: u64::from(id),
+        title,
+        process,
+        pid,
         bounds: Rect::new(
             x,
             y,
@@ -157,10 +252,7 @@ fn to_window(w: &xcap::Window) -> Result<WindowInfo> {
         ),
         minimized: xc(w.is_minimized())?,
         maximized: xc(w.is_maximized())?,
-        z_order: xc(w.z())
-            .ok()
-            .and_then(|z| u32::try_from(z).ok())
-            .unwrap_or(0),
+        z_order: 0, // set by `windows()` from the stacking order
         display_id: w
             .current_monitor()
             .ok()
@@ -190,7 +282,7 @@ impl CaptureBackend for XcapBackend {
     fn displays(&self) -> Result<Vec<Display>> {
         #[cfg(target_os = "linux")]
         ensure_x11()?;
-        let mut out: Vec<Display> = xc(xcap::Monitor::all())
+        let mut out: Vec<Display> = guarded(xcap::Monitor::all)
             .map_err(explain)?
             .iter()
             .filter_map(|m| to_display(m).ok())
@@ -214,10 +306,20 @@ impl CaptureBackend for XcapBackend {
     fn windows(&self) -> Result<Vec<WindowInfo>> {
         #[cfg(target_os = "linux")]
         ensure_x11()?;
-        let mut out: Vec<WindowInfo> = xc(xcap::Window::all())
-            .map_err(explain)?
+        // `Window::all()` is topmost first on every OS (xcap reverses
+        // `_NET_CLIENT_LIST_STACKING`, which is bottom first). Its index is
+        // our `z_order` (0 = topmost, like `EnumWindows`). Not `Window::z()`:
+        // that one counts the other way (bigger = in front), so a blocked
+        // window above another one was left unmasked (issue #43), and it
+        // lists every window again for each call.
+        let mut out: Vec<WindowInfo> = all_windows()?
             .iter()
-            .filter_map(|w| to_window(w).ok())
+            .enumerate()
+            .filter_map(|(i, w)| {
+                let mut info = to_window(w).ok()?;
+                info.z_order = u32::try_from(i).unwrap_or(u32::MAX);
+                Some(info)
+            })
             .filter(|w| !w.bounds.is_empty())
             .collect();
         out.sort_by_key(|w| w.hwnd);
@@ -227,7 +329,7 @@ impl CaptureBackend for XcapBackend {
     fn focused_window_id(&self) -> Result<Option<u64>> {
         #[cfg(target_os = "linux")]
         ensure_x11()?;
-        let wins = xc(xcap::Window::all()).map_err(explain)?;
+        let wins = all_windows()?;
         for w in wins {
             if w.is_focused().unwrap_or(false) {
                 return Ok(w.id().ok().map(u64::from));
@@ -242,8 +344,17 @@ impl CaptureBackend for XcapBackend {
         let _ = opts; // xcap has no cursor option; C2's WGC backend will
         match target {
             CaptureTarget::Display(id) => {
+                // Fail closed on Wayland: xcap takes the screen image from
+                // the compositor, so native Wayland windows are in it, but
+                // the window list (and so the deny list) only sees X11
+                // windows. A Wayland password manager would not be masked.
+                // Regions are cut from this capture, so they stop here too.
+                #[cfg(target_os = "linux")]
+                if wayland_session() {
+                    return Err(Error::Unsupported(WAYLAND_SCREEN.to_string()));
+                }
                 let (m, d) = Self::monitor(id)?;
-                let img = xc(m.capture_image()).map_err(explain)?;
+                let img = guarded(|| m.capture_image()).map_err(explain)?;
                 Ok(to_frame(
                     img,
                     (d.bounds_physical.left, d.bounds_physical.top),
@@ -251,7 +362,7 @@ impl CaptureBackend for XcapBackend {
                 ))
             }
             CaptureTarget::Window(hwnd) => {
-                let w = xc(xcap::Window::all())?
+                let w = all_windows()?
                     .into_iter()
                     .find(|w| w.id().map(u64::from).unwrap_or(0) == *hwnd)
                     .ok_or_else(|| Error::NotFound(format!("window {hwnd}")))?;
@@ -259,7 +370,7 @@ impl CaptureBackend for XcapBackend {
                     return Err(Error::WindowMinimized);
                 }
                 let b = to_window(&w)?.bounds;
-                let img = xc(w.capture_image()).map_err(explain)?;
+                let img = guarded(|| w.capture_image()).map_err(explain)?;
                 Ok(to_frame(img, (b.left, b.top), 1.0))
             }
             CaptureTarget::Region(_) | CaptureTarget::VirtualDesktop => {
@@ -286,7 +397,24 @@ mod linux_session_tests {
         assert!(x11.contains("DISPLAY"), "{x11}");
         let wayland = capture_blocker(None, Some("wayland"), Some("wayland-0")).expect("blocked");
         assert!(wayland.contains("Wayland"), "{wayland}");
-        assert!(wayland.contains("xdg-desktop-portal"), "{wayland}");
+        assert!(wayland.contains("XWayland"), "{wayland}");
         assert!(capture_blocker(Some(""), None, None).is_some());
+    }
+
+    #[test]
+    fn a_panic_in_xcap_is_an_error() {
+        let r: crate::error::Result<u8> = super::guarded(|| panic!("UnsupportedVersion"));
+        let e = r.expect_err("panic becomes an error").to_string();
+        assert!(e.contains("UnsupportedVersion"), "{e}");
+    }
+
+    #[test]
+    fn missing_window_manager_is_named() {
+        let e = super::explain_window_list(crate::error::Error::Backend(
+            "_NET_CLIENT_LIST_STACKING not supported".into(),
+        ))
+        .to_string();
+        assert!(e.contains("no EWMH window manager"), "{e}");
+        assert!(e.contains("Start a window manager"), "{e}");
     }
 }

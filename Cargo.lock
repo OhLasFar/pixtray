@@ -3597,6 +3597,7 @@ dependencies = [
  "windows-capture",
  "windows-sys 0.61.2",
  "xcap",
+ "xcb",
 ]
 
 [[package]]
