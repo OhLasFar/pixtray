@@ -158,6 +158,8 @@ mod imp {
         hover: Option<usize>,
         /// Picker / ruler text to hand back.
         info: Option<String>,
+        /// When the overlays were taken off the screen (confirm or cancel).
+        hidden_at: Option<Instant>,
     }
 
     /// One bar button.
@@ -308,6 +310,25 @@ mod imp {
             for ow in self.ovls.values() {
                 ow.window.request_redraw();
             }
+        }
+
+        /// Take every overlay off the screen the moment the session ends
+        /// (#39). Before, they stayed up until the event loop wound down
+        /// and the windows were dropped, so releasing the mouse looked
+        /// frozen. The capture starts after this, on a clean screen.
+        fn hide_all(&mut self) {
+            if self.hidden_at.is_some() {
+                return;
+            }
+            for ow in self.ovls.values() {
+                ow.window.set_visible(false);
+            }
+            // SAFETY: DwmFlush takes no arguments; it only waits for the
+            // next desktop composition, so the hidden overlays are off the
+            // screen (and out of the capture) when it returns.
+            #[allow(unsafe_code)]
+            let _ = unsafe { windows::Win32::Graphics::Dwm::DwmFlush() };
+            self.hidden_at = Some(Instant::now());
         }
     }
 
@@ -599,6 +620,9 @@ mod imp {
                 }
                 _ => {}
             }
+            if el.exiting() {
+                self.hide_all();
+            }
         }
 
         fn about_to_wait(&mut self, el: &ActiveEventLoop) {
@@ -625,8 +649,15 @@ mod imp {
             bar_on: None,
             hover: None,
             info: None,
+            hidden_at: None,
         };
         el.run_app(&mut app).map_err(|e| e.to_string())?;
+        if let Some(t) = app.hidden_at {
+            tracing::info!(
+                teardown_ms = t.elapsed().as_secs_f64() * 1000.0,
+                "overlay hidden, event loop done"
+            );
+        }
         let output = app.output;
         let ready_ms = app.ready_ms.unwrap_or(f64::NAN);
         if let Some(info) = app.info {

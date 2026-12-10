@@ -124,7 +124,13 @@ pub fn interactive(
             return Ok(Some(Picked::Pin(sel.target, frame)));
         }
         crate::overlay::Output::Shot => {
+            let t = std::time::Instant::now();
             let frame = backend.capture(&sel.target, &opts())?;
+            tracing::info!(
+                grab_ms = t.elapsed().as_secs_f64() * 1000.0,
+                backend = frame.backend,
+                "capture grabbed"
+            );
             return Ok(Some(Picked::Image(sel.target, frame)));
         }
         crate::overlay::Output::Gif => pixtray_media::MediaKind::Gif,
