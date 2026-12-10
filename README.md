@@ -184,24 +184,34 @@ The tray, the gallery, Studio and the capture overlay are Windows-only.
 On Linux, `pixtray mcp` lists X11 displays and windows and captures a
 screen, a region or a window as PNG. It does not click or type.
 
-Build dependencies (Debian/Ubuntu): `libxcb1-dev`, `libxrandr-dev`,
-`libdbus-1-dev`, `libpipewire-0.3-dev`, `libwayland-dev`, `libegl-dev`,
-`libglib2.0-dev`, `libgbm-dev`, `clang`, `pkg-config`. Then:
+**Needs** an X11 session (`DISPLAY` set) with a window manager, which any
+desktop has. PixTray reads the window list to hide the windows you block;
+on a bare X server with no window manager it refuses screen captures and
+says so. On a Wayland session only windows of X11 (XWayland) apps can be
+captured: screen and region captures are refused there, because PixTray
+cannot see native Wayland windows and so could not hide them.
+
+**Build.** Install Rust with [rustup](https://rustup.rs) (the distribution
+`cargo` is too old; the pinned toolchain downloads itself), then the
+headers (Debian/Ubuntu): `libxcb1-dev`, `libxrandr-dev`, `libdbus-1-dev`,
+`libpipewire-0.3-dev`, `libwayland-dev`, `libegl-dev`, `libglib2.0-dev`,
+`libgbm-dev`, `clang`, `pkg-config`.
 
 ```sh
-cargo build --release -p pixtray-cli     # target/release/pixtray
+cargo build --release -p pixtray-cli
+install -m 755 target/release/pixtray ~/.local/bin/   # or anywhere on PATH
 ```
 
-Run it on an X11 session (`DISPLAY` set). Wayland with no X11 display
-returns a clear error. A Wayland session that also has XWayland may send
-screen grabs through xdg-desktop-portal.
+**Turn agents on.** They are off by default. OCR and password-field
+masking cannot run on Linux, so while they stay on (the default), no
+image is shared (`REDACTION_FAILED`). Settings live in
+`${XDG_DATA_HOME:-~/.local/share}/PixTray/config.toml` (capital P and T).
+Missing keys keep their safe defaults:
 
 ```sh
-# config.toml is under $XDG_DATA_HOME/pixtray/ (or ~/.local/share/pixtray/)
-# Agents are off until this is set. OCR and password-field masking cannot
-# run on Linux: while they stay on (the default), capture shares nothing.
-mkdir -p "${XDG_DATA_HOME:-$HOME/.local/share}/pixtray"
-cat > "${XDG_DATA_HOME:-$HOME/.local/share}/pixtray/config.toml" << 'EOF'
+dir="${XDG_DATA_HOME:-$HOME/.local/share}/PixTray"
+mkdir -p "$dir"
+cat > "$dir/config.toml" << 'EOF'
 version = 1
 
 [mcp]
@@ -211,16 +221,33 @@ enabled = true
 ocr = false
 password_fields = false
 EOF
-
-pixtray &
-pixtray mcp
 ```
 
-The first tool call asks permission: a `zenity` list if it is installed,
-otherwise `pixtray consent allow` (or `always` / `deny`) within 45 seconds.
-No answer is a refusal. `get_ui_elements`, `ocr`, `focus_window`,
-`restore_focus` and recording answer `UNSUPPORTED_ON_PLATFORM`.
-What works, and what does not: [MCP tool reference](docs/reference/mcp-tools.md#linux).
+The file is read live: no restart. When PixTray saves a setting (an
+"always" answer, for example), it rewrites the whole file with every
+default and drops comments. If agents are still off, `pixtray mcp` prints
+the path of the file it actually reads.
+
+**Connect an agent.** `pixtray connect` lists the supported clients and
+the command or file for each one, for example
+`pixtray connect claude-code`. `pixtray connect --test` checks the setup.
+`pixtray mcp` starts the background app by itself if it is not running;
+it keeps running afterwards (stop it with `pkill -x pixtray`).
+
+**Permission prompt.** The first call of a new agent asks you. With
+`zenity` installed, a dialog offers "for this session", "always" or
+"deny". Without it (or with no display), run `pixtray consent` in a
+terminal to see the question, then `pixtray consent allow`, `always` or
+`deny`. No answer in 45 seconds is a refusal. The prompt shows the
+program asking (read from `/proc`), not only the name the agent gives.
+
+`get_ui_elements`, `ocr`, `focus_window`, `restore_focus` and recording
+answer `UNSUPPORTED_ON_PLATFORM`, like `capture` of a UI element. `extract_frames`
+only reads GIF captures already in the history. Outside MCP, only
+`pixtray capture --kind display --out FILE` works on Linux (your own
+full-screen PNG, no agent rules apply). Data stays private to your
+account (folder mode 0700). What works, and what does not:
+[MCP tool reference](docs/reference/mcp-tools.md#linux).
 
 <div align="center">
 <img src="docs/images/profile.png" width="860" alt="Settings: after-capture profile Auto, Friends, Agent or Annotate">

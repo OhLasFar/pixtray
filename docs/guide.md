@@ -150,8 +150,10 @@ clipboard, reach the network.
 
 ### Linux
 
-The tray app is Windows-only. On a Linux machine with X11, `pixtray mcp`
-can list displays and windows and capture a screen, a region or a window.
+The tray app is Windows-only. On a Linux machine with X11 and a window
+manager (any desktop), `pixtray mcp` can list displays and windows and
+capture a screen, a region or a window. On a Wayland session only windows
+of X11 apps can be captured.
 Build and the `config.toml` keys are in the [README](../README.md#linux-mcp-server-only).
 `get_ui_elements`, `ocr`, `focus_window`, `restore_focus` and recording
 return `UNSUPPORTED_ON_PLATFORM`. OCR and password-field masking cannot

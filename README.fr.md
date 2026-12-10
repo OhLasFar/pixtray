@@ -188,21 +188,36 @@ Windows. Sur Linux, `pixtray mcp` liste les écrans et les fenêtres X11 et
 capture un écran, une région ou une fenêtre en PNG. Il ne clique pas et
 ne tape pas.
 
-Dépendances de compilation (Debian/Ubuntu) : `libxcb1-dev`, `libxrandr-dev`,
-`libdbus-1-dev`, `libpipewire-0.3-dev`, `libwayland-dev`, `libegl-dev`,
-`libglib2.0-dev`, `libgbm-dev`, `clang`, `pkg-config`. Puis
-`cargo build --release -p pixtray-cli` (`target/release/pixtray`).
+**Il faut** une session X11 (`DISPLAY` défini) avec un gestionnaire de
+fenêtres, ce qu'a tout bureau. PixTray lit la liste des fenêtres pour
+cacher celles que tu bloques ; sur un serveur X nu, sans gestionnaire de
+fenêtres, il refuse les captures d'écran et le dit. Sur une session
+Wayland, seules les fenêtres des applis X11 (XWayland) se capturent :
+écran et région y sont refusés, car PixTray ne voit pas les fenêtres
+Wayland natives et ne pourrait donc pas les cacher.
 
-Session X11 (`DISPLAY` défini). Sans X11, une session Wayland renvoie une
-erreur claire. Avec XWayland, la capture d'écran peut passer par
-xdg-desktop-portal.
+**Compiler.** Installe Rust avec [rustup](https://rustup.rs) (le `cargo`
+de la distribution est trop ancien ; la bonne version se télécharge
+seule), puis les en-têtes (Debian/Ubuntu) : `libxcb1-dev`,
+`libxrandr-dev`, `libdbus-1-dev`, `libpipewire-0.3-dev`, `libwayland-dev`,
+`libegl-dev`, `libglib2.0-dev`, `libgbm-dev`, `clang`, `pkg-config`.
 
-Les agents sont éteints par défaut. L'OCR et le masquage des champs mot
-de passe ne peuvent pas tourner sous Linux : tant qu'ils restent activés
-(le défaut), aucune image n'est partagée (`REDACTION_FAILED`). Dans
-`config.toml` (`$XDG_DATA_HOME/pixtray/` ou `~/.local/share/pixtray/`) :
+```sh
+cargo build --release -p pixtray-cli
+install -m 755 target/release/pixtray ~/.local/bin/   # ou ailleurs dans le PATH
+```
 
-```toml
+**Activer les agents.** Ils sont éteints par défaut. L'OCR et le masquage
+des champs mot de passe ne peuvent pas tourner sous Linux : tant qu'ils
+restent activés (le défaut), aucune image n'est partagée
+(`REDACTION_FAILED`). Les réglages sont dans
+`${XDG_DATA_HOME:-~/.local/share}/PixTray/config.toml` (P et T
+majuscules). Les clés absentes gardent leur valeur sûre par défaut :
+
+```sh
+dir="${XDG_DATA_HOME:-$HOME/.local/share}/PixTray"
+mkdir -p "$dir"
+cat > "$dir/config.toml" << 'EOF'
 version = 1
 
 [mcp]
@@ -211,14 +226,36 @@ enabled = true
 [security.redact]
 ocr = false
 password_fields = false
+EOF
 ```
 
-Puis `pixtray &` et `pixtray mcp`. Le premier appel demande une
-permission : liste `zenity` si le programme est là, sinon
-`pixtray consent allow` (ou `always` / `deny`) dans les 45 secondes.
-Sans réponse, c'est un refus. `get_ui_elements`, `ocr`, `focus_window`,
-`restore_focus` et l'enregistrement répondent `UNSUPPORTED_ON_PLATFORM`.
-Détail : [référence MCP](docs/reference/mcp-tools.md#linux).
+Le fichier est relu à chaud : pas besoin de redémarrer. Quand PixTray
+enregistre un réglage (une réponse « toujours », par exemple), il réécrit
+tout le fichier avec les valeurs par défaut et sans les commentaires. Si
+les agents restent éteints, `pixtray mcp` affiche le chemin du fichier
+qu'il lit vraiment.
+
+**Brancher un agent.** `pixtray connect` liste les clients pris en charge
+et la commande ou le fichier pour chacun, par exemple
+`pixtray connect claude-code`. `pixtray connect --test` vérifie
+l'installation. `pixtray mcp` lance l'appli en arrière-plan si elle ne
+tourne pas ; elle continue ensuite (arrêt : `pkill -x pixtray`).
+
+**Demande de permission.** Le premier appel d'un nouvel agent te demande
+ton accord. Avec `zenity`, une fenêtre propose « pour cette session »,
+« toujours » ou « refuser ». Sans lui (ou sans affichage), lance
+`pixtray consent` dans un terminal pour voir la question, puis
+`pixtray consent allow`, `always` ou `deny`. Sans réponse sous 45
+secondes, c'est un refus. La demande montre le programme qui demande (lu
+dans `/proc`), pas seulement le nom que l'agent se donne.
+
+`get_ui_elements`, `ocr`, `focus_window`, `restore_focus` et
+l'enregistrement répondent `UNSUPPORTED_ON_PLATFORM`, comme la `capture`
+d'un élément d'interface. `extract_frames` ne lit que les GIF déjà dans
+l'historique. Hors MCP, seule `pixtray capture --kind display --out FICHIER`
+marche sous Linux (ta propre capture plein écran, sans règles d'agent).
+Les données restent privées à ton compte (dossier en mode 0700). Détail :
+[référence MCP](docs/reference/mcp-tools.md#linux).
 
 <div align="center">
 <img src="docs/images/fr/profile.png" width="860" alt="Réglages : profil après capture Auto, Amis, Agent ou Annoter">

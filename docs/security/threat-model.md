@@ -44,6 +44,33 @@ the image is not shared (`REDACTION_FAILED`). `focus_window` is refused,
 so the server cannot raise a window. A permission prompt with no answer
 in 45 s is a refusal.
 
+- **Stacking order.** Blocked windows are blacked out of screen and region
+  captures with the part of other windows above them kept. `z_order` is
+  0 = topmost on every backend; the X11 list was once read upside down, so
+  a blocked window above another one leaked (#43). A test now stacks a
+  blocked window over a normal one under Xvfb.
+- **Windows PixTray cannot see.** A window that lacks `_NET_WM_PID` or
+  `WM_CLASS` stays in the list with empty values instead of being dropped,
+  and a `WM_NAME` of any type is read when xcap finds no title, so
+  deny-title rules still match old X11 apps. On a Wayland session the
+  screen image comes from the compositor while the window list only sees
+  X11 (XWayland) windows, so screen and region captures are refused there;
+  window captures of X11 apps still work. With no EWMH window manager the
+  window list cannot be read and screen captures are refused.
+- **Local files.** The data root (captures, history, bundles, audit log,
+  config) is made mode 0700 at every start, whatever the umask (#44).
+  Without `$XDG_RUNTIME_DIR` the socket falls back to a shared directory;
+  the client then refuses a socket served by another uid, so another
+  account cannot pose as PixTray.
+- **Who is asking (#45).** The "always trust" rule is keyed to the name
+  the MCP client declares, as on Windows. Any program of the same user can
+  declare any name, answer `pixtray consent` itself or edit `config.toml`:
+  the prompt is a guard against surprises, not a wall between programs of
+  one account. To help the user judge, the Linux prompt shows the program
+  behind the connection (from `/proc`, which the client cannot choose), and
+  the audit log records the OS-verified pid of the connecting process (the
+  `pixtray mcp` the agent started).
+
 ## Threats and countermeasures
 
 | # | Threat | Countermeasures | Tasks |
