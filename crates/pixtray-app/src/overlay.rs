@@ -752,6 +752,13 @@ mod imp {
     }
 
     /// Premultiplied BGRA pixel.
+    /// The see-through part of the overlay (the selected region, the
+    /// window or screen under the cursor). Alpha 1, not 0: a layered
+    /// window lets clicks through where a pixel has alpha 0, so with 0 a
+    /// click on the highlighted window or screen went to the app below
+    /// and Window / Screen never captured (#56). 1/255 looks the same.
+    pub(super) const SEE_THROUGH: u32 = 1 << 24;
+
     fn bgra(r: u8, g: u8, b: u8, a: u8) -> u32 {
         let pm = |c: u8| u32::from(c) * u32::from(a) / 255;
         (u32::from(a) << 24) | (pm(r) << 16) | (pm(g) << 8) | pm(b)
@@ -859,7 +866,7 @@ mod imp {
             // Picker / ruler: almost clear (alpha 1 still takes the mouse).
             let tool = matches!(mode, Mode::Picker | Mode::Ruler);
             px.fill(if tool {
-                bgra(0, 0, 0, 1)
+                SEE_THROUGH
             } else {
                 bgra(10, 8, 14, 120)
             });
@@ -910,7 +917,7 @@ mod imp {
             ] {
                 let Some(s) = sel else { continue };
                 let (x0, y0, x1, y1) = norm(s);
-                fill(px, w, h, (x0, y0, x1, y1), 0);
+                fill(px, w, h, (x0, y0, x1, y1), SEE_THROUGH);
                 fill(px, w, h, (x0 - bw, y0 - bw, x1 + bw, y0), color);
                 fill(px, w, h, (x0 - bw, y1, x1 + bw, y1 + bw), color);
                 fill(px, w, h, (x0 - bw, y0, x0, y1), color);
@@ -1139,5 +1146,13 @@ mod tests {
             "#4169E1  rgb(65, 105, 225)  hsl(225, 73%, 57%)"
         );
         assert_eq!(measure_text(300, -400), "300 × 400 px · 500.0 px");
+    }
+
+    /// #56: the highlighted window or screen must still take the click.
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn see_through_pixels_still_take_the_mouse() {
+        assert_eq!(imp::SEE_THROUGH >> 24, 1, "alpha 0 lets clicks through");
+        assert_eq!(imp::SEE_THROUGH & 0x00FF_FFFF, 0, "black, premultiplied");
     }
 }
