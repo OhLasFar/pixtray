@@ -124,6 +124,16 @@ impl Store {
         &self.root
     }
 
+    /// A number that changes whenever another connection (another
+    /// process, or another `Store` in this one) commits to the catalog.
+    /// Cheap enough to poll: the gallery window uses it to notice
+    /// captures taken by the tray or an agent (#50).
+    pub fn data_version(&self) -> Result<i64> {
+        self.conn
+            .query_row("PRAGMA data_version", [], |r| r.get(0))
+            .map_err(map_db_err)
+    }
+
     /// `captures/` directory.
     pub fn captures_dir(&self) -> PathBuf {
         self.root.join(CAPTURES_DIR)
@@ -654,6 +664,19 @@ mod tests {
         // Reopening is idempotent.
         drop(store);
         let _again = Store::open(dir.path()).expect("reopen");
+    }
+
+    /// #50: the gallery window sees a capture another process saved.
+    #[test]
+    fn data_version_moves_when_another_connection_writes() {
+        let (dir, watcher) = temp_store();
+        let before = watcher.data_version().expect("version");
+        assert_eq!(watcher.data_version().expect("version"), before);
+        let writer = Store::open(dir.path()).expect("second connection");
+        writer
+            .insert_capture(&fake_capture(&writer, "b.png"))
+            .expect("insert");
+        assert_ne!(watcher.data_version().expect("version"), before);
     }
 
     #[test]

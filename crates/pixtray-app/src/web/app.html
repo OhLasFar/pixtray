@@ -1401,11 +1401,46 @@ function gotoTarget(g) {
     }
   }
 }
+// #50: a capture taken elsewhere (tray, agent, CLI) arrives as a live
+// gallery update. It waits while the user is typing, dragging, drawing
+// a selection box or reading a menu or dialog, keeps the selection and
+// keyboard focus, and keeps the tiles on screen where they were.
+let liveGallery = null, liveTimer = 0, dragging = false;
+document.addEventListener('dragstart', () => { dragging = true; });
+document.addEventListener('dragend', () => { dragging = false; });
+document.addEventListener('drop', () => { dragging = false; });
+function galleryBusy() {
+  const a = document.activeElement;
+  return dragging || !!menuEl || !!$('.marquee') || !!$('.scrim')
+    || (!!a && $('#main').contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
+}
+function applyGallery(g, live) {
+  if (live && galleryBusy()) {
+    liveGallery = g; clearTimeout(liveTimer);
+    liveTimer = setTimeout(() => { const q = liveGallery; liveGallery = null; if (q) applyGallery(q, true); }, 800);
+    return;
+  }
+  liveGallery = null; clearTimeout(liveTimer);
+  const main = $('#main'), top = main.getBoundingClientRect().top, a = document.activeElement;
+  const focusId = a && a.classList && a.classList.contains('cap-t') ? a.dataset.id : null;
+  let keep = null;
+  if (live && page === 'captures' && main.scrollTop > 0) {
+    const t = [...$$('.cap-t')].find(x => x.getBoundingClientRect().bottom > top);
+    if (t) keep = { id: t.dataset.id, off: t.getBoundingClientRect().top - top };
+  }
+  S.gallery = g; for (const id of [...sel]) if (!byId(id)) sel.delete(id);
+  if (page === 'captures' || page === 'storage') render(); else renderNav();
+  if (keep) {
+    const t = $(`.cap-t[data-id="${CSS.escape(keep.id)}"]`);
+    if (t) main.scrollTop += t.getBoundingClientRect().top - top - keep.off;
+  }
+  if (focusId) $(`.cap-t[data-id="${CSS.escape(focusId)}"]`)?.focus({ preventScroll: true });
+}
 if (wv) wv.addEventListener('message', ev => {
   const m = ev.data;
   switch (m.type) {
     case 'state': S = m.state; C = structuredClone(S.config); I18N.set(S.lang); applyTheme(); render(); gotoTarget(m.goto); Welcome.refresh?.(); break;
-    case 'gallery': S.gallery = m.gallery; for (const id of [...sel]) if (!byId(id)) sel.delete(id); if (page === 'captures' || page === 'storage') render(); else renderNav(); break;
+    case 'gallery': applyGallery(m.gallery, !!m.live); break;
     case 'thumbs': for (const id of m.ids) { thumbVer[id] = Date.now(); const img = $(`.cap-t[data-id="${id}"] img`); const it = byId(id); if (img && it) img.src = thumbUrl(it); } break;
     case 'saved': { S.config = m.config; C = structuredClone(m.config); const relang = m.lang && m.lang !== I18N.lang; if (relang) { S.lang = m.lang; I18N.set(m.lang); render(); } renderMcp(); toast('Enregistré'); break; }
     case 'error': toast(m.message, false); if (m.config) { S.config = m.config; C = structuredClone(m.config); render(); } break;

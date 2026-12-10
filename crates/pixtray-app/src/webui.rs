@@ -21,7 +21,9 @@
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use pixtray_core::{Config, ConfigHandle};
 use pixtray_store::Store;
@@ -50,6 +52,9 @@ struct App {
     pending: Value,
     /// Thumbnails written by the worker, not yet announced to the page.
     thumbs_done: Arc<Mutex<Vec<String>>>,
+    /// The catalog changed under us (a capture from the tray, an agent
+    /// or the CLI): send the page a fresh gallery (#50).
+    gallery_dirty: Arc<AtomicBool>,
 }
 
 thread_local! {
@@ -94,12 +99,14 @@ pub fn run(page: &str, select: Option<&Path>) -> Result<(), String> {
         data_dir: root.join("WebView2"),
         on_message: Box::new(on_message),
         on_copydata: Box::new(on_copydata),
-        on_app: Box::new(on_thumbs),
+        on_app: Box::new(on_app),
         on_close: Box::new(|| true),
         on_fail: Box::new(move || {
             let _ = fallback(&fallback_page);
         }),
     })?;
+    let gallery_dirty = Arc::new(AtomicBool::new(false));
+    watch_catalog(&root, hwnd, Arc::clone(&gallery_dirty));
     APP.with(|a| {
         *a.borrow_mut() = Some(App {
             hwnd,
@@ -109,6 +116,7 @@ pub fn run(page: &str, select: Option<&Path>) -> Result<(), String> {
             store,
             pending,
             thumbs_done: Arc::new(Mutex::new(Vec::new())),
+            gallery_dirty,
         });
     });
     webhost::run_loop();
@@ -145,6 +153,54 @@ fn on_copydata(bytes: &[u8]) {
         });
         post(&json!({ "type": "goto", "goto": goto }));
     }
+}
+
+/// How often the gallery window looks for captures saved elsewhere.
+const CATALOG_POLL: Duration = Duration::from_millis(700);
+
+/// #50: captures are saved by the tray process (or an agent, or the
+/// CLI), not by this window. A worker polls the catalog's
+/// `data_version` on its own connection (a cheap pragma, no query) and
+/// wakes the UI thread when another connection committed. The thread
+/// ends with the process when the window closes.
+fn watch_catalog(root: &Path, hwnd: isize, dirty: Arc<AtomicBool>) {
+    let root = root.to_path_buf();
+    std::thread::spawn(move || {
+        let store = match Store::open(&root) {
+            Ok(s) => s,
+            Err(e) => {
+                tracing::warn!("gallery: no live refresh, cannot open the catalog: {e}");
+                return;
+            }
+        };
+        let mut last = store.data_version().ok();
+        loop {
+            std::thread::sleep(CATALOG_POLL);
+            let now = store.data_version().ok();
+            if now.is_some() && now != last {
+                last = now;
+                dirty.store(true, Ordering::Release);
+                webhost::post_app(hwnd);
+            }
+        }
+    });
+}
+
+/// A worker has news: thumbnails written, or the catalog changed.
+fn on_app() {
+    on_catalog();
+    on_thumbs();
+}
+
+/// Send the page the new gallery; it keeps selection, focus and scroll.
+fn on_catalog() {
+    APP.with(|a| {
+        if let Some(app) = a.borrow().as_ref()
+            && app.gallery_dirty.swap(false, Ordering::AcqRel)
+        {
+            post(&json!({ "type": "gallery", "gallery": gallery_json(app), "live": true }));
+        }
+    });
 }
 
 /// The thumbnail worker wrote new files.
