@@ -4,6 +4,26 @@ Every release of PixTray. Built from the commit history with
 [git-cliff](https://git-cliff.org) (`cliff.toml`); the release notes in
 `docs/release-notes/` tell the same story for people.
 
+## 0.2.1 (2026-12-10)
+
+### Features
+
+- **site**: Fill the version and download links from the latest release
+
+### Fixes
+
+- **gallery**: Show captures taken elsewhere without reopening the window
+- **annotate**: A saved annotation stays editable from its copy
+- **report**: Mask the home folder on Linux and macOS too
+
+### Documentation
+
+- **launch**: Registry entry for 0.2.0
+
+### Build and release
+
+- **pages**: Let the deploy job read this run's artifacts
+
 ## 0.2.0 (2026-12-10)
 
 ### Features
@@ -29,6 +49,7 @@ Every release of PixTray. Built from the commit history with
 
 - Pin Linux jobs to Ubuntu 24.04
 - **release**: No persisted token in the Linux job; publish a checksum
+- V0.2.0
 
 ## 0.1.4 (2026-12-09)
 
