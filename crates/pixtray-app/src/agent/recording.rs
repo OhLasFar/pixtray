@@ -40,10 +40,7 @@ impl Agents {
                 };
                 let w = Self::resolve_window(client, &policy, &t, backend.as_ref())?;
                 if w.minimized {
-                    return Err(err(
-                        "WINDOW_MINIMIZED",
-                        "the window is minimized; call focus_window first",
-                    ));
+                    return Err(err("WINDOW_MINIMIZED", MINIMIZED));
                 }
                 (
                     w.bounds,

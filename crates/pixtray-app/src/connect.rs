@@ -51,14 +51,26 @@ fn home() -> PathBuf {
         .map_or_else(|| PathBuf::from("."), PathBuf::from)
 }
 
+/// Per-user application config folder: `%APPDATA%` on Windows,
+/// `~/Library/Application Support` on macOS, `$XDG_CONFIG_HOME` (or
+/// `~/.config`) on Linux, where VS Code keeps `Code/User` (issue #46).
 fn appdata() -> PathBuf {
-    std::env::var_os("APPDATA").map_or_else(|| home().join("AppData/Roaming"), PathBuf::from)
+    if cfg!(target_os = "windows") {
+        std::env::var_os("APPDATA").map_or_else(|| home().join("AppData/Roaming"), PathBuf::from)
+    } else if cfg!(target_os = "macos") {
+        home().join("Library/Application Support")
+    } else {
+        std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .unwrap_or_else(|| home().join(".config"))
+    }
 }
 
 /// Every supported client for `exe` (the `pixtray` binary).
 pub fn clients(exe: &Path) -> Vec<Client> {
     let e = exe.display().to_string();
-    vec![
+    let mut all = vec![
         Client {
             id: "claude-code",
             name: "Claude Code",
@@ -108,7 +120,13 @@ pub fn clients(exe: &Path) -> Vec<Client> {
             kind: Kind::CodexToml(home().join(".grok").join("config.toml")),
             doc: "https://docs.x.ai/build/features/mcp-servers",
         },
-    ]
+    ];
+    // Claude Desktop has no Linux build: `--write` would create a file
+    // nothing reads.
+    if cfg!(target_os = "linux") {
+        all.retain(|c| c.id != "claude-desktop");
+    }
+    all
 }
 
 /// A pending config write, shown to the user before it happens.
@@ -316,6 +334,21 @@ pub fn test_server(exe: &Path) -> Result<usize, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Issue #46: no Windows paths, and no Claude Desktop, on Linux.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_paths_are_linux_paths() {
+        let all = clients(Path::new("/usr/local/bin/pixtray"));
+        assert!(all.iter().all(|c| c.id != "claude-desktop"));
+        let c = all.iter().find(|c| c.id == "vscode").expect("vscode");
+        let Kind::VsCodeMcp(p) = &c.kind else {
+            panic!("vscode writes mcp.json");
+        };
+        let s = p.display().to_string();
+        assert!(s.ends_with("Code/User/mcp.json"), "{s}");
+        assert!(!s.contains("AppData"), "{s}");
+    }
 
     #[test]
     fn vscode_is_written_as_a_servers_file_not_a_quoted_command() {

@@ -48,12 +48,21 @@ pub fn run_stdio_helper() -> Result<i32> {
     {
         #[cfg(windows)]
         eprintln!(
-            "pixtray mcp: MCP_DISABLED - agents are off. Enable them in PixTray              (tray menu or Settings > Agents); tool calls will work right away."
+            "pixtray mcp: MCP_DISABLED - agents are off. Enable them in PixTray (tray menu or Settings > Agents); tool calls will work right away."
         );
         #[cfg(not(windows))]
-        eprintln!(
-            "pixtray mcp: MCP_DISABLED - agents are off. In config.toml set [mcp] enabled = true. To receive images also set [security.redact] ocr = false and password_fields = false (Linux has no Windows OCR or UI Automation; those checks fail closed). Tool calls work right away."
-        );
+        {
+            // The file the running app actually reads (issue #42).
+            let config = status
+                .result
+                .as_ref()
+                .and_then(|v| v.get("config"))
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("config.toml");
+            eprintln!(
+                "pixtray mcp: MCP_DISABLED - agents are off. In {config} set [mcp] enabled = true. To receive images also set [security.redact] ocr = false and password_fields = false (Linux has no Windows OCR or UI Automation; those checks fail closed). The file is read live: tool calls work right away."
+            );
+        }
     }
 
     let rt = tokio::runtime::Builder::new_current_thread()

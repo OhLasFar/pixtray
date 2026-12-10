@@ -81,7 +81,12 @@ pub(super) fn redaction_failed(e: String) -> ToolError {
     err(
         "REDACTION_FAILED",
         format!(
-            "PixTray could not check this image for secrets ({e}), so it is not shared; retry, or ask the user to look at OCR in PixTray > Agents"
+            "PixTray could not check this image for secrets ({e}), so it is not shared; retry, or ask the user to {}",
+            super::where_to_set(
+                "look at OCR in PixTray > Agents",
+                "the [security.redact] options",
+                None
+            )
         ),
     )
 }

@@ -213,10 +213,7 @@ impl Agents {
                     },
                 )?;
                 if w.minimized {
-                    return Err(err(
-                        "WINDOW_MINIMIZED",
-                        "the window is minimized; call focus_window first",
-                    ));
+                    return Err(err("WINDOW_MINIMIZED", MINIMIZED));
                 }
                 let el = self.find_element(client, &w, &target)?;
                 if el.offscreen {
@@ -294,10 +291,7 @@ impl Agents {
             "window" => {
                 let w = Self::resolve_window(client, &policy, &target, backend.as_ref())?;
                 if w.minimized {
-                    return Err(err(
-                        "WINDOW_MINIMIZED",
-                        "the window is minimized; call focus_window first",
-                    ));
+                    return Err(err("WINDOW_MINIMIZED", MINIMIZED));
                 }
                 (CaptureTarget::Window(w.hwnd), Some(w), None)
             }
@@ -374,11 +368,16 @@ impl Agents {
             Ok(w) => w,
             Err(_) if win.is_some() => Vec::new(),
             Err(e) => {
+                // On Linux a window capture needs the same list, so the
+                // single-window hint would be a dead end (issue #48).
+                let hint = if cfg!(target_os = "windows") {
+                    "; capture a single window instead"
+                } else {
+                    ""
+                };
                 return Err(err(
                     "CAPTURE_FAILED",
-                    format!(
-                        "cannot list the windows to hide the blocked ones ({e}); capture a single window instead"
-                    ),
+                    format!("cannot list the windows to hide the blocked ones ({e}){hint}"),
                 ));
             }
         };

@@ -29,6 +29,35 @@ pub enum Answer {
     Deny,
     /// Nobody answered in time.
     Timeout,
+    /// No dialog could be shown (zenity missing, or no display) and nobody
+    /// answered from a terminal in time. Also a refusal.
+    NoDialog,
+}
+
+/// The program behind an IPC peer, for the prompt (issue #45). A stdio
+/// agent talks through the `pixtray mcp` process it started, so when the
+/// peer is `PixTray` itself, name its parent. Read from `/proc`, which the
+/// kernel fills, so a client cannot choose what is shown here (unlike its
+/// self-declared MCP name).
+#[must_use]
+pub fn peer_program(pid: u32) -> Option<String> {
+    let exe = |p: u32| std::fs::read_link(format!("/proc/{p}/exe")).ok();
+    let own = std::env::current_exe().ok();
+    let peer = exe(pid)?;
+    let target = if own.is_some_and(|o| o == peer) {
+        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+        exe(parent_pid(&stat)?)?
+    } else {
+        peer
+    };
+    Some(target.display().to_string())
+}
+
+/// Field 4 of `/proc/<pid>/stat`. The command name (field 2) is in
+/// parentheses and may contain spaces or `)`, so parse after the last `)`.
+fn parent_pid(stat: &str) -> Option<u32> {
+    let rest = &stat[stat.rfind(')')? + 1..];
+    rest.split_whitespace().nth(1)?.parse().ok()
 }
 
 struct Pending {
@@ -101,6 +130,10 @@ pub fn ask(title: &str, text: &str, allow: &str, always: &str) -> Answer {
         "pixtray: {title}\n{text}\nAnswer: `pixtray consent allow` | `pixtray consent always` | `pixtray consent deny` (45 s, otherwise refused)"
     );
     let mut zenity = spawn_zenity(title, text, allow, always);
+    // Whether the user could see a dialog at all. When not (no zenity, no
+    // display), the terminal answer is the only way, and a timeout says
+    // so instead of claiming the user ignored a prompt (issue #46).
+    let mut shown = zenity.is_some();
     let deadline = Instant::now() + WAIT;
     let answer = loop {
         if let Ok(a) = rx.try_recv() {
@@ -109,10 +142,20 @@ pub fn ask(title: &str, text: &str, allow: &str, always: &str) -> Answer {
         if let Some(child) = zenity.as_mut()
             && let Some(a) = child.try_answer(allow, always)
         {
-            break a;
+            if a != Answer::NoDialog {
+                break a;
+            }
+            // The dialog could not open: keep waiting for a terminal
+            // answer until the deadline.
+            shown = false;
+            zenity = None;
         }
         if Instant::now() >= deadline {
-            break Answer::Timeout;
+            break if shown {
+                Answer::Timeout
+            } else {
+                Answer::NoDialog
+            };
         }
         std::thread::sleep(Duration::from_millis(50));
     };
@@ -139,6 +182,9 @@ fn spawn_zenity(title: &str, text: &str, allow: &str, always: &str) -> Option<Ze
     if std::env::var_os("DISPLAY").is_none_or(|v| v.is_empty()) {
         return None;
     }
+    // `--text` is Pango markup: a client name or window title with `<` or
+    // `&` must show as typed, not break the dialog.
+    let text = markup_escape(text);
     let child = Command::new("zenity")
         .args([
             "--list",
@@ -146,40 +192,60 @@ fn spawn_zenity(title: &str, text: &str, allow: &str, always: &str) -> Option<Ze
             "--title",
             title,
             "--text",
-            text,
+            &text,
             "--column",
             "choice",
             "--timeout",
             "45",
             allow,
             always,
-            "Deny",
+            crate::i18n::t("Deny"),
         ])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .spawn()
         .ok()?;
     Some(Zenity { child })
 }
 
+fn markup_escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
 impl Zenity {
+    /// `None` while the dialog is open. `NoDialog` when it could not be
+    /// shown (no display): the caller keeps waiting for a terminal answer.
     fn try_answer(&mut self, allow: &str, always: &str) -> Option<Answer> {
         let status = self.child.try_wait().ok()??;
         let mut out = String::new();
         if let Some(mut stdout) = self.child.stdout.take() {
             let _ = stdout.read_to_string(&mut out);
         }
-        let line = out.lines().next().unwrap_or("").trim();
-        // zenity --timeout exits 5 with no selection.
-        if !status.success() && line.is_empty() {
-            return Some(Answer::Timeout);
+        let mut err = String::new();
+        if let Some(mut stderr) = self.child.stderr.take() {
+            let _ = stderr.read_to_string(&mut err);
         }
-        Some(match line {
+        let line = out.lines().next().unwrap_or("").trim();
+        Some(zenity_answer(status.code(), line, &err, allow, always))
+    }
+}
+
+/// Map how zenity ended to an answer. Exit 5 is its own `--timeout`;
+/// exit 1 is Cancel or closing the window (a refusal), unless GTK could
+/// not open the display, which means nobody saw anything (`NoDialog`).
+fn zenity_answer(code: Option<i32>, line: &str, stderr: &str, allow: &str, always: &str) -> Answer {
+    match code {
+        Some(0) => match line {
             s if s == allow => Answer::Once,
             s if s == always => Answer::Always,
             _ => Answer::Deny,
-        })
+        },
+        Some(5) => Answer::Timeout,
+        Some(1) if !stderr.to_ascii_lowercase().contains("display") => Answer::Deny,
+        _ => Answer::NoDialog,
     }
 }
 
@@ -242,6 +308,30 @@ mod tests {
         reply("deny").expect("reply");
         assert_eq!(worker.join().expect("ask thread"), Answer::Deny);
         assert!(pending_json().is_null());
+    }
+
+    #[test]
+    fn zenity_endings_map_to_answers() {
+        let z = |code, line, err| zenity_answer(code, line, err, "Allow", "Always");
+        assert_eq!(z(Some(0), "Allow", ""), Answer::Once);
+        assert_eq!(z(Some(0), "Always", ""), Answer::Always);
+        assert_eq!(z(Some(0), "Deny", ""), Answer::Deny);
+        assert_eq!(z(Some(0), "", ""), Answer::Deny);
+        assert_eq!(z(Some(5), "", ""), Answer::Timeout);
+        // Cancel or closing the dialog is a refusal.
+        assert_eq!(z(Some(1), "", ""), Answer::Deny);
+        // GTK could not open the display: nobody saw a dialog.
+        assert_eq!(z(Some(1), "", "cannot open display: :99"), Answer::NoDialog);
+        assert_eq!(z(None, "", ""), Answer::NoDialog);
+    }
+
+    #[test]
+    fn markup_is_escaped_and_stat_is_parsed() {
+        assert_eq!(markup_escape("a<b>&c"), "a&lt;b&gt;&amp;c");
+        assert_eq!(parent_pid("12 (my) prog) S 34 12 12 0"), Some(34));
+        assert_eq!(parent_pid("garbage"), None);
+        let me = std::process::id();
+        assert!(peer_program(me).is_some_and(|p| !p.is_empty()));
     }
 
     #[test]

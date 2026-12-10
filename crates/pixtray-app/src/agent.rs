@@ -54,11 +54,21 @@ thread_local! {
     /// IPC connection served by this thread (0 = none), so a recording
     /// knows which MCP session started it (issue #7).
     static CONNECTION: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// OS process id on the other end of that connection, as the OS
+    /// reported it (named pipe client id, `SO_PEERCRED`). For a stdio agent
+    /// this is the `pixtray mcp` process the agent started (issue #45).
+    static PEER_PID: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
 }
 
 /// Mark the IPC connection the current thread serves.
 pub fn set_connection(id: u64) {
     CONNECTION.with(|c| c.set(id));
+}
+
+/// Record the OS-verified process id of the current thread's IPC peer, for
+/// the audit log and the Linux permission prompt.
+pub fn set_peer_pid(pid: Option<u32>) {
+    PEER_PID.with(|c| c.set(pid));
 }
 
 /// Install the process-wide hub (app startup).
@@ -263,7 +273,7 @@ impl Agents {
             ts: pixtray_store::Store::now_ms(),
             client,
             client_version: version,
-            pid: None,
+            pid: PEER_PID.with(std::cell::Cell::get),
             session: CONNECTION.with(std::cell::Cell::get),
             tool,
             params: pixtray_security::audit::sanitize_with(&args, &mask),
@@ -284,7 +294,14 @@ impl Agents {
         if !cfg.mcp.enabled {
             return Err(err(
                 "MCP_DISABLED",
-                "agents are off in PixTray. Ask the user to enable them (tray menu or Settings > Agents).",
+                format!(
+                    "agents are off in PixTray. Ask the user to {}.",
+                    where_to_set(
+                        "enable them (tray menu or Settings > Agents)",
+                        "[mcp] enabled = true",
+                        Some(self.cfg.path()),
+                    )
+                ),
             ));
         }
         self.first_contact(client, &cfg)?;
@@ -370,7 +387,7 @@ impl Agents {
                 }
                 Ok(())
             }
-            ConsentChoice::Timeout => {
+            ConsentChoice::Timeout | ConsentChoice::NoDialog => {
                 // Treated like a refusal for a minute, so a looping agent
                 // does not pile prompts up (issue #23).
                 if let Ok(mut d) = self.session_denied.lock() {
@@ -378,7 +395,11 @@ impl Agents {
                 }
                 Err(err(
                     "CONSENT_TIMEOUT",
-                    "the user did not answer the PixTray permission prompt within 45 s; ask them to look at their screen, then retry",
+                    if matches!(choice, ConsentChoice::NoDialog) {
+                        "PixTray could not show its permission dialog (zenity is missing or the display cannot be reached) and nobody answered from a terminal within 45 s. Ask the user to run `pixtray consent` in a terminal to see the question, then `pixtray consent allow`, `always` or `deny`, and retry."
+                    } else {
+                        "the user did not answer the PixTray permission prompt within 45 s; ask them to look at their screen, then retry"
+                    },
                 ))
             }
             ConsentChoice::Always => {
@@ -740,12 +761,34 @@ fn foreground() -> u64 {
     }
 }
 
+/// Where the user changes a setting, for error messages: the Settings page
+/// on Windows, `config.toml` elsewhere (no Settings window, issue #46).
+fn where_to_set(windows: &str, toml: &str, config: Option<&std::path::Path>) -> String {
+    if cfg!(target_os = "windows") {
+        windows.to_string()
+    } else {
+        let file = config.map_or_else(|| "config.toml".to_string(), |p| p.display().to_string());
+        format!("set {toml} in {file} (read live, no restart)")
+    }
+}
+
+/// `WINDOW_MINIMIZED`: on Windows the agent can restore the window itself;
+/// on Linux it cannot (`PixTray` never raises a window there).
+pub(super) const MINIMIZED: &str = if cfg!(target_os = "windows") {
+    "the window is minimized; call focus_window first"
+} else {
+    "the window is minimized; ask the user to restore it (PixTray never raises a window on Linux)"
+};
+
 /// What the permission prompt returned, independent of the OS dialog.
 enum ConsentChoice {
     Once,
     Always,
     Deny,
     Timeout,
+    /// Linux: no dialog could be shown and nobody answered from a terminal.
+    #[cfg_attr(target_os = "windows", allow(dead_code))]
+    NoDialog,
 }
 
 fn consent_choice(title: &str, text: &str, buttons: [&str; 2]) -> ConsentChoice {
@@ -765,11 +808,21 @@ fn consent_choice(title: &str, text: &str, buttons: [&str; 2]) -> ConsentChoice 
     }
     #[cfg(not(target_os = "windows"))]
     {
-        match crate::consent_linux::ask(title, text, buttons[0], buttons[1]) {
+        // The MCP name is whatever the client declared; the program path
+        // comes from the kernel (issue #45).
+        let program = PEER_PID
+            .with(std::cell::Cell::get)
+            .and_then(crate::consent_linux::peer_program);
+        let text = match program {
+            Some(p) => format!("{text}\n\n{}", crate::i18n::tf("Program: {}", &[&p])),
+            None => text.to_string(),
+        };
+        match crate::consent_linux::ask(title, &text, buttons[0], buttons[1]) {
             crate::consent_linux::Answer::Once => ConsentChoice::Once,
             crate::consent_linux::Answer::Always => ConsentChoice::Always,
             crate::consent_linux::Answer::Deny => ConsentChoice::Deny,
             crate::consent_linux::Answer::Timeout => ConsentChoice::Timeout,
+            crate::consent_linux::Answer::NoDialog => ConsentChoice::NoDialog,
         }
     }
 }
@@ -1485,6 +1538,102 @@ mod linux_mcp {
         if err.code == "REDACTION_FAILED" {
             assert!(err.message.contains("password"), "{}", err.message);
         }
+    }
+
+    /// An X11 test window (`xmessage`, x11-utils), closed on drop.
+    struct XWin(std::process::Child);
+
+    impl XWin {
+        fn open(title: &str, geometry: &str) -> Option<Self> {
+            std::process::Command::new("xmessage")
+                .args(["-geometry", geometry, "-title", title, title])
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .ok()
+                .map(Self)
+        }
+    }
+
+    impl Drop for XWin {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    fn wait_for_window(title: &str) -> bool {
+        (0..50).any(|_| {
+            let seen = crate::capture::default_backend()
+                .windows()
+                .is_ok_and(|w| w.iter().any(|w| w.title == title));
+            if !seen {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            seen
+        })
+    }
+
+    /// Issue #43: a blocked window stacked above another one is blacked
+    /// out of a region capture (the z-order was read upside down on X11).
+    #[test]
+    fn a_blocked_window_on_top_is_masked() {
+        if std::env::var_os("DISPLAY").is_none() {
+            return;
+        }
+        let dir = tempfile::tempdir().expect("tmp");
+        let (h, _) = ConfigHandle::open(dir.path().join("config.toml")).expect("cfg");
+        let mut c = h.get();
+        c.mcp.enabled = true;
+        c.security.confirm.new_client = false;
+        c.security.confirm.full_screen = false;
+        c.security.redact.ocr = false;
+        c.security.redact.password_fields = false;
+        c.security.deny_titles = vec!["pixtray-z-secret".into()];
+        h.save(&c).expect("save");
+        let a = Agents::new(Arc::new(h), dir.path());
+
+        let Some(_below) = XWin::open("pixtray-z-visible", "240x160+200+200") else {
+            return; // no xmessage on this machine
+        };
+        if !wait_for_window("pixtray-z-visible") {
+            return; // no EWMH window manager: covered by the fail-closed test
+        }
+        let _above = XWin::open("pixtray-z-secret", "240x160+200+200").expect("xmessage");
+        assert!(
+            wait_for_window("pixtray-z-secret"),
+            "secret window never mapped"
+        );
+        std::thread::sleep(Duration::from_millis(300));
+
+        let wins = crate::capture::default_backend()
+            .windows()
+            .expect("windows");
+        let z = |t: &str| wins.iter().find(|w| w.title == t).map(|w| w.z_order);
+        assert!(
+            z("pixtray-z-secret") < z("pixtray-z-visible"),
+            "the newer window must be in front (0 = topmost): {:?} {:?}",
+            z("pixtray-z-secret"),
+            z("pixtray-z-visible")
+        );
+
+        let shot = tool(
+            &a,
+            "capture",
+            json!({
+                "target": {"type": "region", "x": 150, "y": 150, "w": 400, "h": 300},
+                "format": "png",
+                "include_image": false
+            }),
+        )
+        .expect("region capture");
+        let red = shot["structured"]["redactions"]
+            .as_array()
+            .expect("redactions");
+        assert!(
+            !red.is_empty(),
+            "the blocked window on top was not masked: {shot}"
+        );
     }
 
     #[test]

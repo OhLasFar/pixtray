@@ -87,7 +87,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libxcb1-dev libxrandr-dev libdbus-1-dev \
             libpipewire-0.3-dev libwayland-dev libegl-dev libglib2.0-dev \
-            libgbm-dev clang libclang-dev pkg-config xvfb openbox
+            libgbm-dev clang libclang-dev pkg-config xvfb openbox x11-utils
       # Xvfb plus a window manager, so _NET_CLIENT_LIST_STACKING exists
       # and a screen capture can return a PNG (bare Xvfb fail-closes).
       - run: |

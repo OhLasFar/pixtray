@@ -26,9 +26,9 @@ pub struct ToolDef {
 }
 
 /// Server instructions sent at `initialize` (M1).
-pub const INSTRUCTIONS: &str = "PixTray gives you eyes on the user's Windows screen, never hands: \
+pub const INSTRUCTIONS: &str = "PixTray gives you eyes on the user's screen, never hands: \
 you can list displays and windows, capture them, read the user's captures and bundles, and \
-bring a window to the front. You cannot click, type or run anything.\n\
+(on Windows) bring a window to the front. You cannot click, type or run anything.\n\
 Cost: images are the expensive part; when you only need to read, use ocr (text with positions). Prefer list_windows first, capture a single window rather \
 than the whole screen, keep max_size at 1568 or lower, and use include_image=false when the \
 path or metadata is enough. bundle_get returns links by default; ask for images only when needed.\n\
@@ -50,7 +50,8 @@ ORIGINAL capture pixels (original = point in the returned image / scale_factor_a
 the user's own copy in PixTray, never their apps; they can reopen and change it in the editor.\n\
 Linux: list_displays, list_windows and capture (screen, region, window) work on X11. \
 get_ui_elements, ocr, focus_window, restore_focus and recording return UNSUPPORTED_ON_PLATFORM. \
-A Wayland session with no X11 display returns a clear error. PixTray never clicks or types.";
+On a Wayland session only X11 (XWayland) windows can be captured; screen and region captures \
+are refused there. PixTray never clicks or types.";
 
 #[allow(clippy::needless_pass_by_value)] // called with json! literals
 fn obj(props: Value, required: &[&str]) -> Value {
@@ -75,9 +76,9 @@ fn rect_schema() -> Value {
 
 fn window_ref_props() -> Value {
     json!({
-        "window_id": {"type": "string", "description": "Id from list_windows (hex HWND, e.g. 0x3A0B2)."},
+        "window_id": {"type": "string", "description": "Id from list_windows, in hex (e.g. 0x3A0B2): an HWND on Windows, an X11 window id on Linux."},
         "title": {"type": "string", "description": "Case-insensitive substring of the window title."},
-        "process": {"type": "string", "description": "Executable name, e.g. chrome.exe."}
+        "process": {"type": "string", "description": "Executable name, e.g. chrome.exe (Linux: the X11 WM_CLASS class, e.g. firefox)."}
     })
 }
 
@@ -154,7 +155,7 @@ pub fn all() -> Vec<ToolDef> {
                     "process": {"type": "string"}, "pid": {"type": "integer"},
                     "bounds": rect_schema(), "display_id": {"type": ["string", "null"]},
                     "is_focused": {"type": "boolean"}, "is_minimized": {"type": "boolean"},
-                    "z": {"type": "integer"}
+                    "z": {"type": "integer", "description": "Stacking order: 0 is the topmost window."}
                 }}}},
                 "required": ["windows"]
             })),
@@ -602,7 +603,7 @@ pub fn all() -> Vec<ToolDef> {
         ToolDef {
             name: "report_bug",
             title: "Prepare a PixTray bug report",
-            description: "When PixTray itself misbehaves (a tool errors, hangs or returns something wrong), prepare a GitHub issue for its maintainers. The user is asked first and sees what the report holds. Give your agent name and model so the maintainers know which agent found it. Returns a title and an English Markdown body with your description, your agent and model, PixTray and Windows versions, the last agent calls and recent log lines with secrets masked. PixTray sends nothing: show the report to the user and, with their OK, file it with the returned gh command (body on stdin) or let them open the returned URL. Reports must be in English.",
+            description: "When PixTray itself misbehaves (a tool errors, hangs or returns something wrong), prepare a GitHub issue for its maintainers. The user is asked first and sees what the report holds. Give your agent name and model so the maintainers know which agent found it. Returns a title and an English Markdown body with your description, your agent and model, PixTray and system versions, the last agent calls and recent log lines with secrets masked. PixTray sends nothing: show the report to the user and, with their OK, file it with the returned gh command (body on stdin) or let them open the returned URL. Reports must be in English.",
             input: obj(
                 json!({
                     "title": {"type": "string", "maxLength": 120, "description": "Short English summary, e.g. \"capture fails on a second monitor\""},

@@ -303,7 +303,14 @@ impl Agents {
         if !cfg.mcp.http.enabled {
             return Err(err(
                 "HTTP_OFF",
-                "bundle links need PixTray's local HTTP server: ask the user to turn it on (PixTray > Agents > HTTP access)",
+                format!(
+                    "bundle links need PixTray's local HTTP server: ask the user to {}",
+                    where_to_set(
+                        "turn it on (PixTray > Agents > HTTP access)",
+                        "[mcp.http] enabled = true",
+                        Some(self.cfg.path()),
+                    )
+                ),
             ));
         }
         let key = crate::mcp_http::link_key(&self.cfg).map_err(|e| err("INTERNAL", e))?;

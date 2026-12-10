@@ -49,7 +49,7 @@ impl Agents {
             &format!("{client}:report_bug"),
             crate::i18n::t("PixTray: bug report"),
             &crate::i18n::tf(
-                "“{}” wants to prepare a PixTray bug report for GitHub: its description, PixTray and Windows versions, its last calls{}. Secrets are masked. PixTray sends nothing; the agent will ask before filing it.",
+                "“{}” wants to prepare a PixTray bug report for GitHub: its description, PixTray and system versions, its last calls{}. Secrets are masked. PixTray sends nothing; the agent will ask before filing it.",
                 &[&client, &if include_logs { crate::i18n::t(" and the last 200 log lines") } else { "" }],
             ),
             [
@@ -96,7 +96,7 @@ impl Agents {
         body.push_str(&format!(
             "### Environment\n\n- PixTray {}\n- {}\n\n",
             env!("CARGO_PKG_VERSION"),
-            windows_version(),
+            os_version(),
         ));
         let calls: Vec<String> = self
             .audit
@@ -163,8 +163,35 @@ impl Agents {
     }
 }
 
+/// The system line of a bug report: the Windows version, or on Linux the
+/// distribution and the session type (X11 or Wayland), issue #46.
+pub(super) fn os_version() -> String {
+    if cfg!(target_os = "windows") {
+        return windows_version();
+    }
+    let distro = std::fs::read_to_string("/etc/os-release")
+        .ok()
+        .and_then(|t| {
+            t.lines()
+                .find_map(|l| l.strip_prefix("PRETTY_NAME="))
+                .map(|v| v.trim_matches('"').to_string())
+        })
+        .unwrap_or_else(|| std::env::consts::OS.to_string());
+    let session = std::env::var("XDG_SESSION_TYPE").unwrap_or_default();
+    let session = if session.is_empty() {
+        if std::env::var_os("DISPLAY").is_some() {
+            "x11".to_string()
+        } else {
+            "no display".to_string()
+        }
+    } else {
+        session
+    };
+    format!("{distro} ({session})")
+}
+
 /// "Windows 11 24H2 (build 26200)" from the registry, without a console.
-pub(super) fn windows_version() -> String {
+fn windows_version() -> String {
     let out = crate::child(std::path::Path::new("reg"))
         .args([
             "query",

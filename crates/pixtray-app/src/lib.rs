@@ -396,6 +396,7 @@ fn serve_ipc(listener: &pixtray_ipc::Listener, cfg: &std::sync::Arc<pixtray_core
                 live.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 std::thread::spawn(move || {
                     agent::set_connection(conn);
+                    agent::set_peer_pid(peer.pid);
                     // The session key this connection owns, once bound.
                     let owned: std::cell::RefCell<Option<String>> = std::cell::RefCell::new(None);
                     let attached = std::cell::Cell::new(false);
@@ -474,7 +475,12 @@ fn handle_request(req: &Request, cfg: &pixtray_core::ConfigHandle) -> Response {
         "ping" => Response::ok(req.id, json!("pong")),
         // F6: live value from config.toml, hot-reloaded on each call.
         // MCP stays OFF until the user enables it in Settings.
-        "mcp.status" => Response::ok(req.id, json!({ "enabled": cfg.get().mcp.enabled })),
+        // `config`: the file the app reads, so `pixtray mcp` can name it
+        // where there is no Settings window (Linux, issue #42).
+        "mcp.status" => Response::ok(
+            req.id,
+            json!({ "enabled": cfg.get().mcp.enabled, "config": cfg.path() }),
+        ),
         // M8: newest user capture id, polled by resource subscriptions.
         "mcp.latest_user" => {
             Response::ok(req.id, json!(agent::hub().and_then(|h| h.latest_capture())))
@@ -565,7 +571,15 @@ mod tests {
             &cfg,
         );
         // MCP defaults OFF even with no config file on disk.
-        assert_eq!(status.result, Some(serde_json::json!({ "enabled": false })));
+        let status = status.result.expect("status");
+        assert_eq!(status["enabled"], serde_json::json!(false));
+        // The file the app reads, for `pixtray mcp` to name (issue #42).
+        assert!(
+            status["config"]
+                .as_str()
+                .is_some_and(|p| p.ends_with("config.toml")),
+            "{status}"
+        );
 
         let unknown = super::handle_request(
             &pixtray_ipc::Request::new(3, "nope", serde_json::json!({})),
