@@ -57,6 +57,24 @@ pub fn default_root() -> Result<PathBuf> {
         .ok_or_else(|| Error::NoDataDir("LOCALAPPDATA not set".to_string()))
 }
 
+/// Unix: the data root holds captures of the screen, the history (window
+/// titles) and the audit log. Mode 0700 keeps every other local account
+/// out of all of it, whatever the umask gave the files inside (issue #44).
+/// Windows: `%LOCALAPPDATA%` is already per user.
+pub fn make_private(root: &Path) -> Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = std::fs::metadata(root)?.permissions().mode() & 0o777;
+        if mode != 0o700 {
+            std::fs::set_permissions(root, std::fs::Permissions::from_mode(0o700))?;
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = root;
+    Ok(())
+}
+
 /// Unix epoch milliseconds, `i64` for `SQLite`.
 fn now_ms() -> i64 {
     SystemTime::now()
@@ -81,6 +99,11 @@ impl Store {
     pub fn open(root: &Path) -> Result<Self> {
         for dir in [CAPTURES_DIR, BUNDLES_DIR, TMP_DIR, AUDIT_DIR] {
             std::fs::create_dir_all(root.join(dir))?;
+        }
+        if let Err(e) = make_private(root) {
+            // Not fatal: a data dir the user pointed at a folder they do
+            // not own still opens, as before.
+            tracing::warn!("cannot make {} private (mode 0700): {e}", root.display());
         }
         let mut conn = rusqlite::Connection::open(root.join(DB_FILE)).map_err(map_db_err)?;
         conn.pragma_update(None, "foreign_keys", "ON")
@@ -586,6 +609,20 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let store = Store::open(dir.path()).expect("open store");
         (dir, store)
+    }
+
+    /// Issue #44: other local accounts cannot read the data root.
+    #[cfg(unix)]
+    #[test]
+    fn data_root_is_private() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().join("PixTray");
+        std::fs::create_dir(&root).expect("mkdir");
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        let _store = Store::open(&root).expect("open store");
+        let mode = std::fs::metadata(&root).expect("meta").permissions().mode() & 0o777;
+        assert_eq!(mode, 0o700);
     }
 
     fn fake_capture(store: &Store, name: &str) -> NewCapture {

@@ -120,5 +120,24 @@ pub fn connect(name: &str) -> Result<Connection> {
             format!("{} does not exist", path.display()),
         )));
     }
-    Ok(UnixStream::connect(&path)?)
+    let stream = UnixStream::connect(&path)?;
+    // Without `$XDG_RUNTIME_DIR` the socket sits in a shared directory
+    // (`/tmp`), where another account could create it first and pose as
+    // PixTray. Only talk to a server running as this user (issue #44).
+    #[cfg(target_os = "linux")]
+    {
+        let me = unsafe { libc::getuid() };
+        if let Some(uid) = peer_info(&stream).uid
+            && uid != me
+        {
+            return Err(Error::Io(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                format!(
+                    "{} is served by another account (uid {uid}); refusing it. Set XDG_RUNTIME_DIR to a private directory.",
+                    path.display()
+                ),
+            )));
+        }
+    }
+    Ok(stream)
 }
