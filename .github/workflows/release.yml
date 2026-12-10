@@ -205,6 +205,10 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # The build runs third-party build scripts; keep the write token
+          # out of .git (gh below gets it through GH_TOKEN only).
+          persist-credentials: false
       - name: X11 and portal headers
         run: |
           sudo apt-get update
@@ -235,14 +239,17 @@ jobs:
           cp target/release/pixtray "dist/$name/"
           cp LICENSE README.md README.fr.md SECURITY.md CHANGELOG.md "dist/$name/"
           tar -C dist -czf "dist/$name.tar.gz" "$name"
+          (cd dist && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
       - name: Upload (dry run)
         if: github.ref_type != 'tag'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: pixtray-${{ steps.v.outputs.tag }}-linux-x64
-          path: dist/*.tar.gz
+          path: |
+            dist/*.tar.gz
+            dist/*.tar.gz.sha256
       - name: Attach to the draft release
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ steps.v.outputs.tag }}" dist/*.tar.gz --clobber
+        run: gh release upload "${{ steps.v.outputs.tag }}" dist/*.tar.gz dist/*.tar.gz.sha256 --clobber
