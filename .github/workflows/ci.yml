@@ -58,6 +58,36 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
 
+  clippy-linux:
+    name: clippy (linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: X11 and portal headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxcb1-dev libxrandr-dev libdbus-1-dev \
+            libpipewire-0.3-dev libwayland-dev libegl-dev libglib2.0-dev \
+            libgbm-dev clang libclang-dev pkg-config
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  test-linux:
+    name: test (linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: taiki-e/install-action@bb95e69b49e5ba728abc0e6d79646d350c0d9468 # nextest
+      - name: X11 headers and a virtual display
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxcb1-dev libxrandr-dev libdbus-1-dev \
+            libpipewire-0.3-dev libwayland-dev libegl-dev libglib2.0-dev \
+            libgbm-dev clang libclang-dev pkg-config xvfb
+      # xvfb gives list_displays / capture a real X11 server.
+      - run: xvfb-run -a cargo nextest run --workspace --all-targets --locked
+
   build-cross:
     name: build (${{ matrix.os }})
     strategy:

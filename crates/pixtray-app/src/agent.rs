@@ -315,7 +315,6 @@ impl Agents {
             "get_watch_latest" => self.get_watch_latest(client, &cfg, args, tr),
             "wait_for_stable" => self.wait_for_stable(client, &cfg, args, tr),
             "diff_captures" => self.diff_captures(client, &cfg, args, tr),
-            #[cfg(target_os = "windows")]
             "get_ui_elements" => self.get_ui_elements(client, &cfg, args),
             other => Err(err("NOT_FOUND", format!("unknown tool {other}"))),
         }
@@ -363,27 +362,15 @@ impl Agents {
                 return Err(err("USER_DECLINED", "the user refused this a moment ago"));
             }
         }
-        #[cfg(target_os = "windows")]
-        let answer = crate::win_ui::ask_permission(&crate::win_ui::Prompt {
-            title,
-            text,
-            allow: buttons[0],
-            always: buttons[1],
-        });
-        #[cfg(not(target_os = "windows"))]
-        let answer = {
-            let _ = (title, text, buttons);
-            return Err(err("UNSUPPORTED_ON_PLATFORM", "confirmations need Windows"));
-        };
-        #[cfg(target_os = "windows")]
-        match answer {
-            crate::win_ui::Answer::Once => {
+        let choice = consent_choice(title, text, buttons);
+        match choice {
+            ConsentChoice::Once => {
                 if let Ok(mut s) = self.session_ok.lock() {
                     s.insert((conn, key.to_string()));
                 }
                 Ok(())
             }
-            crate::win_ui::Answer::Timeout => {
+            ConsentChoice::Timeout => {
                 // Treated like a refusal for a minute, so a looping agent
                 // does not pile prompts up (issue #23).
                 if let Ok(mut d) = self.session_denied.lock() {
@@ -394,11 +381,11 @@ impl Agents {
                     "the user did not answer the PixTray permission prompt within 45 s; ask them to look at their screen, then retry",
                 ))
             }
-            crate::win_ui::Answer::Always => {
+            ConsentChoice::Always => {
                 self.remember_always(key);
                 Ok(())
             }
-            crate::win_ui::Answer::Deny => {
+            ConsentChoice::Deny => {
                 if let Ok(mut d) = self.session_denied.lock() {
                     d.push((key.to_string(), Instant::now()));
                 }
@@ -744,7 +731,46 @@ fn foreground() -> u64 {
     }
     #[cfg(not(target_os = "windows"))]
     {
-        0
+        // Read-only: which X11 window is focused. Never raises it.
+        crate::capture::default_backend()
+            .focused_window_id()
+            .ok()
+            .flatten()
+            .unwrap_or(0)
+    }
+}
+
+/// What the permission prompt returned, independent of the OS dialog.
+enum ConsentChoice {
+    Once,
+    Always,
+    Deny,
+    Timeout,
+}
+
+fn consent_choice(title: &str, text: &str, buttons: [&str; 2]) -> ConsentChoice {
+    #[cfg(target_os = "windows")]
+    {
+        match crate::win_ui::ask_permission(&crate::win_ui::Prompt {
+            title,
+            text,
+            allow: buttons[0],
+            always: buttons[1],
+        }) {
+            crate::win_ui::Answer::Once => ConsentChoice::Once,
+            crate::win_ui::Answer::Always => ConsentChoice::Always,
+            crate::win_ui::Answer::Deny => ConsentChoice::Deny,
+            crate::win_ui::Answer::Timeout => ConsentChoice::Timeout,
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        match crate::consent_linux::ask(title, text, buttons[0], buttons[1]) {
+            crate::consent_linux::Answer::Once => ConsentChoice::Once,
+            crate::consent_linux::Answer::Always => ConsentChoice::Always,
+            crate::consent_linux::Answer::Deny => ConsentChoice::Deny,
+            crate::consent_linux::Answer::Timeout => ConsentChoice::Timeout,
+        }
     }
 }
 
@@ -934,10 +960,18 @@ fn ocr_redact(
         }
         Ok(rects.len())
     }
-    // No OCR engine outside Windows (agents are Windows-only for now).
+    // No OCR engine on Linux. Sharing the image would skip a check the
+    // user left enabled (SEC-03): fail closed. Titles and the deny list
+    // still run. `security.redact.ocr = false` is the explicit opt-out.
     #[cfg(not(target_os = "windows"))]
     {
         let _ = (img, red, out);
+        if cfg.security.redact.ocr {
+            return Err(
+                "Linux has no OCR engine, so PixTray cannot look for secrets in this image. Nothing is shared. Set security.redact.ocr = false in config.toml to capture without OCR masking; the window deny list still applies."
+                    .into(),
+            );
+        }
         Ok(0)
     }
 }
@@ -1345,5 +1379,151 @@ mod tests {
             a.rate_check("x", &cfg).map_err(|e| e.code),
             Err("RATE_LIMITED")
         );
+    }
+}
+
+/// Linux MCP: X11 capture, and Windows-only tools that must not pretend
+/// to work. Redaction checks that cannot run share nothing.
+#[cfg(all(test, not(target_os = "windows")))]
+mod linux_mcp {
+    use super::*;
+
+    fn hub(ocr: bool, password_fields: bool) -> (tempfile::TempDir, Agents) {
+        let dir = tempfile::tempdir().expect("tmp");
+        let (h, _) = ConfigHandle::open(dir.path().join("config.toml")).expect("cfg");
+        let mut c = h.get();
+        c.mcp.enabled = true;
+        c.security.confirm.new_client = false;
+        c.security.confirm.full_screen = false;
+        c.security.confirm.focus = false;
+        c.security.redact.ocr = ocr;
+        c.security.redact.password_fields = password_fields;
+        h.save(&c).expect("save");
+        let agents = Agents::new(Arc::new(h), dir.path());
+        (dir, agents)
+    }
+
+    fn tool(a: &Agents, name: &str, args: Value) -> Result<Value, ToolError> {
+        a.call(&json!({"client": "linux-test", "tool": name, "args": args}))
+    }
+
+    #[test]
+    fn windows_only_tools_say_so() {
+        let (_dir, a) = hub(false, false);
+        for name in [
+            "get_ui_elements",
+            "focus_window",
+            "restore_focus",
+            "ocr",
+            "start_recording",
+            "stop_recording",
+        ] {
+            let err = tool(&a, name, json!({})).expect_err(name);
+            assert_eq!(
+                err.code, "UNSUPPORTED_ON_PLATFORM",
+                "{name}: {}",
+                err.message
+            );
+        }
+        let err = tool(
+            &a,
+            "capture",
+            json!({"target": {"type": "element", "window_id": "0x1"}}),
+        )
+        .expect_err("element");
+        assert_eq!(err.code, "UNSUPPORTED_ON_PLATFORM");
+    }
+
+    #[test]
+    fn redaction_that_cannot_run_shares_nothing() {
+        if std::env::var_os("DISPLAY").is_none() {
+            return;
+        }
+        let (_dir, ocr_on) = hub(true, false);
+        let err = tool(
+            &ocr_on,
+            "capture",
+            json!({"target": {"type": "region", "x": 0, "y": 0, "w": 64, "h": 48}, "include_image": false}),
+        )
+        .expect_err("ocr");
+        assert_eq!(err.code, "REDACTION_FAILED", "{}", err.message);
+        assert!(err.message.contains("ocr"), "{}", err.message);
+
+        let (_dir, pw_on) = hub(false, true);
+        let err = tool(
+            &pw_on,
+            "capture",
+            json!({"target": {"type": "region", "x": 0, "y": 0, "w": 64, "h": 48}, "include_image": false}),
+        )
+        .expect_err("password");
+        assert_eq!(err.code, "REDACTION_FAILED", "{}", err.message);
+        assert!(err.message.contains("password"), "{}", err.message);
+    }
+
+    #[test]
+    fn lists_displays_and_returns_a_png() {
+        if std::env::var_os("DISPLAY").is_none() {
+            return;
+        }
+        let (_dir, a) = hub(false, false);
+        let listed = tool(&a, "list_displays", json!({})).expect("displays");
+        let displays = listed["structured"]["displays"]
+            .as_array()
+            .expect("displays array");
+        assert!(!displays.is_empty());
+        let id = displays[0]["id"].as_str().expect("id");
+        let shot = tool(
+            &a,
+            "capture",
+            json!({
+                "target": {"type": "screen", "display_id": id},
+                "format": "png",
+                "include_image": false,
+                "max_size": 64
+            }),
+        )
+        .expect("screen");
+        let path = shot["structured"]["path"].as_str().expect("path");
+        let bytes = std::fs::read(path).expect("read png");
+        assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
+
+        let windows = tool(&a, "list_windows", json!({})).expect("windows");
+        assert!(windows["structured"]["windows"].is_array());
+
+        let region = tool(
+            &a,
+            "capture",
+            json!({
+                "target": {"type": "region", "x": 0, "y": 0, "w": 80, "h": 60},
+                "format": "png",
+                "include_image": false
+            }),
+        )
+        .expect("region");
+        let region_path = region["structured"]["path"].as_str().expect("region path");
+        let region_bytes = std::fs::read(region_path).expect("region png");
+        assert_eq!(&region_bytes[..4], b"\x89PNG");
+
+        if let Some(id) = windows["structured"]["windows"]
+            .as_array()
+            .and_then(|w| w.first())
+            .and_then(|w| w.get("window_id"))
+            .and_then(Value::as_str)
+        {
+            let win = tool(
+                &a,
+                "capture",
+                json!({
+                    "target": {"type": "window", "window_id": id},
+                    "format": "png",
+                    "include_image": false
+                }),
+            );
+            if let Ok(win) = win {
+                let p = win["structured"]["path"].as_str().expect("window path");
+                let b = std::fs::read(p).expect("window png");
+                assert_eq!(&b[..4], b"\x89PNG");
+            }
+        }
     }
 }

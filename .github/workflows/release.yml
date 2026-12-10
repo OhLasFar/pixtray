@@ -193,3 +193,55 @@ jobs:
           if ($tag.Contains("-")) { $a += "--prerelease" }
           gh release create @a
           "Draft ready: open the release on GitHub, read it, then Publish."
+
+  # Linux MCP binary. Attached to the same draft; not part of SHA256SUMS.txt
+  # (that file is what the Windows updater trusts, and it is signed first).
+  linux:
+    name: linux binary (x64)
+    needs: [deny, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: X11 and portal headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxcb1-dev libxrandr-dev libdbus-1-dev \
+            libpipewire-0.3-dev libwayland-dev libegl-dev libglib2.0-dev \
+            libgbm-dev clang libclang-dev pkg-config
+      - name: Tag
+        id: v
+        run: |
+          ver=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            tag="${{ github.ref_name }}"
+            if [ "${tag#v}" != "$ver" ]; then
+              echo "tag $tag does not match Cargo.toml version $ver" >&2
+              exit 1
+            fi
+          else
+            tag="v$ver"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Build
+        run: cargo build --release -p pixtray-cli --locked
+      - name: Package
+        run: |
+          tag="${{ steps.v.outputs.tag }}"
+          name="pixtray-$tag-linux-x64"
+          mkdir -p "dist/$name"
+          cp target/release/pixtray "dist/$name/"
+          cp LICENSE README.md README.fr.md SECURITY.md CHANGELOG.md "dist/$name/"
+          tar -C dist -czf "dist/$name.tar.gz" "$name"
+      - name: Upload (dry run)
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pixtray-${{ steps.v.outputs.tag }}-linux-x64
+          path: dist/*.tar.gz
+      - name: Attach to the draft release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ steps.v.outputs.tag }}" dist/*.tar.gz --clobber

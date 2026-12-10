@@ -289,6 +289,7 @@ pub fn load() -> UpdateState {
     s
 }
 
+#[cfg(target_os = "windows")]
 fn save(s: &UpdateState) {
     if let (Some(p), Ok(t)) = (state_path(), serde_json::to_string_pretty(s)) {
         let _ = std::fs::write(p, t);

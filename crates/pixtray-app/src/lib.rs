@@ -10,6 +10,8 @@ pub mod capture;
 pub mod clip_annotate;
 pub mod clipboard_files;
 pub mod connect;
+#[cfg(not(target_os = "windows"))]
+pub mod consent_linux;
 #[cfg(target_os = "windows")]
 pub mod consent_ui;
 pub mod editor;
@@ -118,13 +120,21 @@ pub fn spawn_detached(exe: &std::path::Path, args: &[&str]) -> std::io::Result<(
 /// the tray would otherwise flash a terminal (Print Screen, editor, UI).
 #[must_use]
 pub fn child(exe: &std::path::Path) -> std::process::Command {
-    let mut c = std::process::Command::new(exe);
+    let c = std::process::Command::new(exe);
     #[cfg(target_os = "windows")]
     {
-        use std::os::windows::process::CommandExt as _;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        c.creation_flags(CREATE_NO_WINDOW);
+        return hide_console(c);
     }
+    #[cfg(not(target_os = "windows"))]
+    c
+}
+
+/// A child without a console window (Print Screen, editor, UI).
+#[cfg(target_os = "windows")]
+fn hide_console(mut c: std::process::Command) -> std::process::Command {
+    use std::os::windows::process::CommandExt as _;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    c.creation_flags(CREATE_NO_WINDOW);
     c
 }
 use pixtray_ipc::{Request, Response};
@@ -498,6 +508,23 @@ fn handle_request(req: &Request, cfg: &pixtray_core::ConfigHandle) -> Response {
             Ok(()) => Response::ok(req.id, json!("revoked")),
             Err(e) => Response::err(req.id, "INTERNAL", e),
         },
+        // Linux permission prompt: another `pixtray consent` process of the
+        // same user answers while the agent call is blocked on its own
+        // connection (one thread per connection).
+        #[cfg(not(target_os = "windows"))]
+        "consent.pending" => Response::ok(req.id, consent_linux::pending_json()),
+        #[cfg(not(target_os = "windows"))]
+        "consent.reply" => {
+            let answer = req
+                .params
+                .get("answer")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            match consent_linux::reply(answer) {
+                Ok(()) => Response::ok(req.id, json!("ok")),
+                Err(e) => Response::err(req.id, "NOT_FOUND", e),
+            }
+        }
         "mcp.call" => match agent::hub() {
             Some(h) => match h.call(&req.params) {
                 Ok(v) => Response::ok(req.id, v),

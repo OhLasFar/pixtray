@@ -2,6 +2,7 @@
 
 // The domain modules are parts of `agent.rs` split by tool family: they
 // share its imports and helpers, on every platform (cfg-gated code too).
+#[cfg(target_os = "windows")]
 use super::args::{FocusArgs, RestoreFocusArgs};
 #[allow(clippy::wildcard_imports)]
 use super::*;
@@ -169,9 +170,11 @@ impl Agents {
 
         // Resolve the target before any delay so errors come back fast.
         // C6: an element target captures its window, then crops to it.
+        #[cfg_attr(not(target_os = "windows"), allow(unused_mut))]
         let mut crop: Option<(Rect, String)> = None;
         // C6 fast path: an element nothing covers is grabbed directly (GDI,
         // a few ms) instead of capturing its whole window through WGC.
+        #[cfg_attr(not(target_os = "windows"), allow(unused_mut))]
         let mut fast: Option<Rect> = None;
         let (ct, win, display): (CaptureTarget, Option<WindowInfo>, Option<Display>) = match kind {
             #[cfg(target_os = "windows")]
@@ -251,6 +254,13 @@ impl Agents {
                     format!("{} \"{}\"", el.control_type, red.redact_text(&el.name).0),
                 ));
                 (CaptureTarget::Window(w.hwnd), Some(w), None)
+            }
+            #[cfg(not(target_os = "windows"))]
+            "element" => {
+                return Err(err(
+                    "UNSUPPORTED_ON_PLATFORM",
+                    "element capture needs Windows UI Automation (get_ui_elements)",
+                ));
             }
             "screen" => {
                 let d = pick_display(&displays, target.get("display_id").and_then(Value::as_str))?;
@@ -426,6 +436,15 @@ impl Agents {
                         boxes.push(("password_field".into(), Rect::new(r.0, r.1, r.2, r.3)));
                     }
                 }
+            }
+            // No UI Automation on Linux. Skipping the check would share
+            // password fields the user asked to mask (SEC-03).
+            #[cfg(not(target_os = "windows"))]
+            if cfg.security.redact.password_fields {
+                return Err(err(
+                    "REDACTION_FAILED",
+                    "password-field masking needs Windows UI Automation, so this image is not shared. Set security.redact.password_fields = false in config.toml to capture without it. The window deny list still applies.",
+                ));
             }
         }
         let mut rects = Vec::new();
@@ -675,6 +694,30 @@ impl Agents {
         args: &Value,
         tr: &mut Trace,
     ) -> ToolResult {
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = (self, client, cfg, args, tr);
+            Err(err(
+                "UNSUPPORTED_ON_PLATFORM",
+                "focus_window is Windows-only. PixTray on Linux never raises a window.",
+            ))
+        }
+        #[cfg(target_os = "windows")]
+        {
+            self.focus_window_win(client, cfg, args, tr)
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+impl Agents {
+    fn focus_window_win(
+        &self,
+        client: &str,
+        cfg: &Config,
+        args: &Value,
+        tr: &mut Trace,
+    ) -> ToolResult {
         let opts = FocusArgs::parse(args)?;
         let (restore, maximize) = (opts.restore_if_minimized(), opts.maximize());
         let policy = Self::policy(cfg)?;
@@ -756,6 +799,30 @@ impl Agents {
         args: &Value,
         tr: &mut Trace,
     ) -> ToolResult {
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = (self, client, cfg, args, tr);
+            Err(err(
+                "UNSUPPORTED_ON_PLATFORM",
+                "restore_focus is Windows-only. PixTray on Linux never changes focus.",
+            ))
+        }
+        #[cfg(target_os = "windows")]
+        {
+            self.restore_focus_win(client, cfg, args, tr)
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+impl Agents {
+    fn restore_focus_win(
+        &self,
+        client: &str,
+        cfg: &Config,
+        args: &Value,
+        tr: &mut Trace,
+    ) -> ToolResult {
         let opts = RestoreFocusArgs::parse(args)?;
         let hwnd = parse_hwnd(opts.previous_window_id()?)?;
         let conn = CONNECTION.with(std::cell::Cell::get);
@@ -792,6 +859,7 @@ impl Agents {
     }
 }
 
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub(super) fn restore_focus_to(hwnd: u64) -> ToolResult {
     #[cfg(target_os = "windows")]
     {

@@ -32,6 +32,18 @@ resource, a signed link, a watch) goes through one checkpoint,
 then a masked copy. The agent is handed paths of masked copies under
 `agent-copies/`, never the user's originals while redaction is on.
 
+## Linux
+
+The MCP server runs on Linux over X11. The socket is mode 0600 and peer
+credentials come from `SO_PEERCRED`. Window deny lists apply, including
+Linux credential UI (Seahorse, KWallet, `gcr-prompter`) and the same
+password-manager names with or without `.exe`. There is no
+`WDA_EXCLUDEFROMCAPTURE`, no UI Automation and no Windows OCR. When OCR
+redaction or password-field masking is enabled and that check cannot run,
+the image is not shared (`REDACTION_FAILED`). `focus_window` is refused,
+so the server cannot raise a window. A permission prompt with no answer
+in 45 s is a refusal.
+
 ## Threats and countermeasures
 
 | # | Threat | Countermeasures | Tasks |

@@ -62,6 +62,13 @@ pub enum SandboxError {
 /// that is a symlink or junction (no TOCTOU-free guarantee is claimed;
 /// the data root is user-only so another user cannot race it).
 pub fn resolve_in_sandbox(root: &Path, user: &str) -> Result<PathBuf, SandboxError> {
+    // On Unix, `\` is not a separator, so `..\x` and `C:\...` would be
+    // ordinary file names. Refuse them: they are Windows escapes, and a
+    // backslash is never part of a PixTray relative path.
+    #[cfg(not(target_os = "windows"))]
+    if user.contains('\\') {
+        return Err(SandboxError::Escape(user.to_string()));
+    }
     let p = Path::new(user);
     let mut out = root.to_path_buf();
     for c in p.components() {

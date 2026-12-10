@@ -15,6 +15,7 @@ Capture, annotate, organize, and let your agent (Claude Code, Codex, Cursor...) 
 [![Downloads](https://img.shields.io/github/downloads/OhLasFar/pixtray/total?color=ff2d95)](https://github.com/OhLasFar/pixtray/releases)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
 ![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows)
+![Linux MCP](https://img.shields.io/badge/Linux-MCP%20on%20X11-FCC624?logo=linux&logoColor=black)
 ![Rust](https://img.shields.io/badge/Rust-1.93-000000?logo=rust)
 ![MCP](https://img.shields.io/badge/MCP-23%20tools-ff2d95)
 ![No telemetry](https://img.shields.io/badge/telemetry-none-34d399)
@@ -177,6 +178,50 @@ Updates install themselves afterwards (SHA-256 checked before the exe is
 replaced). The binary is not signed yet: SmartScreen may ask "Run
 anyway".
 
+### Linux (MCP server only)
+
+The tray, the gallery, Studio and the capture overlay are Windows-only.
+On Linux, `pixtray mcp` lists X11 displays and windows and captures a
+screen, a region or a window as PNG. It does not click or type.
+
+Build dependencies (Debian/Ubuntu): `libxcb1-dev`, `libxrandr-dev`,
+`libdbus-1-dev`, `libpipewire-0.3-dev`, `libwayland-dev`, `libegl-dev`,
+`libglib2.0-dev`, `libgbm-dev`, `clang`, `pkg-config`. Then:
+
+```sh
+cargo build --release -p pixtray-cli     # target/release/pixtray
+```
+
+Run it on an X11 session (`DISPLAY` set). Wayland with no X11 display
+returns a clear error. A Wayland session that also has XWayland may send
+screen grabs through xdg-desktop-portal.
+
+```sh
+# config.toml is under $XDG_DATA_HOME/pixtray/ (or ~/.local/share/pixtray/)
+# Agents are off until this is set. OCR and password-field masking cannot
+# run on Linux: while they stay on (the default), capture shares nothing.
+mkdir -p "${XDG_DATA_HOME:-$HOME/.local/share}/pixtray"
+cat > "${XDG_DATA_HOME:-$HOME/.local/share}/pixtray/config.toml" << 'EOF'
+version = 1
+
+[mcp]
+enabled = true
+
+[security.redact]
+ocr = false
+password_fields = false
+EOF
+
+pixtray &
+pixtray mcp
+```
+
+The first tool call asks permission: a `zenity` list if it is installed,
+otherwise `pixtray consent allow` (or `always` / `deny`) within 45 seconds.
+No answer is a refusal. `get_ui_elements`, `ocr`, `focus_window`,
+`restore_focus` and recording answer `UNSUPPORTED_ON_PLATFORM`.
+What works, and what does not: [MCP tool reference](docs/reference/mcp-tools.md#linux).
+
 <div align="center">
 <img src="docs/images/profile.png" width="860" alt="Settings: after-capture profile Auto, Friends, Agent or Annotate">
 </div>
@@ -190,6 +235,9 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo deny check
 ```
 
+On Linux the same checks apply (`cargo build --release -p pixtray-cli`
+writes `target/release/pixtray`). CI runs them on Windows and on Linux.
+
 Rust is pinned by `rust-toolchain.toml`. A release is published by
 pushing a `v*` tag on a commit whose CI is green: GitHub Actions builds
 and publishes the exe, the zip and `SHA256SUMS.txt`
@@ -199,13 +247,13 @@ and publishes the exe, the zip and `SHA256SUMS.txt`
 |---|---|
 | `pixtray-cli` | The `pixtray` binary: tray, `ui`, `edit`, `capture`, `mcp`, `connect`... |
 | `pixtray-app` | Tray, PixTray window (WebView2), Studio, agents, updates, i18n |
-| `pixtray-capture` | Captures (Windows Graphics Capture, GDI fallback) and export |
+| `pixtray-capture` | Captures (Windows Graphics Capture, GDI fallback; X11 via xcap on Linux) and export |
 | `pixtray-annotate` | Annotation model and rendering (tiny-skia, cosmic-text) |
 | `pixtray-mcp` | MCP server ([rmcp](https://github.com/modelcontextprotocol/rust-sdk)), tool contract |
 | `pixtray-security` | Window lists, redaction, OCR, audit, quotas |
 | `pixtray-store` | History (SQLite + FTS5) and retention |
 | `pixtray-bundle` | Bundle format (`manifest.json`) |
-| `pixtray-ipc` | Local named pipe between the tray, the CLI and MCP |
+| `pixtray-ipc` | Local IPC: Windows named pipe, or a Unix socket mode 0600 |
 | `pixtray-core` | Config and shared types |
 
 Architecture: [docs/architecture.md](docs/architecture.md) ·

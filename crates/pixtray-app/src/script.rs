@@ -3,7 +3,9 @@
 //! stops changing, capture it, and keep the state of a watch for agents.
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(target_os = "windows")]
+use std::time::Instant;
 
 use pixtray_capture::{CaptureOpts, CaptureTarget, Frame, WindowInfo};
 use serde::{Deserialize, Serialize};

@@ -15,6 +15,7 @@ Capture, annote, range, et laisse ton agent (Claude Code, Codex, Cursor...) voir
 [![Downloads](https://img.shields.io/github/downloads/OhLasFar/pixtray/total?color=ff2d95)](https://github.com/OhLasFar/pixtray/releases)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
 ![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows)
+![Linux MCP](https://img.shields.io/badge/Linux-MCP%20sur%20X11-FCC624?logo=linux&logoColor=black)
 ![Rust](https://img.shields.io/badge/Rust-1.93-000000?logo=rust)
 ![MCP](https://img.shields.io/badge/MCP-23%20outils-ff2d95)
 ![Zéro télémétrie](https://img.shields.io/badge/t%C3%A9l%C3%A9m%C3%A9trie-aucune-34d399)
@@ -180,6 +181,45 @@ toutes seules (vérification de la somme SHA-256 avant de remplacer l'exe).
 Le binaire n'est pas encore signé : SmartScreen peut demander « Exécuter
 quand même ».
 
+### Linux (serveur MCP seulement)
+
+Le tray, la galerie, Studio et l'overlay de capture restent réservés à
+Windows. Sur Linux, `pixtray mcp` liste les écrans et les fenêtres X11 et
+capture un écran, une région ou une fenêtre en PNG. Il ne clique pas et
+ne tape pas.
+
+Dépendances de compilation (Debian/Ubuntu) : `libxcb1-dev`, `libxrandr-dev`,
+`libdbus-1-dev`, `libpipewire-0.3-dev`, `libwayland-dev`, `libegl-dev`,
+`libglib2.0-dev`, `libgbm-dev`, `clang`, `pkg-config`. Puis
+`cargo build --release -p pixtray-cli` (`target/release/pixtray`).
+
+Session X11 (`DISPLAY` défini). Sans X11, une session Wayland renvoie une
+erreur claire. Avec XWayland, la capture d'écran peut passer par
+xdg-desktop-portal.
+
+Les agents sont éteints par défaut. L'OCR et le masquage des champs mot
+de passe ne peuvent pas tourner sous Linux : tant qu'ils restent activés
+(le défaut), aucune image n'est partagée (`REDACTION_FAILED`). Dans
+`config.toml` (`$XDG_DATA_HOME/pixtray/` ou `~/.local/share/pixtray/`) :
+
+```toml
+version = 1
+
+[mcp]
+enabled = true
+
+[security.redact]
+ocr = false
+password_fields = false
+```
+
+Puis `pixtray &` et `pixtray mcp`. Le premier appel demande une
+permission : liste `zenity` si le programme est là, sinon
+`pixtray consent allow` (ou `always` / `deny`) dans les 45 secondes.
+Sans réponse, c'est un refus. `get_ui_elements`, `ocr`, `focus_window`,
+`restore_focus` et l'enregistrement répondent `UNSUPPORTED_ON_PLATFORM`.
+Détail : [référence MCP](docs/reference/mcp-tools.md#linux).
+
 <div align="center">
 <img src="docs/images/fr/profile.png" width="860" alt="Réglages : profil après capture Auto, Amis, Agent ou Annoter">
 </div>
@@ -201,13 +241,13 @@ un tag `v*` : GitHub Actions teste, compile et publie l'exe, le zip et
 |---|---|
 | `pixtray-cli` | Le binaire `pixtray` : tray, `ui`, `edit`, `capture`, `mcp`, `connect`... |
 | `pixtray-app` | Tray, fenêtre PixTray (WebView2), éditeur, agents, mises à jour |
-| `pixtray-capture` | Captures (Windows Graphics Capture, repli GDI) et export |
+| `pixtray-capture` | Captures (Windows Graphics Capture, repli GDI ; X11 via xcap sous Linux) et export |
 | `pixtray-annotate` | Modèle d'annotation et rendu (tiny-skia, cosmic-text) |
 | `pixtray-mcp` | Serveur MCP ([rmcp](https://github.com/modelcontextprotocol/rust-sdk)), contrat des outils |
 | `pixtray-security` | Listes de fenêtres, masquage, OCR, audit, quotas |
 | `pixtray-store` | Historique (SQLite + FTS5) et rétention |
 | `pixtray-bundle` | Format bundle (`manifest.json`) |
-| `pixtray-ipc` | Tube nommé local entre le tray, la CLI et le MCP |
+| `pixtray-ipc` | IPC local : tube nommé Windows, ou socket Unix en mode 0600 |
 | `pixtray-core` | Config et types partagés |
 
 Architecture : [docs/architecture.md](docs/architecture.md) ·

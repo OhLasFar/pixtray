@@ -9,6 +9,10 @@ impl Agents {
     /// M6: the text of a capture (or of a fresh capture of `target`) with
     /// positions, secrets masked; far fewer tokens than an image.
     #[allow(clippy::too_many_lines)]
+    #[cfg_attr(
+        not(target_os = "windows"),
+        allow(unused_variables, unreachable_code, unused_assignments)
+    )]
     pub(super) fn ocr_tool(
         &self,
         client: &str,
@@ -16,6 +20,14 @@ impl Agents {
         args: &Value,
         tr: &mut Trace,
     ) -> ToolResult {
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = (self, client, cfg, args, tr);
+            return Err(err(
+                "UNSUPPORTED_ON_PLATFORM",
+                "ocr needs Windows OCR. On Linux there is no local OCR engine; capture is refused while security.redact.ocr is true.",
+            ));
+        }
         let red = Self::redactor(cfg)?;
         let (capture_id, path, origin) = if let Some(id) =
             args.get("capture_id").and_then(Value::as_str)

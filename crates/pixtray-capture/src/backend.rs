@@ -25,6 +25,13 @@ pub trait CaptureBackend: Send + Sync {
     /// shells and our own overlay filtered out by the backend).
     fn windows(&self) -> Result<Vec<WindowInfo>>;
 
+    /// Id of the focused window, when the backend can see focus.
+    /// `Ok(None)` when nothing is focused. The default is "unknown"
+    /// (callers keep their own OS query).
+    fn focused_window_id(&self) -> Result<Option<u64>> {
+        Ok(None)
+    }
+
     /// One frame of `target`.
     fn capture(&self, target: &CaptureTarget, opts: &CaptureOpts) -> Result<Frame>;
 

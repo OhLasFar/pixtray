@@ -53,7 +53,10 @@ protection. Each `accept` reads the client PID
 (`GetNamedPipeClientProcessId`) and resolves the exe path
 (`QueryFullProcessImageNameW`) for the audit log. On Unix the endpoint is
 `$XDG_RUNTIME_DIR/pixtray.sock` mode 0600 with `SO_PEERCRED` (Linux) and
-`/proc/<pid>/exe` for the same audit data.
+`/proc/<pid>/exe` for the same audit data. On Linux the app process has
+no tray: `pixtray` with no arguments binds the socket and serves MCP.
+Capture uses the `xcap` backend (X11). Wayland without `DISPLAY` is
+refused. Permission prompts are `zenity` or `pixtray consent`.
 
 Framing: 4-byte little-endian length prefix + JSON payload, capped at 8 MiB.
 Bulk image data travels as file paths, never inline. Long-running calls may

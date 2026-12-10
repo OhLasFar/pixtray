@@ -74,6 +74,7 @@ pub enum Picked {
 }
 
 /// Screen area of a target, for recordings.
+#[cfg(target_os = "windows")]
 fn area_of(
     target: &CaptureTarget,
     displays: &[pixtray_capture::Display],

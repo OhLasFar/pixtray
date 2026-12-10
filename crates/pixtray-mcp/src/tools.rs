@@ -47,7 +47,10 @@ while something happens), start_recording, let it happen, stop_recording, then e
 (mode scene) instead of many captures. The user sees and can stop every recording.\n\
 Annotating: annotate_capture draws on a capture (boxes, arrows, text, numbered steps, blur) in \
 ORIGINAL capture pixels (original = point in the returned image / scale_factor_applied). It edits \
-the user's own copy in PixTray, never their apps; they can reopen and change it in the editor.";
+the user's own copy in PixTray, never their apps; they can reopen and change it in the editor.\n\
+Linux: list_displays, list_windows and capture (screen, region, window) work on X11. \
+get_ui_elements, ocr, focus_window, restore_focus and recording return UNSUPPORTED_ON_PLATFORM. \
+A Wayland session with no X11 display returns a clear error. PixTray never clicks or types.";
 
 #[allow(clippy::needless_pass_by_value)] // called with json! literals
 fn obj(props: Value, required: &[&str]) -> Value {

@@ -46,8 +46,13 @@ pub fn run_stdio_helper() -> Result<i32> {
     if let Ok(status) = pixtray_ipc::call(&mut stream, "mcp.status", serde_json::json!({}))
         && status.result.as_ref().and_then(|v| v.get("enabled")) != Some(&serde_json::json!(true))
     {
+        #[cfg(windows)]
         eprintln!(
             "pixtray mcp: MCP_DISABLED - agents are off. Enable them in PixTray              (tray menu or Settings > Agents); tool calls will work right away."
+        );
+        #[cfg(not(windows))]
+        eprintln!(
+            "pixtray mcp: MCP_DISABLED - agents are off. In config.toml set [mcp] enabled = true. To receive images also set [security.redact] ocr = false and password_fields = false (Linux has no Windows OCR or UI Automation; those checks fail closed). Tool calls work right away."
         );
     }
 

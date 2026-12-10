@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 #[command(
     name = "pixtray",
     version,
-    about = "Windows-first screenshot app with a built-in MCP server for agents"
+    about = "Screenshot app with a built-in MCP server for agents (Windows app, Linux MCP over X11)"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -128,10 +128,18 @@ enum Command {
         #[arg(long)]
         test: bool,
     },
-    /// Agent permission prompt (internal: the app runs it and reads the
-    /// answer on stdout).
-    #[command(hide = true)]
-    Consent,
+    /// Permission prompt.
+    ///
+    /// Windows: internal UI. The app runs `pixtray consent` and reads the
+    /// answer on stdout.
+    /// Linux: `allow`, `always` or `deny` answers the running app. With no
+    /// argument, print the question that is waiting.
+    #[cfg_attr(target_os = "windows", command(hide = true))]
+    Consent {
+        /// Linux: `allow`, `always` or `deny`.
+        #[arg(value_parser = ["allow", "always", "deny"])]
+        answer: Option<String>,
+    },
     /// Record a GIF or an MP4 video of a screen area (the capture overlay
     /// starts it when GIF or Video is picked in its bar).
     Record {
@@ -313,14 +321,15 @@ fn main() -> Result<()> {
                 bail!("pinning is Windows-only for now")
             }
         }
-        Some(Command::Consent) => {
+        Some(Command::Consent { answer }) => {
             #[cfg(target_os = "windows")]
             {
+                let _ = answer;
                 pixtray_app::consent_ui::run().map_err(anyhow::Error::msg)
             }
             #[cfg(not(target_os = "windows"))]
             {
-                bail!("the permission prompt is Windows-only")
+                pixtray_app::consent_linux::run_cli(answer.as_deref()).map_err(anyhow::Error::msg)
             }
         }
         Some(Command::Record {
@@ -618,6 +627,21 @@ struct RecordFlags {
     audio: bool,
 }
 
+#[cfg(not(target_os = "windows"))]
+fn run_record(kind: &str, area: &str, profile: Option<&str>, flags: &RecordFlags) -> Result<()> {
+    let _ = (
+        kind,
+        area,
+        profile,
+        flags.max_secs,
+        flags.stop_file.as_ref(),
+        flags.agent.as_ref(),
+        flags.audio,
+    );
+    bail!("recording is Windows-only for now")
+}
+
+#[cfg(target_os = "windows")]
 #[allow(clippy::many_single_char_names)]
 fn run_record(kind: &str, area: &str, profile: Option<&str>, flags: &RecordFlags) -> Result<()> {
     let kind = match kind {

@@ -23,14 +23,27 @@ pub fn paths_from_text(text: &str) -> Vec<PathBuf> {
             }
             s = s.strip_prefix('@').unwrap_or(s);
             let owned;
-            if let Some(uri) = s.strip_prefix("file:///") {
-                owned = uri.replace('/', "\\");
+            if let Some(rest) = s.strip_prefix("file://") {
+                owned = file_uri_path(rest);
                 s = &owned;
             }
             let p = PathBuf::from(s);
             (!s.is_empty() && p.exists()).then_some(p)
         })
         .collect()
+}
+
+/// `file:///C:/a.png` -> `C:\a.png` on Windows, `file:///tmp/a.png` -> `/tmp/a.png` elsewhere.
+fn file_uri_path(rest: &str) -> String {
+    let rest = rest.trim_start_matches('/');
+    #[cfg(target_os = "windows")]
+    {
+        rest.replace('/', "\\")
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        format!("/{rest}")
+    }
 }
 
 fn is_image(p: &Path) -> bool {

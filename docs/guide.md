@@ -148,6 +148,15 @@ prepare a bug report for PixTray. Full list and arguments:
 What it cannot do: click, type, move the mouse, run anything, touch your
 clipboard, reach the network.
 
+### Linux
+
+The tray app is Windows-only. On a Linux machine with X11, `pixtray mcp`
+can list displays and windows and capture a screen, a region or a window.
+Build and the `config.toml` keys are in the [README](../README.md#linux-mcp-server-only).
+`get_ui_elements`, `ocr`, `focus_window`, `restore_focus` and recording
+return `UNSUPPORTED_ON_PLATFORM`. OCR and password-field masking cannot
+run here: while those settings stay on, capture shares nothing.
+
 ### Agents in WSL, over SSH or in a container
 
 - **WSL**: nothing to set up. `bundle_get` returns `wsl_path`, the same

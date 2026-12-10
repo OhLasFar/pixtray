@@ -201,4 +201,14 @@ impl Agents {
             vec![],
         ))
     }
+
+    /// C6 / M2: UI Automation is Windows-only.
+    #[cfg(not(target_os = "windows"))]
+    pub(super) fn get_ui_elements(&self, client: &str, cfg: &Config, args: &Value) -> ToolResult {
+        let _ = (self, client, cfg, args);
+        Err(err(
+            "UNSUPPORTED_ON_PLATFORM",
+            "get_ui_elements needs Windows UI Automation. On Linux, list_windows and capture a window instead.",
+        ))
+    }
 }

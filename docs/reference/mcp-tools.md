@@ -17,6 +17,7 @@ Bugs: if a PixTray tool fails in a way that looks like a PixTray bug (not a refu
 Timing: after a rebuild or an action, wait_for_stable (capture=true) instead of guessing a delay; diff_captures shows what changed between two captures of the same target.
 Recording: to understand an interaction that moves (an animation, a flow, a bug that only shows while something happens), start_recording, let it happen, stop_recording, then extract_frames (mode scene) instead of many captures. The user sees and can stop every recording.
 Annotating: annotate_capture draws on a capture (boxes, arrows, text, numbered steps, blur) in ORIGINAL capture pixels (original = point in the returned image / scale_factor_applied). It edits the user's own copy in PixTray, never their apps; they can reopen and change it in the editor.
+Linux: list_displays, list_windows and capture (screen, region, window) work on X11. get_ui_elements, ocr, focus_window, restore_focus and recording return UNSUPPORTED_ON_PLATFORM. A Wayland session with no X11 display returns a clear error. PixTray never clicks or types.
 ```
 
 ## Tools
@@ -716,6 +717,24 @@ Reads go through the same policy, masking and audit as the tools.
 
 - `review-bundle` (arguments: `bundle_id`): Analyse a bundle of captures and the user's numbered markers
 - `ui-bug-report` (arguments: `capture_id`): Turn a capture of a UI problem into a precise bug report
+
+## Linux
+
+`pixtray mcp` also runs on Linux (x86_64). The tray, the gallery, Studio and the capture overlay stay Windows-only.
+
+| Tool | Linux |
+|---|---|
+| `list_displays` | X11 monitors |
+| `list_windows` | X11 top-level windows (`WM_CLASS` as the process name). Hidden by the same deny list as Windows, matched with or without `.exe` |
+| `capture` `screen`, `region`, `window`, `focused_window` | PNG. Needs `DISPLAY`. Wayland without X11: `UNSUPPORTED_ON_PLATFORM` / `CAPTURE_FAILED` naming xdg-desktop-portal. With XWayland, screen grabs may go through the portal |
+| `capture` `element`, `get_ui_elements` | `UNSUPPORTED_ON_PLATFORM` (no UI Automation) |
+| `ocr` | `UNSUPPORTED_ON_PLATFORM` (no Windows OCR) |
+| `focus_window`, `restore_focus` | `UNSUPPORTED_ON_PLATFORM` (PixTray never raises a window on Linux) |
+| `start_recording`, `stop_recording` | `UNSUPPORTED_ON_PLATFORM` |
+| `extract_frames` | GIF files only. MP4 needs Windows |
+| history, bundles, annotations, `report_bug`, `wait_for_stable`, `diff_captures` | same rules as Windows, on files and on X11 captures |
+
+Security stays fail closed. OCR redaction and password-field masking default to on, and Linux cannot run either check, so a capture is `REDACTION_FAILED` and nothing is shared until the user sets `security.redact.ocr` and `security.redact.password_fields` to false. The window deny list, title masking, quotas, the audit log and the first-contact prompt still apply. The prompt is `zenity` when it is installed, or `pixtray consent allow`, `pixtray consent always` or `pixtray consent deny`. No answer in 45 s is a refusal. IPC is a Unix socket, mode 0600, under `$XDG_RUNTIME_DIR`.
 
 ## Errors
 

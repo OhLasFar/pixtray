@@ -233,6 +233,23 @@ pub fn reference_markdown() -> String {
     }
     out.push('\n');
     out.push_str(
+        "## Linux\n\n\
+         `pixtray mcp` also runs on Linux (x86_64). The tray, the gallery, Studio and the \
+         capture overlay stay Windows-only.\n\n\
+         | Tool | Linux |\n\
+         |---|---|\n\
+         | `list_displays` | X11 monitors |\n\
+         | `list_windows` | X11 top-level windows (`WM_CLASS` as the process name). Hidden by the same deny list as Windows, matched with or without `.exe` |\n\
+         | `capture` `screen`, `region`, `window`, `focused_window` | PNG. Needs `DISPLAY`. Wayland without X11: `UNSUPPORTED_ON_PLATFORM` / `CAPTURE_FAILED` naming xdg-desktop-portal. With XWayland, screen grabs may go through the portal |\n\
+         | `capture` `element`, `get_ui_elements` | `UNSUPPORTED_ON_PLATFORM` (no UI Automation) |\n\
+         | `ocr` | `UNSUPPORTED_ON_PLATFORM` (no Windows OCR) |\n\
+         | `focus_window`, `restore_focus` | `UNSUPPORTED_ON_PLATFORM` (PixTray never raises a window on Linux) |\n\
+         | `start_recording`, `stop_recording` | `UNSUPPORTED_ON_PLATFORM` |\n\
+         | `extract_frames` | GIF files only. MP4 needs Windows |\n\
+         | history, bundles, annotations, `report_bug`, `wait_for_stable`, `diff_captures` | same rules as Windows, on files and on X11 captures |\n\n\
+         Security stays fail closed. OCR redaction and password-field masking default to on, and Linux cannot run either check, so a capture is `REDACTION_FAILED` and nothing is shared until the user sets `security.redact.ocr` and `security.redact.password_fields` to false. The window deny list, title masking, quotas, the audit log and the first-contact prompt still apply. The prompt is `zenity` when it is installed, or `pixtray consent allow`, `pixtray consent always` or `pixtray consent deny`. No answer in 45 s is a refusal. IPC is a Unix socket, mode 0600, under `$XDG_RUNTIME_DIR`.\n\n",
+    );
+    out.push_str(
         "## Errors\n\nA failed call returns `isError: true` with a code: \
          `MCP_DISABLED`, `USER_DECLINED`, `CONSENT_TIMEOUT` (nobody answered the permission prompt in 45 s), `DENIED_BY_POLICY`, `RATE_LIMITED`, `NOT_FOUND`, \
          `INVALID_ARGUMENT`, `WINDOW_MINIMIZED`, `OFFSCREEN`, `SIZE_MISMATCH`, `BUSY`, `TIMEOUT`, \

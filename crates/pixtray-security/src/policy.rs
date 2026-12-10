@@ -19,6 +19,12 @@ pub const BUILTIN_DENY_PROCESSES: &[&str] = &[
     "sechealthui.exe",
     "securityhealthhost.exe",
     "pixtray.exe",
+    // Linux credential UI (no `.exe`). WM_CLASS is matched with or
+    // without a desktop-id prefix (`org.keepassxc.KeePassXC`).
+    "seahorse",
+    "kwalletmanager",
+    "kwalletmanager5",
+    "gcr-prompter",
 ];
 
 /// Titles agents never see (case-insensitive regex).
@@ -68,6 +74,31 @@ fn lower(v: &[String]) -> Vec<String> {
     v.iter().map(|s| s.trim().to_lowercase()).collect()
 }
 
+/// Comparable process name: basename, lower case, no trailing `.exe`.
+/// `Code.exe`, `code` and `org.gnome.Code` share tokens so a Windows deny
+/// list still hides the same apps on X11 (`WM_CLASS`).
+fn proc_key(s: &str) -> String {
+    let base = s.rsplit(['/', '\\']).next().unwrap_or(s).trim();
+    let lower = base.to_lowercase();
+    lower.strip_suffix(".exe").unwrap_or(&lower).to_string()
+}
+
+fn same_proc(rule: &str, process: &str) -> bool {
+    let rule = proc_key(rule);
+    let process = proc_key(process);
+    if rule.is_empty() || process.is_empty() {
+        return false;
+    }
+    if rule == process {
+        return true;
+    }
+    let token = |s: &str, needle: &str| {
+        s.split(['.', '-', '_'])
+            .any(|part| !part.is_empty() && part == needle)
+    };
+    token(&process, &rule) || token(&rule, &process)
+}
+
 impl WindowPolicy {
     /// Compile from config. Invalid regexes are an error (never silently
     /// dropped: a dropped deny rule would leak).
@@ -114,8 +145,8 @@ impl WindowPolicy {
         if w.excluded_from_capture {
             return true;
         }
-        let proc = w.process.to_lowercase();
-        if self.deny_processes.contains(&proc) {
+        let proc = &w.process;
+        if self.deny_processes.iter().any(|d| same_proc(d, proc)) {
             return true;
         }
         if self.deny_titles.iter().any(|r| r.is_match(&w.title)) {
@@ -125,11 +156,11 @@ impl WindowPolicy {
             && self
                 .by_client
                 .iter()
-                .any(|(k, v)| *k == c && v.contains(&proc))
+                .any(|(k, v)| *k == c && v.iter().any(|p| same_proc(p, proc)))
         {
             return true;
         }
-        self.allowlist && !self.allow_processes.contains(&proc)
+        self.allowlist && !self.allow_processes.iter().any(|p| same_proc(p, proc))
     }
 }
 
@@ -205,6 +236,10 @@ mod tests {
         assert!(p.blocks(None, &win("KeePass.exe", "db.kdbx - KeePass")));
         assert!(p.blocks(None, &win("explorer.exe", "Gestionnaire d'identification")));
         assert!(p.blocks(Some("claude-code"), &win("KeePassXC.exe", "x")));
+        assert!(p.blocks(None, &win("keepassxc", "db")));
+        assert!(p.blocks(None, &win("org.keepassxc.KeePassXC", "db")));
+        assert!(p.blocks(None, &win("pixtray", "PixTray")));
+        assert!(p.blocks(None, &win("seahorse", "Passwords")));
         assert!(!p.blocks(None, &win("Code.exe", "main.rs - PixTray")));
         let mut excluded = win("Teams.exe", "call");
         excluded.excluded_from_capture = true;

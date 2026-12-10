@@ -1,6 +1,9 @@
 # Connecting an agent to PixTray
 
-PixTray exposes a **stdio** MCP server: the client starts `pixtray.exe mcp`.
+PixTray exposes a **stdio** MCP server: the client starts `pixtray.exe mcp`
+on Windows, or `pixtray mcp` on Linux (X11). The Linux binary has no tray:
+enable agents in `config.toml` and see the
+[Linux section of the MCP reference](../reference/mcp-tools.md#linux).
 The easiest way: tray > **Connect an agent…** (Settings > Agents), which
 copies the command, writes the config (backup + diff shown first) and tests
 the connection (`tools/list`). From the command line:

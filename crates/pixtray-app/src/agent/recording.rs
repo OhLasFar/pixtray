@@ -90,6 +90,10 @@ impl Agents {
     }
 
     #[allow(clippy::too_many_lines)]
+    #[cfg_attr(
+        not(target_os = "windows"),
+        allow(unused_variables, unreachable_code, unused_assignments)
+    )]
     pub(super) fn start_recording(
         &self,
         client: &str,
@@ -102,6 +106,14 @@ impl Agents {
             fn drop(&mut self) {
                 self.0.store(false, Ordering::SeqCst);
             }
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = (self, client, cfg, args, tr, Slot(&self.starting));
+            return Err(err(
+                "UNSUPPORTED_ON_PLATFORM",
+                "screen recording is Windows-only (no Media Foundation, no recording overlay). extract_frames can still read a GIF file.",
+            ));
         }
         self.rate_check(client, cfg)?;
         if self
@@ -274,7 +286,19 @@ impl Agents {
         ))
     }
 
+    #[cfg_attr(
+        not(target_os = "windows"),
+        allow(unused_variables, unreachable_code, unused_assignments)
+    )]
     pub(super) fn stop_recording(&self, client: &str, args: &Value, tr: &mut Trace) -> ToolResult {
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = (self, client, args, tr);
+            return Err(err(
+                "UNSUPPORTED_ON_PLATFORM",
+                "screen recording is Windows-only",
+            ));
+        }
         let opts = StopRecordingArgs::parse(args)?;
         let id = opts.recording_id()?;
         let (stop_file, done) = {

@@ -11,7 +11,9 @@
 //!
 //! Result: `Some(CaptureTarget)` on confirm, `None` on cancel.
 
-use pixtray_capture::{CaptureTarget, Display, Rect, WindowInfo};
+#[cfg(target_os = "windows")]
+use pixtray_capture::Rect;
+use pixtray_capture::{CaptureTarget, Display, WindowInfo};
 
 /// What the capture produces (the overlay bar's first group, like the
 /// Snipping Tool): a screenshot (default), a GIF or a video.

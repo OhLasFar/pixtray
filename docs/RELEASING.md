@@ -36,7 +36,8 @@ releases.
 | `THIRD_PARTY_LICENSES.html` | Every crate in the binary and its license (`cargo about`, `about.toml`) |
 | `pixtray-vX.Y.Z.cdx.json` | SBOM, CycloneDX 1.5 (`cargo cyclonedx`) |
 | `pixtray-mcp-vX.Y.Z-windows-x64.mcpb` | MCP bundle for Claude Desktop and the MCP registry (`scripts/mcpb.ps1`: manifest, exe, icon; tools from the schema snapshot) |
-| `SHA256SUMS.txt` | SHA-256 of every file above (read by the auto-update) |
+| `pixtray-vX.Y.Z-linux-x64.tar.gz` | Linux x86_64 `pixtray` (MCP and X11 capture). Added by the Linux job after the draft exists. Not listed in `SHA256SUMS.txt`, so the Windows updater ignores it |
+| `SHA256SUMS.txt` | SHA-256 of the Windows files above (read by the auto-update) |
 | `SHA256SUMS.txt.sig` | Ed25519 signature of `SHA256SUMS.txt` by the release key; the auto-update refuses a release without a valid one |
 
 The notes are `docs/release-notes/vX.Y.Z.md` followed by every commit

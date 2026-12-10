@@ -240,6 +240,7 @@ impl Drop for Recorder {
 }
 
 /// What the capture loop hands the encoder thread.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 enum Packet {
     /// A BGRA frame and its time.
     Video(Vec<u8>, Duration),
@@ -249,6 +250,7 @@ enum Packet {
 }
 
 /// Encoder interface shared by GIF and MP4.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 trait Sink {
     /// Prepare on the encoder thread (COM objects live there).
     fn open(&mut self) -> Result<()> {

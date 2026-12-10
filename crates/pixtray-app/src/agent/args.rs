@@ -34,12 +34,14 @@ fn whole(v: Option<f64>) -> Option<u64> {
 }
 
 /// `focus_window`.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 #[derive(Debug, Default, Deserialize)]
 pub(super) struct FocusArgs {
     restore_if_minimized: Option<bool>,
     maximize: Option<bool>,
 }
 
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 impl FocusArgs {
     pub(super) fn parse(args: &Value) -> Result<Self, ToolError> {
         parse("focus_window", args)
@@ -57,11 +59,13 @@ impl FocusArgs {
 }
 
 /// `restore_focus`.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 #[derive(Debug, Default, Deserialize)]
 pub(super) struct RestoreFocusArgs {
     previous_window_id: Option<String>,
 }
 
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 impl RestoreFocusArgs {
     pub(super) fn parse(args: &Value) -> Result<Self, ToolError> {
         parse("restore_focus", args)

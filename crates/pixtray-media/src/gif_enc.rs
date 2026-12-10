@@ -9,6 +9,7 @@ use std::time::Duration;
 use crate::{Error, GIF_MAX_WIDTH, Result, Sink};
 
 /// Writes frames as they arrive; delays follow the real capture times.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub struct GifSink {
     enc: gif::Encoder<BufWriter<File>>,
     src: (u32, u32),
@@ -97,6 +98,7 @@ impl GifSink {
     }
 
     /// Write the held frame with a delay up to `until`.
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
     fn flush(&mut self, until: Duration) -> Result<()> {
         if let (Some(mut rgba), Some(from)) = (self.pending.take(), self.last) {
             let cs = ((until.saturating_sub(from)).as_millis() / 10).clamp(2, 6000);
