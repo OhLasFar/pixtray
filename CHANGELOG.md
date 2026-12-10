@@ -4,19 +4,55 @@ Every release of PixTray. Built from the commit history with
 [git-cliff](https://git-cliff.org) (`cliff.toml`); the release notes in
 `docs/release-notes/` tell the same story for people.
 
+## 0.2.0 (2026-12-10)
+
+### Features
+
+- **site**: Publish the landing page on GitHub Pages
+- Run pixtray mcp on Linux over X11
+
+### Fixes
+
+- Windows clippy and Xvfb capture tests
+- **linux**: Mask blocked windows stacked above others; fail closed on Wayland
+- **linux**: Private data folder; talk only to a socket of the same user
+- **security**: Allow rules match process names exactly
+- **linux**: Clear consent, messages and audit identity for Linux users
+- **overlay**: Hide the overlay the moment a selection is made
+
+### Documentation
+
+- **launch**: Registry entry for 0.1.4
+- **linux**: Setup, config path, window manager and Wayland limits
+
+### Build and release
+
+- Pin Linux jobs to Ubuntu 24.04
+- **release**: No persisted token in the Linux job; publish a checksum
+
 ## 0.1.4 (2026-12-09)
 
 ### Fixes
 
-- **overlay**: Dim the screen from the first frame, not black
-- **mcp**: A pending permission prompt no longer blocks other calls
-- **bundles**: Accept watch bundle ids like watch-myapp-exe
-- **validation**: Refuse unknown target fields and unknown ui pages
+- **overlay**: Dim the screen from the first frame, not black (#35)
+- **mcp**: A pending permission prompt no longer blocks other calls (#36)
+- **bundles**: Accept watch bundle ids like watch-myapp-exe (#37)
+- **validation**: Refuse unknown target fields and unknown ui pages (#38)
 
-### Refactor
+### Documentation
 
-- **agent**: Split agent.rs by tool family
-- **agent**: Typed arguments for focus and recording tools; catalogue test
+- **launch**: Registry entry for 0.1.3
+
+### Build and release
+
+- Serde 1.0.230 (1.0.229 was yanked)
+- V0.1.4
+
+### Maintenance
+
+- **security**: Build fake key fixtures with concat! so secret scanners skip them
+- **agent**: Split agent.rs by tool family (#18)
+- **agent**: Typed arguments for focus and recording tools; catalogue test (#18)
 
 ## 0.1.3 (2026-12-08)
 
@@ -29,6 +65,11 @@ Every release of PixTray. Built from the commit history with
 ### Fixes
 
 - **overlay**: No window flash, crosshair cursor, icon bar
+
+### Build and release
+
+- V0.1.3
+- The icon set is Windows-only like tiny-skia
 
 ## 0.1.2 (2026-12-08)
 

@@ -3521,7 +3521,7 @@ dependencies = [
 
 [[package]]
 name = "pixtray-annotate"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "cosmic-text",
  "pixtray-bundle",
@@ -3535,7 +3535,7 @@ dependencies = [
 
 [[package]]
 name = "pixtray-app"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "arboard",
  "base64",
@@ -3571,7 +3571,7 @@ dependencies = [
 
 [[package]]
 name = "pixtray-bundle"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "pixtray-core",
  "serde",
@@ -3583,7 +3583,7 @@ dependencies = [
 
 [[package]]
 name = "pixtray-capture"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "image",
  "oxipng",
@@ -3602,7 +3602,7 @@ dependencies = [
 
 [[package]]
 name = "pixtray-cli"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -3624,7 +3624,7 @@ dependencies = [
 
 [[package]]
 name = "pixtray-core"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "serde",
  "tempfile",
@@ -3637,7 +3637,7 @@ dependencies = [
 
 [[package]]
 name = "pixtray-ipc"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "libc",
  "pixtray-core",
@@ -3650,7 +3650,7 @@ dependencies = [
 
 [[package]]
 name = "pixtray-mcp"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "axum",
  "base64",
@@ -3670,7 +3670,7 @@ dependencies = [
 
 [[package]]
 name = "pixtray-media"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "gif",
  "pixtray-core",
@@ -3681,7 +3681,7 @@ dependencies = [
 
 [[package]]
 name = "pixtray-security"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "pixtray-annotate",
  "pixtray-core",
@@ -3695,7 +3695,7 @@ dependencies = [
 
 [[package]]
 name = "pixtray-store"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "dirs 6.0.0",
  "pixtray-core",
