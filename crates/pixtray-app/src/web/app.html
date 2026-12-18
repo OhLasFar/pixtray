@@ -620,7 +620,8 @@ const PAGES = [
 ];
 const SETTINGS_ALIASES = { clipboard: 'profile', video: 'capture', history: 'captures' };
 function renderNav() {
-  const nav = $('#nav'); nav.textContent = '';
+  const nav = $('#nav'), on = nav.contains(document.activeElement) ? document.activeElement.dataset.page : null;
+  nav.textContent = '';
   for (const p of PAGES) {
     if (p.grp) { nav.appendChild(el('div', 'grp', p.grp)); continue; }
     const b = el('button'); b.dataset.page = p.id; b.append(I(p.icon), el('span', 'lb', p.label));
@@ -629,13 +630,13 @@ function renderNav() {
     b.addEventListener('click', () => go(p.id));
     nav.appendChild(b);
   }
+  if (on) nav.querySelector(`button[data-page=${on}]`)?.focus();
 }
 function go(id) {
   id = SETTINGS_ALIASES[id] || id;
   if (!PAGES.some(p => p.id === id)) id = 'captures';
   page = id; store.set('pt-page', id); closeMenu(); stopRec();
   render();
-  $('#nav button[aria-current=page]')?.focus();
 }
 function render() {
   if (!S) return;
