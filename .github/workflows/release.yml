@@ -83,6 +83,17 @@ jobs:
           $runs = gh run list --workflow ci.yml --commit "${{ github.sha }}" --json conclusion --jq '.[].conclusion'
           if (-not ($runs -contains "success")) { throw "CI is not green on ${{ github.sha }} (got: $runs)" }
 
+      - name: unzip for install-action
+        # Runner image regression (actions/partner-runner-images#169):
+        # git-bash lost unzip and install-action cannot extract the
+        # tool zips without it.
+        shell: pwsh
+        run: |
+          if (-not (Get-Command unzip -ErrorAction SilentlyContinue)) {
+            choco install unzip -y --no-progress | Out-Null
+          }
+          unzip -v | Select-Object -First 1
+
       - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2
         with:
           tool: git-cliff,cargo-about,cargo-cyclonedx
