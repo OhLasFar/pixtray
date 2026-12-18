@@ -611,7 +611,7 @@ const PAGES = [
   { grp: 'Réglages' },
   { id: 'general', icon: 'gear', label: 'Général', eye: 'Réglages', title: 'Général', desc: 'Démarrage, langue et journal.' },
   { id: 'capture', icon: 'cam', label: 'Capture', eye: 'Réglages', title: 'Capture', desc: 'Format, minuteur, curseur et nommage des fichiers.' },
-  { id: 'shortcuts', icon: 'key', label: 'Raccourcis', eye: 'Réglages', title: 'Raccourcis', desc: 'Deux raccourcis : image pour les humains, référence pour les agents.' },
+  { id: 'shortcuts', icon: 'key', label: 'Raccourcis', eye: 'Réglages', title: 'Raccourcis', desc: 'Un raccourci de capture, un coupe-circuit pour les agents.' },
   { id: 'profile', icon: 'user', label: 'Profil après capture', eye: 'Réglages', title: 'Profil après capture', desc: 'Ce qui arrive après une capture lancée depuis le tray.' },
   { id: 'agents', icon: 'bot', label: 'Agents (MCP)', eye: 'Agents', title: 'Agents IA (MCP)', desc: 'Les agents voient l\u2019écran et peuvent mettre une fenêtre au premier plan. Jamais de clic, jamais de frappe.' },
   { id: 'security', icon: 'shield', label: 'Sécurité', eye: 'Agents', title: 'Sécurité et vie privée', desc: 'Ce que les agents ne voient jamais, et la trace de tout ce qu\u2019ils ont vu.' },
@@ -897,7 +897,7 @@ RENDER.captures = main => {
     if (!v.length) {
       const e = el('div', 'empty-g'); e.appendChild(I('img'));
       e.appendChild(el('b', '', items().length ? 'Rien ici' : 'Pas encore de capture'));
-      e.appendChild(el('span', '', items().length ? 'Change de dossier ou de recherche, ou glisse des captures ici depuis « Toutes ».' : `Appuie sur ${C.shortcuts.capture_copy_image || 'Impr écran'} (image) ou ${C.shortcuts.capture_copy_path || 'Ctrl+Impr écran'} (référence agent).`));
+      e.appendChild(el('span', '', items().length ? 'Change de dossier ou de recherche, ou glisse des captures ici depuis « Toutes ».' : `Appuie sur ${C.shortcuts.capture || 'Impr écran'} : image + fichier + chemin vont dans le presse-papiers.`));
       wrap.appendChild(e);
     } else if (view.sort === 'new' || view.sort === 'old') {
       let cur = null, grid = null;
@@ -1061,8 +1061,7 @@ RENDER.shortcuts = main => {
   const p = Panel(main);
   const c = Card('Raccourcis globaux', 'Clique une case puis appuie sur la combinaison. Pris en compte au prochain démarrage de PixTray.');
   const b = body(c, true);
-  b.append(Row('Capture → image', 'Pour coller dans Discord, WhatsApp, un mail…', KeyBox('shortcuts.capture_copy_image')),
-    Row('Capture → référence agent', 'Fichier + chemin dans le presse-papiers, pour Claude Code, Codex…', KeyBox('shortcuts.capture_copy_path')),
+  b.append(Row('Capture', 'Image + fichier + chemin : l\u2019app où tu colles choisit le format.', KeyBox('shortcuts.capture')),
     Row('Couper l\u2019accès des agents', 'Coupe le MCP tout de suite, où que tu sois.', KeyBox('shortcuts.agent_kill_switch')));
   p.appendChild(c);
   const c2 = Card('Dans « Mes captures »'); const k = el('div', 'note');
@@ -1074,9 +1073,7 @@ RENDER.profile = main => {
   const c = Card('Profil par défaut', 'Choisi aussi dans le menu du tray (clic droit > Profil).');
   const ch = el('div', 'choice');
   for (const [v, t, d] of [
-    ['auto', 'Auto', 'Si tu viens d\u2019un terminal, d\u2019un IDE ou d\u2019une app d\u2019agent : référence. Sinon : image.'],
-    ['amis', 'Amis', 'L\u2019image dans le presse-papiers, prête à coller dans un chat.'],
-    ['agent', 'Agent', 'Le fichier + sa référence (chemin) pour un agent IA.'],
+    ['clipboard', 'Presse-papiers', 'Image + fichier + chemin en une fois : colle dans un chat pour l\u2019image, dans un terminal pour le chemin.'],
     ['annoter', 'Annoter', 'Ouvre l\u2019éditeur : dessine, floute, numérote, puis envoie.'],
   ]) {
     const o = el('button', 'opt'); o.setAttribute('aria-pressed', String(C.profile.default === v));
@@ -1085,10 +1082,6 @@ RENDER.profile = main => {
     ch.appendChild(o);
   }
   body(c).appendChild(ch); p.appendChild(c);
-  const list = ListTable('profile.auto_agent_apps', 'MonTerminal.exe', 'Aucune app : Auto copiera toujours l\u2019image.');
-  const c2 = Card('Apps « agent » pour le profil Auto', 'Nom du programme (.exe). Le profil Auto regarde la fenêtre où tu étais avant la capture.',
-    Btn('Ajouter', 'outline sm', () => list.add(), 'plus'), Btn('Par défaut', 'ghost sm', () => { setCfg('profile.auto_agent_apps', [...S.default_agent_apps]); render(); }));
-  body(c2, true).appendChild(list); p.appendChild(c2);
   const c3 = Card('Référence copiée pour l\u2019agent'); const b3 = body(c3, true);
   const sample = 'C:\\Users\\toi\\captures\\capture.png';
   const ex = { path: sample, at: '@' + sample, uri: 'file:///' + sample.replaceAll('\\', '/'), md: `![](${sample})`, wsl: '/mnt/c/Users/toi/captures/capture.png' };
@@ -1317,9 +1310,8 @@ function Welcome() {
   const steps = [
     () => {
       const w = el('div');
-      w.append(el('p', 'w-lead', 'PixTray vit dans le tray, près de l’horloge. Deux raccourcis suffisent :'),
-        keyRow(C.shortcuts.capture_copy_image, 'Capturer', 'La zone grise apparaît : choisis Capture, GIF ou Vidéo, puis Zone, Fenêtre ou Écran. Le résultat part dans le presse-papiers.'),
-        keyRow(C.shortcuts.capture_copy_path, 'Capturer pour un agent', 'Le fichier + son chemin, à coller dans un terminal ou une app d’agent.'));
+      w.append(el('p', 'w-lead', 'PixTray vit dans le tray, près de l’horloge. Un seul raccourci suffit :'),
+        keyRow(C.shortcuts.capture, 'Capturer', 'La zone grise apparaît : choisis Capture, GIF ou Vidéo, puis Zone, Fenêtre ou Écran. Image + fichier + chemin partent dans le presse-papiers : colle dans un chat pour l’image, dans un terminal pour le chemin.'));
       if (S.prtsc_snipping) {
         const r = el('div', 'w-warn');
         const t = el('div'); t.append(el('b', '', 'Windows garde Impr. écran pour l’Outil Capture'), el('small', '', 'Rends-la à PixTray (réglage Windows, réversible).'));
@@ -1333,9 +1325,7 @@ function Welcome() {
       const w = el('div'); w.appendChild(el('p', 'w-lead', 'Après une capture, PixTray copie :'));
       const ch = el('div', 'choice');
       for (const [v, t, dd] of [
-        ['auto', 'Auto (recommandé)', 'Si tu viens d’un terminal, d’un IDE ou d’une app d’agent : référence. Sinon : image.'],
-        ['amis', 'Amis', 'L’image dans le presse-papiers, prête à coller dans un chat.'],
-        ['agent', 'Agent', 'Le fichier + sa référence (chemin) pour un agent IA.'],
+        ['clipboard', 'Presse-papiers (recommandé)', 'Image + fichier + chemin en une fois : colle dans un chat pour l’image, dans un terminal pour le chemin.'],
         ['annoter', 'Annoter', 'Ouvre l’éditeur : dessine, floute, numérote, puis envoie.'],
       ]) {
         const o = el('button', 'opt'); o.setAttribute('aria-pressed', String(C.profile.default === v));
@@ -1344,7 +1334,7 @@ function Welcome() {
         ch.appendChild(o);
       }
       w.append(ch, el('p', 'w-note', 'Changeable à tout moment : clic droit sur l’icône > Profil.'));
-      return ['Image ou référence ?', w];
+      return ['Que copier après une capture ?', w];
     },
     () => {
       const w = el('div'), on = !!C.mcp.enabled;

@@ -85,8 +85,10 @@ Asana skills every agent reads (Devin, Claude Code, Cursor, Grok):
   (`update.rs`: api.github.com / github.com only, once a day, can be
   turned off, no user data, SHA-256 verified).
 - Bundle = folder + `manifest.json`, one path / one MCP resource.
-- Two distinct global shortcuts: (a) capture > image on the clipboard,
-  (b) capture > path / bundle for the agent.
+- One global capture shortcut: the clipboard carries every format at
+  once (`PNG` + `CF_DIB` image, `CF_HDROP` file, `CF_UNICODETEXT` path);
+  the app pasted into picks what it supports. Bundle routing stays
+  automatic when a session runs.
 - `stdout` is reserved for the MCP protocol; diagnostics go to `stderr` /
   `tracing`.
 - No `unwrap()` outside tests; clippy pedantic with zero warnings;
@@ -108,8 +110,8 @@ Asana skills every agent reads (Devin, Claude Code, Cursor, Grok):
   git-cliff log). LasFar publishes it. Steps: `docs/RELEASING.md` (P5).
 - MCP: `pixtray mcp` (rmcp 3.11), 23 tools in `pixtray-mcp/src/tools.rs` (stdio, or local HTTP with a token: `pixtray-mcp/src/http.rs`, M9),
   execution + policy in `pixtray-app/src/agent.rs`.
-- Shipped since the MVP: gallery (`gallery.rs`), PixTray Studio, Auto
-  profile, clickable toasts, annotate the clipboard, annotatable bundles,
+- Shipped since the MVP: gallery (`gallery.rs`), PixTray Studio,
+  clickable toasts, annotate the clipboard, annotatable bundles,
   GitHub auto-update, GIF / MP4 recording from the overlay bar
   (`pixtray-media`, `recorder.rs`), English / French interface,
   `report_bug`, first-launch welcome (U2), per-user installer

@@ -41,8 +41,7 @@ WebView2 (built in on Windows 11 and up-to-date Windows 10).
 
 | Keys | What it does |
 |---|---|
-| `Print Screen` | Capture; the result goes to the clipboard (image) |
-| `Ctrl+Print Screen` | Capture for an agent: the file + its path on the clipboard |
+| `Print Screen` | Capture; the image, the file **and** its path go to the clipboard - the app you paste into picks what it supports |
 | `Ctrl+Alt+Shift+K` | Cut every agent off at once (kill switch) |
 
 Change them in Settings > Shortcuts (click a box, press the keys). If
@@ -86,14 +85,16 @@ The file lands in My captures and on the clipboard, like a screenshot.
 
 ## After a capture: profiles
 
+Every capture puts **three things on the same clipboard**: the image
+(`PNG`/bitmap), the file itself, and its path as text. The app you
+paste into picks the format it understands: Discord, Slack or Word get
+the image, Explorer or Outlook get the file, a terminal or an editor
+gets the path. The path's shape (plain, `@path`, Markdown, `file://`
+URI or WSL `/mnt/c/...`) is set in Settings > After-capture profile.
+
 Right click on the icon > Profile, or Settings > After-capture profile:
 
-- **Auto** (default): coming from a terminal, an IDE or an agent app, you
-  get the file + its reference; otherwise the image. The list of "agent"
-  apps is in the same settings page.
-- **Friends**: the image, ready to paste in a chat.
-- **Agent**: the file + its reference (path, `@path`, Markdown, `file://`
-  URI or WSL path: Settings > After-capture profile).
+- **Clipboard** (default): image + file + path, as described above.
 - **Annotate**: opens PixTray Studio first.
 
 ## My captures
@@ -162,7 +163,7 @@ run here: while those settings stay on, capture shares nothing.
 ### Agents in WSL, over SSH or in a container
 
 - **WSL**: nothing to set up. `bundle_get` returns `wsl_path`, the same
-  folder as `/mnt/c/...`, and the agent shortcut can copy WSL paths
+  folder as `/mnt/c/...`, and the copied path can be a WSL path
   (Settings > After-capture profile).
 - **SSH, a remote box, a container that cannot see your disk**: turn on
   Settings > Agents > **HTTP access**. An agent can then ask

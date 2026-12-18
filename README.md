@@ -37,9 +37,7 @@ Capture, annotate, organize, and let your agent (Claude Code, Codex, Cursor...) 
 Working with an AI agent means taking a screenshot, finding it again,
 copying its path, explaining it. PixTray removes those steps:
 
-- **`Print Screen`**: the image goes to the clipboard, for a human (Discord, email, chat).
-- **`Ctrl+Print Screen`**: the file **and** its reference (`@C:\...\capture.png`) go to the clipboard, for an agent.
-- **Auto profile**: PixTray guesses. Coming from a terminal or an IDE, it pastes the reference; otherwise, the image.
+- **`Print Screen`**: the image, the file **and** its path go to the clipboard. Paste into Discord and you get the image; paste into a terminal and you get the path (`C:\...\capture.png`). One shortcut, nothing to choose.
 - **MCP**: your agent can list windows itself, capture the right one, read your annotations, and even annotate a capture to show you something.
 
 ## Features

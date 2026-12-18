@@ -65,8 +65,8 @@ enum Command {
         /// Append to the active bundle session instead of a normal export.
         #[arg(long)]
         bundle: bool,
-        /// Post-capture profile (H2): `amis` copies the image, `agent`
-        /// copies file + reference, `annoter` opens the editor.
+        /// Post-capture profile (H2): `clipboard` copies image + file +
+        /// path, `annoter` opens the editor.
         #[arg(long)]
         profile: Option<String>,
         /// M13: capture this window without the overlay: a title
@@ -149,8 +149,8 @@ enum Command {
         /// `x,y,w,h` in virtual-desktop physical pixels.
         #[arg(long, allow_hyphen_values = true)]
         area: String,
-        /// After-capture profile: the clipboard gets the file (`amis`) or
-        /// the file + its agent reference (`agent`).
+        /// After-capture profile: kept for compatibility, the clipboard
+        /// always gets the file + its agent reference.
         #[arg(long)]
         profile: Option<String>,
         /// Stop by itself after this many seconds.
@@ -724,23 +724,17 @@ fn run_record(kind: &str, area: &str, profile: Option<&str>, flags: &RecordFlags
     }
     #[cfg(target_os = "windows")]
     {
-        let agent = profile.is_some_and(|p| p == "agent");
         let fmt = pixtray_store::default_root()
             .ok()
             .and_then(|r| pixtray_core::ConfigHandle::open(r.join("config.toml")).ok())
             .map(|(c, _)| pixtray_app::hotkeys::RefFormat::parse(&c.get().shortcuts.agent_ref))
             .unwrap_or_default();
         let files = [rec.path.as_path()];
-        let _ = if agent {
-            pixtray_app::clipboard_files::copy_file_and_text(
-                &files,
-                &pixtray_app::hotkeys::format_ref(&rec.path, fmt),
-            )
-        } else {
-            pixtray_app::clipboard_files::copy_files(&files)
-        };
+        let _ = pixtray_app::clipboard_files::copy_file_and_text(
+            &files,
+            &pixtray_app::hotkeys::format_ref(&rec.path, fmt),
+        );
     }
-    #[cfg(not(target_os = "windows"))]
     let _ = profile;
     println!("{}", rec.path.display());
     Ok(())
@@ -1098,23 +1092,13 @@ fn catalog_capture(
 }
 
 /// H2: dispatch the exported capture to the named profile pipeline.
-/// `auto` resolves against the window you are back in (the terminal
-/// when run from a shell).
 fn run_profile_pipeline(frame: &pixtray_capture::Frame, path: &Path, name: &str) {
-    let cfg = pixtray_store::default_root()
+    let ref_fmt = pixtray_store::default_root()
         .ok()
         .and_then(|r| pixtray_core::ConfigHandle::open(r.join("config.toml")).ok())
-        .map(|(c, _)| c.get());
-    let ref_fmt = cfg
-        .as_ref()
-        .map(|c| pixtray_app::hotkeys::RefFormat::parse(&c.shortcuts.agent_ref))
+        .map(|(c, _)| pixtray_app::hotkeys::RefFormat::parse(&c.get().shortcuts.agent_ref))
         .unwrap_or_default();
-    let apps = cfg.map(|c| c.profile.auto_agent_apps).unwrap_or_default();
-    #[cfg(target_os = "windows")]
-    let came_from = pixtray_app::win_focus::user_app().map(|(_, exe)| exe);
-    #[cfg(not(target_os = "windows"))]
-    let came_from: Option<String> = None;
-    let profile = pixtray_app::hotkeys::Profile::parse(name).resolve(came_from.as_deref(), &apps);
+    let profile = pixtray_app::hotkeys::Profile::parse(name);
     pixtray_app::hotkeys::run_profile(profile, frame, path, ref_fmt);
 }
 

@@ -76,7 +76,7 @@ mod imp {
         ),
         (
             Tab::Clipboard,
-            "presse-papiers référence chemin markdown wsl uri profil amis agent annoter clipboard reference path profile friends annotate",
+            "presse-papiers référence chemin markdown wsl uri profil annoter clipboard reference path profile annotate",
         ),
         (Tab::Bundles, "bundle session dossier folder"),
         (
@@ -378,21 +378,14 @@ mod imp {
         fn shortcuts(&mut self, ui: &mut egui::Ui) {
             let s = &mut self.cfg.shortcuts;
             egui::Grid::new("keys").num_columns(2).show(ui, |ui| {
-                ui.label(t("Capture → image on the clipboard"));
-                ui.text_edit_singleline(&mut s.capture_copy_image);
-                ui.end_row();
-                ui.label(t("Capture → file + reference (agent)"));
-                ui.text_edit_singleline(&mut s.capture_copy_path);
+                ui.label(t("Capture → image + file + path on the clipboard"));
+                ui.text_edit_singleline(&mut s.capture);
                 ui.end_row();
                 ui.label(t("Cut agent access"));
                 ui.text_edit_singleline(&mut s.agent_kill_switch);
                 ui.end_row();
             });
-            for k in [
-                &s.capture_copy_image,
-                &s.capture_copy_path,
-                &s.agent_kill_switch,
-            ] {
+            for k in [&s.capture, &s.agent_kill_switch] {
                 if !k.is_empty() && crate::hotkeys::parse(k).is_none() {
                     ui.colored_label(egui::Color32::RED, tf("Invalid shortcut: {}", &[k]));
                 }
@@ -421,8 +414,7 @@ mod imp {
                 .selected_text(self.cfg.profile.default.clone())
                 .show_ui(ui, |ui| {
                     for (v, l) in [
-                        ("amis", t("Friends: image copied")),
-                        ("agent", t("Agent: file + reference")),
+                        ("clipboard", t("Clipboard: image + file + path")),
                         ("annoter", t("Annotate: opens the editor")),
                     ] {
                         ui.selectable_value(&mut self.cfg.profile.default, v.to_string(), l);

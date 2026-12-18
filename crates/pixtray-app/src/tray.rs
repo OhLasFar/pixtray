@@ -22,13 +22,10 @@ use tray_icon::{Icon, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 mod ids {
     pub const CAPTURE_REGION: &str = "capture.region";
-    pub const CAPTURE_AGENT: &str = "capture.agent";
     pub const CAPTURE_WINDOW: &str = "capture.window";
     pub const CAPTURE_DISPLAY: &str = "capture.display";
     pub const BUNDLE: &str = "bundle.start";
-    pub const PROFILE_AUTO: &str = "profile.auto";
-    pub const PROFILE_AMIS: &str = "profile.amis";
-    pub const PROFILE_AGENT: &str = "profile.agent";
+    pub const PROFILE_CLIPBOARD: &str = "profile.clipboard";
     pub const PROFILE_ANNOTER: &str = "profile.annoter";
     pub const HISTORY: &str = "history";
     pub const SETTINGS: &str = "settings";
@@ -91,13 +88,11 @@ pub fn announce_update(state: &crate::update::UpdateState) {
     }
 }
 
-const PROFILES: [(crate::hotkeys::Profile, &str); 4] = [
+const PROFILES: [(crate::hotkeys::Profile, &str); 2] = [
     (
-        crate::hotkeys::Profile::Auto,
-        "Auto (from the app you came from)",
+        crate::hotkeys::Profile::Clipboard,
+        "Clipboard (image + file + path)",
     ),
-    (crate::hotkeys::Profile::Amis, "Friends (image)"),
-    (crate::hotkeys::Profile::Agent, "Agent (file + reference)"),
     (crate::hotkeys::Profile::Annoter, "Annotate"),
 ];
 
@@ -116,11 +111,8 @@ pub struct TrayCtx {
     pub initial_profile: String,
     /// Data root for "history" and "settings" actions.
     pub data_root: PathBuf,
-    /// Auto profile: executables that want a file reference.
-    pub agent_apps: Vec<String>,
-    /// Shortcuts shown in the menu: image capture, agent capture, kill
-    /// switch (#34).
-    pub shortcuts: [String; 3],
+    /// Shortcuts shown in the menu: capture, kill switch (#34).
+    pub shortcuts: [String; 2],
 }
 
 /// Menu icon size: 16 px at 100 % scaling.
@@ -164,15 +156,11 @@ pub struct Tray {
     shown_busy: Mutex<bool>,
     bundle_item: IconMenuItem,
     region_item: IconMenuItem,
-    agent_item: IconMenuItem,
-    /// Shortcuts shown now: image, agent, kill switch (#34).
-    keys: Mutex<[String; 3]>,
+    /// Shortcuts shown now: capture, kill switch (#34).
+    keys: Mutex<[String; 2]>,
     enabled_shown: Mutex<bool>,
-    profile_items: [MenuItem; 4],
+    profile_items: [MenuItem; 2],
     profile: Mutex<crate::hotkeys::Profile>,
-    /// Executable of the last real app window in front (Auto profile).
-    last_app: Mutex<Option<String>>,
-    agent_apps: Vec<String>,
     busy: Mutex<bool>,
     idle_icon: Icon,
     busy_icon: Icon,
@@ -185,22 +173,14 @@ impl Tray {
         let menu = Menu::new();
         // Greenshot-style (#34): an icon per entry and the shortcut on the
         // right, from the user's settings.
-        let [k_image, k_path, k_kill] = ctx.shortcuts.clone();
+        let [k_capture, k_kill] = ctx.shortcuts.clone();
         let item = |id: &str, text: String, g: Glyph| {
             IconMenuItem::with_id(id, text, true, menu_icon(g), None)
         };
         let region = item(
             ids::CAPTURE_REGION,
-            with_key(crate::i18n::t("Capture a region"), &k_image),
+            with_key(crate::i18n::t("Capture a region"), &k_capture),
             Glyph::Region,
-        );
-        let agent = item(
-            ids::CAPTURE_AGENT,
-            with_key(
-                crate::i18n::t("Capture for an agent (file + path)"),
-                &k_path,
-            ),
-            Glyph::AgentShot,
         );
         let window = item(
             ids::CAPTURE_WINDOW,
@@ -220,11 +200,9 @@ impl Tray {
         let profile_menu = Submenu::new(crate::i18n::t("Profile"), true);
         let pitem =
             |i: usize, id: &str| MenuItem::with_id(id, crate::i18n::t(PROFILES[i].1), true, None);
-        let p_auto = pitem(0, ids::PROFILE_AUTO);
-        let p_amis = pitem(1, ids::PROFILE_AMIS);
-        let p_agent = pitem(2, ids::PROFILE_AGENT);
-        let p_annoter = pitem(3, ids::PROFILE_ANNOTER);
-        let _ = profile_menu.append_items(&[&p_auto, &p_amis, &p_agent, &p_annoter]);
+        let p_clipboard = pitem(0, ids::PROFILE_CLIPBOARD);
+        let p_annoter = pitem(1, ids::PROFILE_ANNOTER);
+        let _ = profile_menu.append_items(&[&p_clipboard, &p_annoter]);
         let history = item(
             ids::HISTORY,
             crate::i18n::t("My captures").to_string(),
@@ -257,9 +235,8 @@ impl Tray {
             Glyph::Refresh,
         );
         let quit = item(ids::QUIT, crate::i18n::t("Quit").to_string(), Glyph::Close);
-        let items: [&dyn tray_icon::menu::IsMenuItem; 18] = [
+        let items: [&dyn tray_icon::menu::IsMenuItem; 17] = [
             &region,
-            &agent,
             &window,
             &display,
             &annotate,
@@ -301,13 +278,10 @@ impl Tray {
             shown_busy: Mutex::new(false),
             bundle_item: bundle,
             region_item: region,
-            agent_item: agent,
             keys: Mutex::new(ctx.shortcuts.clone()),
             enabled_shown: Mutex::new(ctx.mcp_enabled),
-            profile_items: [p_auto, p_amis, p_agent, p_annoter],
+            profile_items: [p_clipboard, p_annoter],
             profile: Mutex::new(crate::hotkeys::Profile::parse(&ctx.initial_profile)),
-            last_app: Mutex::new(None),
-            agent_apps: ctx.agent_apps.clone(),
             busy: Mutex::new(false),
             idle_icon,
             busy_icon,
@@ -315,8 +289,8 @@ impl Tray {
     }
 
     /// The shortcuts changed in Settings: refresh the menu labels (#34).
-    pub fn set_shortcuts(&self, image: &str, path: &str, kill: &str) {
-        let new = [image.to_string(), path.to_string(), kill.to_string()];
+    pub fn set_shortcuts(&self, capture: &str, kill: &str) {
+        let new = [capture.to_string(), kill.to_string()];
         let Ok(mut k) = self.keys.lock() else {
             return;
         };
@@ -325,11 +299,7 @@ impl Tray {
         }
         *k = new;
         self.region_item
-            .set_text(with_key(crate::i18n::t("Capture a region"), image));
-        self.agent_item.set_text(with_key(
-            crate::i18n::t("Capture for an agent (file + path)"),
-            path,
-        ));
+            .set_text(with_key(crate::i18n::t("Capture a region"), capture));
         let enabled = self.enabled_shown.lock().map(|e| *e).unwrap_or(false);
         self.mcp_toggle.set_text(toggle_label(enabled, kill));
     }
@@ -358,21 +328,13 @@ impl Tray {
         while let Ok(ev) = MenuEvent::receiver().try_recv() {
             match ev.id().0.as_str() {
                 ids::CAPTURE_REGION => self.spawn_capture("region"),
-                ids::CAPTURE_AGENT => {
-                    crate::hotkeys::run_shortcut(crate::hotkeys::ClipMode::Path);
-                }
                 ids::CAPTURE_WINDOW => self.spawn_capture("window"),
                 ids::CAPTURE_DISPLAY => self.spawn_capture("display"),
                 ids::BUNDLE => Self::toggle_bundle(),
-                ids::PROFILE_AUTO
-                | ids::PROFILE_AMIS
-                | ids::PROFILE_AGENT
-                | ids::PROFILE_ANNOTER => {
+                ids::PROFILE_CLIPBOARD | ids::PROFILE_ANNOTER => {
                     self.set_profile(match ev.id().0.as_str() {
-                        ids::PROFILE_AUTO => crate::hotkeys::Profile::Auto,
-                        ids::PROFILE_AGENT => crate::hotkeys::Profile::Agent,
                         ids::PROFILE_ANNOTER => crate::hotkeys::Profile::Annoter,
-                        _ => crate::hotkeys::Profile::Amis,
+                        _ => crate::hotkeys::Profile::Clipboard,
                     });
                 }
                 ids::HISTORY => open_ui("captures", None),
@@ -422,15 +384,6 @@ impl Tray {
             {
                 open_ui("captures", None);
             }
-        }
-
-        // Auto profile: remember the last real app in front (the taskbar
-        // takes the foreground while the menu is open).
-        if let Some((_, exe)) = crate::win_focus::user_app() {
-            *self
-                .last_app
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(exe);
         }
     }
 
@@ -504,16 +457,10 @@ impl Tray {
     fn spawn_capture(&self, kind: &'static str) {
         // Route into the active bundle session when one is running.
         let bundle = pixtray_bundle::active(&Self::root()).is_some();
-        let came_from = self
-            .last_app
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        let profile = self
+        let profile = *self
             .profile
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .resolve(came_from.as_deref(), &self.agent_apps);
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         cli_capture(kind, profile, bundle);
     }
 }
@@ -550,15 +497,13 @@ pub fn cli_capture(kind: &'static str, profile: crate::hotkeys::Profile, bundle:
                     e.eq_ignore_ascii_case("gif") || e.eq_ignore_ascii_case("mp4")
                 });
                 let what = match profile {
-                    _ if recording && profile == crate::hotkeys::Profile::Agent => {
-                        crate::i18n::t("Recording saved, reference copied")
-                    }
                     _ if recording => crate::i18n::t("Recording saved, file copied"),
-                    crate::hotkeys::Profile::Agent => crate::i18n::t("Reference copied"),
                     crate::hotkeys::Profile::Annoter => {
                         crate::i18n::t("Capture opened in the editor")
                     }
-                    _ => crate::i18n::t("Image copied"),
+                    crate::hotkeys::Profile::Clipboard => {
+                        crate::i18n::t("Image, file and path copied")
+                    }
                 };
                 // C8: a capture that may not show the screen says so.
                 let stderr = String::from_utf8_lossy(&o.stderr);
@@ -627,7 +572,7 @@ impl Tray {
         };
         let enabled = h.enabled();
         self.set_mcp_status(enabled, h.client_count());
-        let kill = self.keys.lock().map(|k| k[2].clone()).unwrap_or_default();
+        let kill = self.keys.lock().map(|k| k[1].clone()).unwrap_or_default();
         if let Ok(mut e) = self.enabled_shown.lock() {
             *e = enabled;
         }
