@@ -127,11 +127,9 @@ const FR: &[(&str, &str)] = &[
     ("Seal the bundle session", "Sceller la session bundle"),
     ("Profile", "Profil"),
     (
-        "Auto (from the app you came from)",
-        "Auto (selon l'app d'où tu viens)",
+        "Clipboard (image + file + path)",
+        "Presse-papiers (image + fichier + chemin)",
     ),
-    ("Friends (image)", "Amis (image)"),
-    ("Agent (file + reference)", "Agent (fichier + référence)"),
     ("Annotate", "Annoter"),
     ("My captures", "Mes captures"),
     ("Settings", "Réglages"),
@@ -153,7 +151,6 @@ const FR: &[(&str, &str)] = &[
     ("Active profile: {}", "Profil actif : {}"),
     ("Bundle session started", "Session bundle démarrée"),
     ("Bundle session sealed", "Session bundle scellée"),
-    ("Reference copied", "Référence copiée"),
     (
         "Capture opened in the editor",
         "Capture ouverte dans l'éditeur",
@@ -198,10 +195,9 @@ const FR: &[(&str, &str)] = &[
     ),
     // hotkeys / profiles
     (
-        "Image copied to the clipboard",
-        "Image copiée dans le presse-papiers",
+        "Image, file and path copied",
+        "Image, fichier et chemin copiés",
     ),
-    ("Reference copied: {}", "Référence copiée : {}"),
     ("Editor: {}", "Éditeur : {}"),
     ("Clipboard: {}", "Presse-papiers : {}"),
     // updates
@@ -347,10 +343,6 @@ const FR: &[(&str, &str)] = &[
         "Recording saved, file copied",
         "Enregistrement sauvé, fichier copié",
     ),
-    (
-        "Recording saved, reference copied",
-        "Enregistrement sauvé, référence copiée",
-    ),
     // bug reports
     ("PixTray: bug report", "PixTray : rapport de bug"),
     (
@@ -470,8 +462,8 @@ const FR: &[(&str, &str)] = &[
         "Le raccourci {} est déjà pris par une autre appli : choisissez-en un autre dans les Réglages",
     ),
     (
-        "The two capture shortcuts must be different",
-        "Les deux raccourcis de capture doivent être différents",
+        "Capture and kill-switch shortcuts must be different",
+        "Les raccourcis capture et coupe-circuit doivent être différents",
     ),
     ("Start with Windows: {}", "Démarrage avec Windows : {}"),
     ("Could not save: {}", "Enregistrement impossible : {}"),
@@ -651,18 +643,10 @@ const FR: &[(&str, &str)] = &[
     ("Naming", "Nommage"),
     ("Variables: {}", "Variables : {}"),
     (
-        "Capture → image on the clipboard",
-        "Capture → image dans le presse-papiers",
-    ),
-    (
-        "Capture → file + reference (agent)",
-        "Capture → fichier + référence (agent)",
+        "Capture → image + file + path on the clipboard",
+        "Capture → image + fichier + chemin dans le presse-papiers",
     ),
     ("Cut agent access", "Couper l'accès des agents"),
-    (
-        "Capture for an agent (file + path)",
-        "Capturer pour un agent (fichier + chemin)",
-    ),
     ("Print Screen", "Impr. écran"),
     (
         "Global shortcuts apply a second after they are saved.",
@@ -678,8 +662,10 @@ const FR: &[(&str, &str)] = &[
         "After-capture profile (tray)",
         "Profil après capture (tray)",
     ),
-    ("Friends: image copied", "Amis : image copiée"),
-    ("Agent: file + reference", "Agent : fichier + référence"),
+    (
+        "Clipboard: image + file + path",
+        "Presse-papiers : image + fichier + chemin",
+    ),
     ("Annotate: opens the editor", "Annoter : ouvre l'éditeur"),
     ("Folder: {}", "Dossier : {}"),
     ("Open the folder", "Ouvrir le dossier"),
@@ -995,7 +981,7 @@ mod tests {
             "Copier ${ids.length} références",
             "Le dossier et <b>ses ${f ? f.count : 0} capture(s)</b> sont supprimés du disque.",
             "${n} sélectionnées",
-            "Appuie sur ${C.shortcuts.capture_copy_image || 'Impr écran'} (image) ou ${C.shortcuts.capture_copy_path || 'Ctrl+Impr écran'} (référence agent).",
+            "Appuie sur ${C.shortcuts.capture || 'Impr écran'} : image + fichier + chemin vont dans le presse-papiers.",
             "Dernière vérification :",
             "Écrire la config de",
             "Copier la commande pour",

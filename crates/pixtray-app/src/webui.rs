@@ -290,7 +290,6 @@ fn state_json(app: &App) -> Value {
         "version": env!("CARGO_PKG_VERSION"),
         "prtsc_snipping": crate::win_ui::print_screen_opens_snipping(),
         "http": ipc_call("mcp.http_status").unwrap_or_else(|_| json!({"state": "unknown"})),
-        "default_agent_apps": pixtray_core::DEFAULT_AGENT_APPS,
         "default_name_pattern": pixtray_capture::DEFAULT_NAME_PATTERN,
         "thumb_host": format!("https://{THUMB_HOST}/"),
         "capture_host": format!("https://{CAPTURE_HOST}/"),
@@ -890,37 +889,28 @@ fn apply_config(app: &App, value: Value) {
     if let Err(e) = pixtray_security::Redactor::new(&cfg.security.redact) {
         return refuse(crate::i18n::tf("Invalid pattern, not saved: {}", &[&e]));
     }
-    for k in [
-        &cfg.shortcuts.capture_copy_image,
-        &cfg.shortcuts.capture_copy_path,
-        &cfg.shortcuts.agent_kill_switch,
-    ] {
+    for k in [&cfg.shortcuts.capture, &cfg.shortcuts.agent_kill_switch] {
         if !k.is_empty() && crate::hotkeys::parse(k).is_none() {
             return refuse(crate::i18n::tf("Invalid shortcut: {}", &[&k]));
         }
     }
-    if cfg.shortcuts.capture_copy_image == cfg.shortcuts.capture_copy_path {
-        return refuse(crate::i18n::t("The two capture shortcuts must be different").to_string());
+    if !cfg.shortcuts.capture.is_empty() && cfg.shortcuts.capture == cfg.shortcuts.agent_kill_switch
+    {
+        return refuse(
+            crate::i18n::t("Capture and kill-switch shortcuts must be different").to_string(),
+        );
     }
     // Issue #2: a changed shortcut that another app holds would silently
     // do nothing. Shortcuts PixTray already holds are not re-tested.
     for (new, old) in [
-        (
-            &cfg.shortcuts.capture_copy_image,
-            &current.shortcuts.capture_copy_image,
-        ),
-        (
-            &cfg.shortcuts.capture_copy_path,
-            &current.shortcuts.capture_copy_path,
-        ),
+        (&cfg.shortcuts.capture, &current.shortcuts.capture),
         (
             &cfg.shortcuts.agent_kill_switch,
             &current.shortcuts.agent_kill_switch,
         ),
     ] {
         let held = [
-            &current.shortcuts.capture_copy_image,
-            &current.shortcuts.capture_copy_path,
+            &current.shortcuts.capture,
             &current.shortcuts.agent_kill_switch,
         ]
         .contains(&new);

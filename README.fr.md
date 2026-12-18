@@ -37,9 +37,7 @@ Capture, annote, range, et laisse ton agent (Claude Code, Codex, Cursor...) voir
 Quand on travaille avec un agent IA, on passe son temps à faire une capture,
 la retrouver, copier son chemin, l'expliquer. PixTray règle ça :
 
-- **`Impr écran`** : l'image va dans le presse-papiers, pour un humain (Discord, mail, chat).
-- **`Ctrl+Impr écran`** : le fichier **et** sa référence (`@C:\...\capture.png`) vont dans le presse-papiers, pour un agent.
-- **Profil Auto** : PixTray devine tout seul. Si tu viens d'un terminal ou d'un IDE, il colle la référence ; sinon, l'image.
+- **`Impr écran`** : l'image, le fichier **et** son chemin vont dans le presse-papiers. Colle dans Discord et c'est l'image ; colle dans un terminal et c'est le chemin (`C:\...\capture.png`). Un seul raccourci, rien à choisir.
 - **MCP** : ton agent peut lui-même lister les fenêtres, capturer celle qu'il faut, lire tes annotations, et même annoter une capture pour te montrer quelque chose.
 
 ## Fonctionnalités

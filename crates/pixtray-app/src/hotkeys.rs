@@ -1,10 +1,11 @@
 //! Global hotkeys and clipboard handoff (H1-H4).
 //!
-//! Two distinct shortcuts (spec): `capture_copy_image` runs the region
-//! overlay and puts the PNG **image** on the clipboard;
-//! `capture_copy_path` runs the same flow, exports the file and puts
-//! the **path** on the clipboard for agents. Bindings come from
-//! `config.toml` (`PrintScreen` / `Ctrl+PrintScreen` by default).
+//! One capture shortcut (spec): `capture` runs the region overlay and
+//! puts **everything** on the clipboard - `PNG`/`CF_DIB` for image
+//! pasters, `CF_HDROP` for file pasters, `CF_UNICODETEXT` (the path) for
+//! terminals. The app pasted into picks the format it supports, so the
+//! same capture lands as an image in Discord and as a path in a CLI.
+//! Binding comes from `config.toml` (`PrintScreen` by default).
 
 #[cfg(target_os = "windows")]
 use global_hotkey::hotkey::{Code, HotKey, Modifiers};
@@ -126,31 +127,6 @@ fn key_code(name: &str) -> Option<Code> {
     })
 }
 
-/// Clipboard modes driven by the two shortcuts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg(target_os = "windows")]
-pub enum ClipMode {
-    /// PNG image pixels on the clipboard (humans paste into chats).
-    Image,
-    /// Exported file path on the clipboard (agent handoff).
-    Path,
-}
-
-/// Copy a captured frame to the clipboard as image pixels.
-#[cfg(target_os = "windows")]
-pub fn copy_image(frame: &Frame) -> Result<(), String> {
-    let pixtray_capture::FrameData::Rgba8(px) = &frame.data else {
-        return Err("clipboard image needs rgba8".into());
-    };
-    let mut cb = arboard::Clipboard::new().map_err(|e| e.to_string())?;
-    cb.set_image(arboard::ImageData {
-        width: frame.w as usize,
-        height: frame.h as usize,
-        bytes: std::borrow::Cow::Borrowed(px.as_slice()),
-    })
-    .map_err(|e| e.to_string())
-}
-
 /// Agent reference formats (H4): how a capture path lands on the
 /// clipboard for agents and scripts.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -229,27 +205,22 @@ pub fn copy_path(path: &std::path::Path, fmt: RefFormat) -> Result<(), String> {
 /// annotation editor (A* section; opens the file meanwhile).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Profile {
-    /// Pick `Agent` or `Amis` from the app you came from (see
-    /// [`Profile::resolve`]). Never reaches [`run_profile`] unresolved.
-    Auto,
-    /// Copy the image: share-friendly default.
+    /// Image + file + path on the same clipboard: the paste target
+    /// picks the format it supports.
     #[default]
-    Amis,
-    /// Copy the file + agent text reference.
-    Agent,
+    Clipboard,
     /// Send the capture to the annotation editor.
     Annoter,
 }
 
 impl Profile {
-    /// Parse a config/menu value; unknown values fall back to `Amis`.
+    /// Parse a config/menu value; the retired `auto`, `amis` and
+    /// `agent` names all map to [`Profile::Clipboard`].
     #[must_use]
     pub fn parse(s: &str) -> Self {
         match s.to_lowercase().as_str() {
-            "auto" => Self::Auto,
-            "agent" => Self::Agent,
             "annoter" | "annotate" => Self::Annoter,
-            _ => Self::Amis,
+            _ => Self::Clipboard,
         }
     }
 
@@ -257,26 +228,8 @@ impl Profile {
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
-            Self::Auto => "auto",
-            Self::Amis => "amis",
-            Self::Agent => "agent",
+            Self::Clipboard => "clipboard",
             Self::Annoter => "annoter",
-        }
-    }
-
-    /// Resolve `Auto`: `Agent` when `came_from` (the executable of the
-    /// window you were in) is a terminal, an IDE or an agent app listed
-    /// in `agent_apps`, `Amis` otherwise. Other profiles are unchanged.
-    #[must_use]
-    pub fn resolve(self, came_from: Option<&str>, agent_apps: &[String]) -> Self {
-        if self != Self::Auto {
-            return self;
-        }
-        let exe = came_from.map_or("", |p| p.rsplit(['\\', '/']).next().unwrap_or(p));
-        if !exe.is_empty() && agent_apps.iter().any(|a| a.eq_ignore_ascii_case(exe)) {
-            Self::Agent
-        } else {
-            Self::Amis
         }
     }
 }
@@ -285,30 +238,26 @@ impl Profile {
 /// by the CLI `capture --profile` and the tray submenu.
 pub fn run_profile(profile: Profile, frame: &Frame, path: &std::path::Path, ref_fmt: RefFormat) {
     match profile {
-        Profile::Auto => {
-            // Callers resolve Auto first; stay share-friendly if not.
-            run_profile(Profile::Amis, frame, path, ref_fmt);
-        }
-        #[cfg(not(target_os = "windows"))]
-        Profile::Amis => {
-            let _ = frame;
-            toast("PixTray", "Clipboard image non supporté hors Windows (MVP)");
-        }
-        #[cfg(target_os = "windows")]
-        Profile::Amis => match copy_image(frame) {
-            Ok(()) => toast_ok(crate::i18n::t("Image copied to the clipboard")),
-            Err(e) => toast("PixTray", &format!("Clipboard : {e}")),
-        },
-        Profile::Agent => {
+        Profile::Clipboard => {
             #[cfg(target_os = "windows")]
-            let r = crate::clipboard_files::copy_file_and_text(&[path], &format_ref(path, ref_fmt));
+            let r = match png_clipboard_bytes(frame, path) {
+                Some(png) => crate::clipboard_files::copy_capture(
+                    frame,
+                    &png,
+                    path,
+                    &format_ref(path, ref_fmt),
+                ),
+                None => {
+                    crate::clipboard_files::copy_file_and_text(&[path], &format_ref(path, ref_fmt))
+                }
+            };
             #[cfg(not(target_os = "windows"))]
             let r: Result<(), String> = {
-                let _ = ref_fmt;
+                let _ = (frame, ref_fmt);
                 Err("clipboard fichiers hors Windows non supporté (MVP)".into())
             };
             match r {
-                Ok(()) => toast_ok(&crate::i18n::tf("Reference copied: {}", &[&path.display()])),
+                Ok(()) => toast_ok(crate::i18n::t("Image, file and path copied")),
                 Err(e) => toast("PixTray", &format!("Clipboard : {e}")),
             }
         }
@@ -319,6 +268,20 @@ pub fn run_profile(profile: Profile, frame: &Frame, path: &std::path::Path, ref_
                 Err(e) => toast("PixTray", &crate::i18n::tf("Editor: {}", &[&e])),
             }
         }
+    }
+}
+
+/// PNG bytes for the `PNG` clipboard format: the exported file itself
+/// when it already is a PNG, a fresh encode otherwise (JPEG export...).
+#[cfg(target_os = "windows")]
+fn png_clipboard_bytes(frame: &Frame, path: &std::path::Path) -> Option<Vec<u8>> {
+    if path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("png"))
+    {
+        std::fs::read(path).ok()
+    } else {
+        pixtray_capture::frame_to_png(frame).ok()
     }
 }
 
@@ -339,15 +302,20 @@ pub fn open_editor(path: &std::path::Path, origin: (i32, i32)) -> Result<(), Str
 /// child process (the tray process already owns the window loop, so an
 /// overlay here could never open), which exports, records the capture in
 /// the history and fills the clipboard; the tray shows a clickable toast.
+/// Follows the configured after-capture profile and routes into the
+/// active bundle session when one runs.
 #[cfg(target_os = "windows")]
-pub(crate) fn run_shortcut(mode: ClipMode) {
-    let profile = match mode {
-        ClipMode::Image => Profile::Amis,
-        ClipMode::Path => Profile::Agent,
-    };
-    let bundle = pixtray_store::default_root()
+pub(crate) fn run_shortcut() {
+    let (profile, bundle) = pixtray_store::default_root()
         .ok()
-        .is_some_and(|r| pixtray_bundle::active(&r).is_some() && mode == ClipMode::Path);
+        .map(|r| {
+            let profile = pixtray_core::ConfigHandle::open(r.join("config.toml"))
+                .ok()
+                .map(|(c, _)| Profile::parse(&c.get().profile.default))
+                .unwrap_or_default();
+            (profile, pixtray_bundle::active(&r).is_some())
+        })
+        .unwrap_or_default();
     crate::tray::cli_capture("region", profile, bundle);
 }
 
@@ -355,8 +323,7 @@ pub(crate) fn run_shortcut(mode: ClipMode) {
 #[cfg(target_os = "windows")]
 #[derive(Clone, Copy, Default)]
 struct Bound {
-    image: Option<HotKey>,
-    path: Option<HotKey>,
+    capture: Option<HotKey>,
     kill: Option<HotKey>,
 }
 
@@ -370,7 +337,7 @@ struct Bound {
 pub struct Hotkeys {
     mgr: GlobalHotKeyManager,
     bound: std::sync::Arc<std::sync::Mutex<Bound>>,
-    applied: Option<[String; 3]>,
+    applied: Option<[String; 2]>,
 }
 
 #[cfg(target_os = "windows")]
@@ -400,10 +367,8 @@ impl Hotkeys {
                         };
                         toast("PixTray", msg);
                     }
-                } else if is(now.image) {
-                    run_shortcut(ClipMode::Image);
-                } else if is(now.path) {
-                    run_shortcut(ClipMode::Path);
+                } else if is(now.capture) {
+                    run_shortcut();
                 }
             }
         });
@@ -414,11 +379,11 @@ impl Hotkeys {
         })
     }
 
-    /// Bind the image, path and kill-switch shortcuts (empty = none).
+    /// Bind the capture and kill-switch shortcuts (empty = none).
     /// Does nothing when they did not change since the last call.
     /// Returns one message per shortcut that could not be registered.
-    pub fn apply(&mut self, image: &str, path: &str, kill: &str) -> Vec<String> {
-        let want = [image.to_string(), path.to_string(), kill.to_string()];
+    pub fn apply(&mut self, capture: &str, kill: &str) -> Vec<String> {
+        let want = [capture.to_string(), kill.to_string()];
         if self.applied.as_ref() == Some(&want) {
             return Vec::new();
         }
@@ -426,7 +391,7 @@ impl Hotkeys {
             .bound
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        for k in [old.image, old.path, old.kill].into_iter().flatten() {
+        for k in [old.capture, old.kill].into_iter().flatten() {
             let _ = self.mgr.unregister(k);
         }
         let mut errors = Vec::new();
@@ -451,8 +416,7 @@ impl Hotkeys {
             }
         };
         let now = Bound {
-            image: bind(image),
-            path: bind(path),
+            capture: bind(capture),
             kill: bind(kill),
         };
         *self
@@ -497,24 +461,14 @@ mod tests {
     }
 
     #[test]
-    fn auto_profile_follows_the_app_you_came_from() {
-        let apps: Vec<String> = pixtray_core::DEFAULT_AGENT_APPS
-            .iter()
-            .map(|s| (*s).to_string())
-            .collect();
-        let r = |p: Option<&str>| Profile::Auto.resolve(p, &apps);
-        assert_eq!(
-            r(Some(r"C:\Program Files\WindowsApps\WindowsTerminal.exe")),
-            Profile::Agent
-        );
-        assert_eq!(r(Some("code.exe")), Profile::Agent);
-        assert_eq!(r(Some(r"C:\x\Discord.exe")), Profile::Amis);
-        assert_eq!(r(None), Profile::Amis);
-        assert_eq!(
-            Profile::Annoter.resolve(Some("code.exe"), &apps),
-            Profile::Annoter
-        );
-        assert_eq!(Profile::parse("auto"), Profile::Auto);
+    fn legacy_profile_names_map_to_clipboard() {
+        for legacy in ["auto", "amis", "agent", "clipboard", "", "other"] {
+            assert_eq!(Profile::parse(legacy), Profile::Clipboard);
+        }
+        assert_eq!(Profile::parse("annoter"), Profile::Annoter);
+        assert_eq!(Profile::parse("Annotate"), Profile::Annoter);
+        assert_eq!(Profile::Clipboard.name(), "clipboard");
+        assert_eq!(Profile::Annoter.name(), "annoter");
     }
 
     #[test]

@@ -329,10 +329,10 @@ pub struct LoggingConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ShortcutsConfig {
-    /// Capture, then put the image on the clipboard.
-    pub capture_copy_image: String,
-    /// Capture, then put the file/bundle path on the clipboard (agent mode).
-    pub capture_copy_path: String,
+    /// Capture, then fill the clipboard with image + file + path (the
+    /// paste target picks the format it supports).
+    #[serde(alias = "capture_copy_image")]
+    pub capture: String,
     /// Clipboard reference format for agent handoff (H4):
     /// `path`, `at`, `uri`, `md`, `wsl`.
     pub agent_ref: String,
@@ -340,46 +340,15 @@ pub struct ShortcutsConfig {
     pub agent_kill_switch: String,
 }
 
-/// Which post-capture pipeline tray captures follow (H2): `amis`
-/// copies the image, `agent` copies the file + text reference,
-/// `annoter` opens the annotation editor.
+/// Which post-capture pipeline tray captures follow (H2): `clipboard`
+/// copies image + file + path, `annoter` opens the annotation editor.
+/// The retired `auto`/`amis`/`agent` names read as `clipboard`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ProfileConfig {
-    /// Active profile name: `auto`, `amis`, `agent` or `annoter`.
+    /// Active profile name: `clipboard` or `annoter`.
     pub default: String,
-    /// `auto` picks `agent` when the app you came from is one of these
-    /// executables (terminals, IDEs, agent apps), `amis` otherwise.
-    /// Matched case-insensitively on the file name.
-    pub auto_agent_apps: Vec<String>,
 }
-
-/// Terminals, editors and agent apps that want a file reference.
-pub const DEFAULT_AGENT_APPS: &[&str] = &[
-    "WindowsTerminal.exe",
-    "wt.exe",
-    "cmd.exe",
-    "powershell.exe",
-    "pwsh.exe",
-    "conhost.exe",
-    "alacritty.exe",
-    "wezterm-gui.exe",
-    "mintty.exe",
-    "Code.exe",
-    "Code - Insiders.exe",
-    "Cursor.exe",
-    "Windsurf.exe",
-    "Antigravity.exe",
-    "Kiro.exe",
-    "Zed.exe",
-    "devenv.exe",
-    "idea64.exe",
-    "pycharm64.exe",
-    "rider64.exe",
-    "webstorm64.exe",
-    "claude.exe",
-    "Codex.exe",
-];
 
 /// Uploads of any kind. There is no telemetry pipeline; this gates any
 /// future user-initiated upload feature and stays off by default.
@@ -423,11 +392,7 @@ impl Default for LoggingConfig {
 impl Default for ProfileConfig {
     fn default() -> Self {
         Self {
-            default: "auto".to_string(),
-            auto_agent_apps: DEFAULT_AGENT_APPS
-                .iter()
-                .map(|s| (*s).to_string())
-                .collect(),
+            default: "clipboard".to_string(),
         }
     }
 }
@@ -435,8 +400,7 @@ impl Default for ProfileConfig {
 impl Default for ShortcutsConfig {
     fn default() -> Self {
         Self {
-            capture_copy_image: "PrintScreen".to_string(),
-            capture_copy_path: "Ctrl+PrintScreen".to_string(),
+            capture: "PrintScreen".to_string(),
             agent_ref: "path".to_string(),
             agent_kill_switch: "Ctrl+Alt+Shift+K".to_string(),
         }

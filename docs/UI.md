@@ -79,10 +79,9 @@ General. Two tests keep it complete: `every_rust_string_is_translated`
     E annotate, Del delete.
 - **Bundles**: list, copy the path, annotate, open.
 - **Settings**: General, Capture, Shortcuts (key recording boxes),
-  After-capture profile (Auto / Friends / Agent / Annotate + "agent"
-  apps), Agents (MCP), Security, Storage, About (updates). Every change
-  applies at once (toast "Saved"); a refused rule is rolled back with a
-  red toast.
+  After-capture profile (Clipboard / Annotate), Agents (MCP), Security,
+  Storage, About (updates). Every change applies at once (toast
+  "Saved"); a refused rule is rolled back with a red toast.
 
 ## Welcome (U2)
 
@@ -90,10 +89,10 @@ On first launch the tray opens the PixTray window with a three-step
 welcome (`general.onboarded` in the config, set when it is finished or
 skipped; About > Show the welcome again):
 
-1. The two shortcuts with their current keys. If Windows sends Print
+1. The capture shortcut with its current key. If Windows sends Print
    Screen to the Snipping Tool (`PrintScreenKeyForSnippingEnabled`), a
    button gives it back (per-user setting, reversible).
-2. The after-capture profile (Auto recommended).
+2. The after-capture profile (Clipboard recommended).
 3. AI agents: off by default, what they can and cannot do, Allow and
    Connect an agent.
 

@@ -245,7 +245,6 @@ fn run_tray(cfg: &pixtray_core::ConfigHandle) -> Result<()> {
         mcp_enabled: bool,
         profile: String,
         data_root: std::path::PathBuf,
-        agent_apps: Vec<String>,
         welcome: bool,
     }
 
@@ -257,21 +256,13 @@ fn run_tray(cfg: &pixtray_core::ConfigHandle) -> Result<()> {
                 return;
             };
             let s = self.cfg.get().shortcuts;
-            let errors = h.apply(
-                &s.capture_copy_image,
-                &s.capture_copy_path,
-                &s.agent_kill_switch,
-            );
+            let errors = h.apply(&s.capture, &s.agent_kill_switch);
             for e in errors {
                 tracing::error!("{e}");
                 hotkeys::toast("PixTray", &e);
             }
             if let Some(t) = &self.tray {
-                t.set_shortcuts(
-                    &s.capture_copy_image,
-                    &s.capture_copy_path,
-                    &s.agent_kill_switch,
-                );
+                t.set_shortcuts(&s.capture, &s.agent_kill_switch);
             }
         }
     }
@@ -283,14 +274,9 @@ fn run_tray(cfg: &pixtray_core::ConfigHandle) -> Result<()> {
                     mcp_enabled: self.mcp_enabled,
                     initial_profile: self.profile.clone(),
                     data_root: self.data_root.clone(),
-                    agent_apps: self.agent_apps.clone(),
                     shortcuts: {
                         let k = self.cfg.get().shortcuts;
-                        [
-                            k.capture_copy_image,
-                            k.capture_copy_path,
-                            k.agent_kill_switch,
-                        ]
+                        [k.capture, k.agent_kill_switch]
                     },
                 };
                 match tray::Tray::new(&ctx) {
@@ -350,7 +336,6 @@ fn run_tray(cfg: &pixtray_core::ConfigHandle) -> Result<()> {
         mcp_enabled: cfg.get().mcp.enabled,
         profile: cfg.get().profile.default.clone(),
         data_root: pixtray_store::default_root().unwrap_or_default(),
-        agent_apps: cfg.get().profile.auto_agent_apps.clone(),
         // Isolated test / demo instances never pop the welcome.
         welcome: !cfg.get().general.onboarded && std::env::var_os("PIXTRAY_INSTANCE").is_none(),
     };
