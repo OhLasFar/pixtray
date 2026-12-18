@@ -4,6 +4,24 @@ Every release of PixTray. Built from the commit history with
 [git-cliff](https://git-cliff.org) (`cliff.toml`); the release notes in
 `docs/release-notes/` tell the same story for people.
 
+## 0.3.0 (2026-12-18)
+
+### Features
+
+- **capture**: One shortcut puts image, file and path on the clipboard
+
+### Fixes
+
+- **deps**: Bump owned_ttf_parser off a yanked release
+
+### Documentation
+
+- **launch**: Registry entry for 0.2.2
+
+### Other
+
+- Merge pull request #60 from OhLasFar/task/unified-clipboard
+
 ## 0.2.2 (2026-12-10)
 
 ### Fixes
@@ -15,6 +33,10 @@ Every release of PixTray. Built from the commit history with
 ### Documentation
 
 - **launch**: Registry entry for 0.2.1
+
+### Build and release
+
+- V0.2.2
 
 ## 0.2.1 (2026-12-10)
 
