@@ -4,6 +4,13 @@ Every release of PixTray. Built from the commit history with
 [git-cliff](https://git-cliff.org) (`cliff.toml`); the release notes in
 `docs/release-notes/` tell the same story for people.
 
+## 0.5.0 (2026-12-20)
+
+### Other
+
+- Add-ons page: live PixPilot control (U7)
+- Merge pull request #65 from OhLasFar/task/u7-pixpilot-settings
+
 ## 0.4.0 (2026-12-20)
 
 ### Features
@@ -17,6 +24,10 @@ Every release of PixTray. Built from the commit history with
 ### Documentation
 
 - **launch**: Registry entry for 0.3.0
+
+### Build and release
+
+- V0.4.0
 
 ### Other
 
