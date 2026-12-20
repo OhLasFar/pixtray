@@ -4,6 +4,25 @@ Every release of PixTray. Built from the commit history with
 [git-cliff](https://git-cliff.org) (`cliff.toml`); the release notes in
 `docs/release-notes/` tell the same story for people.
 
+## 0.4.0 (2026-12-20)
+
+### Features
+
+- **ui**: Add-ons page installs companions (PixPilot) from GitHub
+
+### Fixes
+
+- **ui**: No lingering focus ring on the current nav entry
+
+### Documentation
+
+- **launch**: Registry entry for 0.3.0
+
+### Other
+
+- Merge pull request #62 from OhLasFar/task/nav-focus-ring
+- Merge pull request #64 from OhLasFar/feat/addons-tab
+
 ## 0.3.0 (2026-12-18)
 
 ### Features
@@ -13,14 +32,20 @@ Every release of PixTray. Built from the commit history with
 ### Fixes
 
 - **deps**: Bump owned_ttf_parser off a yanked release
+- **ci**: Give install-action an unzip on windows runners
 
 ### Documentation
 
 - **launch**: Registry entry for 0.2.2
 
+### Build and release
+
+- V0.3.0
+
 ### Other
 
 - Merge pull request #60 from OhLasFar/task/unified-clipboard
+- Merge pull request #61 from OhLasFar/task/release-unzip-fix
 
 ## 0.2.2 (2026-12-10)
 
