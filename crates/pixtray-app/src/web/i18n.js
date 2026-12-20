@@ -130,6 +130,11 @@ const EN = {
   'Raccourcis globaux': 'Global shortcuts', 'Clique une case puis appuie sur la combinaison. Pris en compte au prochain démarrage de PixTray.': 'Click a box, then press the combination. Applied the next time PixTray starts.',
   'Image + fichier + chemin : l’app où tu colles choisit le format.': 'Image + file + path: the app you paste into picks the format.',
   'Couper l’accès des agents': 'Cut agent access', 'Coupe le MCP tout de suite, où que tu sois.': 'Turns MCP off right away, wherever you are.',
+  'Impr. écran ouvre l’Outil Capture': 'Print Screen opens the Snipping Tool',
+  'Windows garde la touche pour sa propre capture : ton raccourci PixTray ne répondra pas. Rends-la à PixTray (réglage Windows, réversible).': 'Windows keeps the key for its own capture: your PixTray shortcut will not answer. Give it to PixTray (a Windows setting, reversible).',
+  'Win+Maj+S reste à Windows': 'Win+Shift+S stays with Windows',
+  'Ce combo appartient à l’Outil Capture : aucune application ne peut s’en emparer. Pour garder le réflexe, remappe-le vers ton raccourci PixTray avec PowerToys Keyboard Manager ou AutoHotkey.': 'That combo belongs to the Snipping Tool: no application can take it over. To keep the reflex, remap it to your PixTray shortcut with PowerToys Keyboard Manager or AutoHotkey.',
+  'Guide de remappage': 'Remap guide',
   'Dans « Mes captures »': 'In “My captures”',
   // profile
   'Profil par défaut': 'Default profile', 'Choisi aussi dans le menu du tray (clic droit > Profil).': 'Also set from the tray menu (right click > Profile).',

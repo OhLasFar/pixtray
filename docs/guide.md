@@ -49,6 +49,24 @@ Windows opens the Snipping Tool on Print Screen, the welcome has a button
 to give the key back (it is Windows' "Use the Print screen key to open
 screen capture" setting).
 
+### `Win+Shift+S`
+
+Muscle memory sends many of us to `Win+Shift+S`, but that combo belongs
+to Windows' Snipping Tool: the shell owns it and `RegisterHotKey` cannot
+take it for another app, so PixTray (or any other app) can never register
+it directly. Two ways to keep the reflex:
+
+- **PowerToys Keyboard Manager** (no code): install
+  [PowerToys](https://learn.microsoft.com/windows/powertoys/), open
+  Keyboard Manager > Remap a shortcut, map `Win+Shift+S` to your PixTray
+  capture shortcut (default `Print Screen`, shown in Settings >
+  Shortcuts). PixTray then fires on `Win+Shift+S`.
+- **AutoHotkey**: the same remap as a script, for example with the
+  default shortcut: `#+s::Send "{PrintScreen}"` (`#` = Win, `+` =
+  Shift), or send whatever you configured in Settings > Shortcuts.
+
+PixTray shows the same hint under Settings > Shortcuts.
+
 ## Capturing
 
 Print Screen dims every screen and shows a bar at the top:
