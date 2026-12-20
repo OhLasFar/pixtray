@@ -424,6 +424,16 @@ enum Msg {
     AddonsInstall {
         id: String,
     },
+    /// Add-ons page: PixPilot's live control state.
+    AddonsPilotState,
+    /// Add-ons page: one PixPilot verb (arm/stop/quit/start/autostart_*).
+    AddonsPilot {
+        action: String,
+    },
+    /// Add-ons page: launch the app's own uninstaller.
+    AddonsUninstall {
+        id: String,
+    },
     AnnotateBundle {
         path: String,
     },
@@ -806,6 +816,26 @@ fn handle(app: &App, msg: Msg) {
                 true,
                 crate::i18n::t("Downloading and installing… the app's installer will open."),
             ),
+            Err(e) => toast(
+                false,
+                &crate::i18n::tf("PixTray (tray) does not answer: {}", &[&e]),
+            ),
+        },
+        Msg::AddonsPilotState => {
+            let s = ipc_call("addons.pilot_state").unwrap_or_else(|_| json!({}));
+            post(&json!({ "type": "pilot_state", "pilot": s }));
+        }
+        Msg::AddonsPilot { action } => {
+            match ipc_call_p("addons.pilot", json!({ "action": action })) {
+                Ok(s) => post(&json!({ "type": "pilot_state", "pilot": s })),
+                Err(e) => toast(
+                    false,
+                    &crate::i18n::tf("PixTray (tray) does not answer: {}", &[&e]),
+                ),
+            }
+        }
+        Msg::AddonsUninstall { id } => match ipc_call_p("addons.uninstall", json!({ "id": id })) {
+            Ok(_) => toast(true, crate::i18n::t("The app's uninstaller is running.")),
             Err(e) => toast(
                 false,
                 &crate::i18n::tf("PixTray (tray) does not answer: {}", &[&e]),

@@ -1038,7 +1038,7 @@ fn run_watch(a: &WatchArgs) -> Result<()> {
 /// Pages of the `PixTray` window (`web/app.html` PAGES), plus the old
 /// settings tab names it still maps (`SETTINGS_ALIASES`). Anything else is
 /// refused instead of opening the gallery (issue #38).
-const UI_PAGES: [&str; 13] = [
+const UI_PAGES: [&str; 14] = [
     "captures",
     "bundles",
     "general",
@@ -1052,6 +1052,7 @@ const UI_PAGES: [&str; 13] = [
     "clipboard",
     "video",
     "history",
+    "addons",
 ];
 
 fn run_ui(page: &str, select: Option<&Path>) -> Result<()> {

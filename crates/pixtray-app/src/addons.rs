@@ -221,14 +221,14 @@ fn state_of(a: &Addon) -> AddonState {
     }
 }
 
-/// `installed` + its version, per app. Only `PixPilot` for now: Inno
-/// `AppId` `{4B2D9C71-6E53-4A1F-9D2C-8F7A5E31B0D6}` (packaging).
+/// `installed` + its version, per app. Only `PixPilot` for now: its Inno
+/// `AppId` is [`PILOT_UNINSTALL_KEY`] (packaging).
 #[cfg(target_os = "windows")]
 fn installed(a: &Addon) -> (bool, String) {
     if a.id != "pixpilot" {
         return (false, String::new());
     }
-    let ver = installed_version("{4B2D9C71-6E53-4A1F-9D2C-8F7A5E31B0D6}_is1");
+    let ver = installed_version(PILOT_UNINSTALL_KEY);
     let exe = std::env::var("LOCALAPPDATA").is_ok_and(|d| {
         std::path::Path::new(&d)
             .join("Programs\\PixPilot\\PixPilot.exe")
@@ -320,6 +320,180 @@ pub fn install_now(id: &str) -> Result<String, String> {
     Ok(format!("{} {}", a.name, rel.version))
 }
 
+// ----------------------------------------------------- control (Win)
+
+/// `PixPilot`'s per-user Inno `AppId` uninstall key (packaging).
+#[cfg(target_os = "windows")]
+const PILOT_UNINSTALL_KEY: &str = "{4B2D9C71-6E53-4A1F-9D2C-8F7A5E31B0D6}_is1";
+
+/// Live state of a companion with a local control contract:
+/// `PixPilot.exe arm | stop | state | quit` plus the `Run` key. `PixPilot`
+/// owns its session file; `PixTray` only ever calls the exe.
+/// Bools: the page renders each flag as its own badge or switch.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(default)]
+#[allow(clippy::struct_excessive_bools)]
+pub struct PilotState {
+    /// The app is present on this machine.
+    pub installed: bool,
+    /// Its tray resident is running.
+    pub running: bool,
+    /// Agent control is armed.
+    pub armed: bool,
+    /// The Ctrl+Alt+F10 emergency stop is registered somewhere.
+    pub hotkey: bool,
+    /// `Run`-key autostart entry present.
+    pub autostart: bool,
+    /// Installed version.
+    pub version: String,
+    /// Ready-to-paste MCP client config with the real exe path.
+    pub mcp_json: String,
+    /// Human message when the last call failed ("" when fine).
+    pub message: String,
+}
+
+/// `PixPilot.exe` under `%LOCALAPPDATA%\Programs\PixPilot` (per-user
+/// Inno install), `None` when absent. `PIXTRAY_PILOT_EXE` overrides the
+/// path for tests and isolated instances (like `PIXTRAY_DATA_DIR`).
+#[cfg(target_os = "windows")]
+fn pilot_exe() -> Option<std::path::PathBuf> {
+    if let Some(p) = std::env::var_os("PIXTRAY_PILOT_EXE") {
+        let exe = std::path::PathBuf::from(p);
+        return exe.is_file().then_some(exe);
+    }
+    let exe = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA")?)
+        .join("Programs")
+        .join("PixPilot")
+        .join("PixPilot.exe");
+    exe.is_file().then_some(exe)
+}
+
+/// The `mcpServers` JSON snippet a client can paste, with the real exe
+/// path (same content the `PixPilot` control window shows).
+#[cfg(target_os = "windows")]
+fn mcp_snippet(exe: &std::path::Path) -> String {
+    let path = exe.display().to_string().replace('\\', "\\\\");
+    format!(
+        "{{\n  \"mcpServers\": {{\n    \"pixpilot\": {{\n      \"command\": \"{path}\",\n      \"args\": [\"mcp\"]\n    }}\n  }}\n}}"
+    )
+}
+
+/// `PixPilot.exe state` + `Run` key + install detection.
+#[cfg(target_os = "windows")]
+pub fn pilot_state() -> PilotState {
+    let (installed, ver) = installed(&list()[0]);
+    let mut s = PilotState {
+        installed,
+        version: ver,
+        autostart: crate::win_ui::run_key_enabled("PixPilot"),
+        ..Default::default()
+    };
+    let Some(exe) = pilot_exe() else {
+        return s;
+    };
+    s.mcp_json = mcp_snippet(&exe);
+    match crate::child(&exe).arg("state").output() {
+        Ok(out) => match serde_json::from_slice::<serde_json::Value>(&out.stdout) {
+            Ok(v) => {
+                let b = |k: &str| {
+                    v.get(k)
+                        .and_then(serde_json::Value::as_bool)
+                        .unwrap_or(false)
+                };
+                s.running = b("running");
+                s.armed = b("armed");
+                s.hotkey = b("hotkey");
+                if let Some(ver) = v.get("version").and_then(serde_json::Value::as_str) {
+                    s.version = ver.to_string();
+                }
+            }
+            Err(_) => s.message = crate::i18n::t("unreadable answer").to_string(),
+        },
+        Err(e) => s.message = crate::i18n::tf("cannot run PixPilot ({})", &[&e]),
+    }
+    s
+}
+
+/// One control verb on the companion's CLI: `arm` / `stop` / `quit`
+/// (answered by the exe), `start` (resident launch), `autostart_on` /
+/// `autostart_off` (the `Run` key). The fresh state comes back.
+#[cfg(target_os = "windows")]
+pub fn pilot_do(action: &str) -> Result<PilotState, String> {
+    let exe = pilot_exe().ok_or_else(|| crate::i18n::t("PixPilot is not installed").to_string())?;
+    match action {
+        "arm" | "stop" | "quit" => {
+            let out = crate::child(&exe)
+                .arg(action)
+                .output()
+                .map_err(|e| crate::i18n::tf("cannot run PixPilot ({})", &[&e]))?;
+            if !out.status.success() {
+                let why = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                return Err(if why.is_empty() {
+                    crate::i18n::tf("PixPilot refused ({})", &[&out.status])
+                } else {
+                    crate::i18n::tf("{} ({})", &[&why, &out.status])
+                });
+            }
+        }
+        "start" => {
+            crate::child(&exe)
+                .spawn()
+                .map_err(|e| crate::i18n::tf("cannot start PixPilot ({})", &[&e]))?;
+            // The resident needs a moment to register its mutex and the
+            // emergency stop before the state refresh reads them.
+            std::thread::sleep(std::time::Duration::from_millis(700));
+        }
+        "autostart_on" | "autostart_off" => {
+            crate::win_ui::set_run_key("PixPilot", action == "autostart_on", &exe)?;
+        }
+        _ => return Err(crate::i18n::t("unknown add-on action").to_string()),
+    }
+    Ok(pilot_state())
+}
+
+/// Launch the app's own Inno uninstaller (it asks for confirmation
+/// itself). `id` from [`list`]; only `pixpilot` exists for now.
+#[cfg(target_os = "windows")]
+pub fn uninstall_now(id: &str) -> Result<(), String> {
+    if id != list()[0].id {
+        return Err(crate::i18n::t("unknown add-on").to_string());
+    }
+    let cmd = reg_sz(PILOT_UNINSTALL_KEY, "UninstallString")
+        .ok_or_else(|| crate::i18n::t("PixPilot is not installed").to_string())?;
+    // `"C:\...\unins000.exe"` possibly followed by arguments: the exe is
+    // the quoted head, or the first token when unquoted.
+    let exe = cmd
+        .strip_prefix('"')
+        .and_then(|rest| rest.split('"').next())
+        .unwrap_or_else(|| cmd.split(' ').next().unwrap_or(&cmd));
+    let path = std::path::PathBuf::from(exe);
+    if !path.is_file() {
+        return Err(crate::i18n::t("the uninstaller is missing").to_string());
+    }
+    crate::child(&path)
+        .spawn()
+        .map_err(|e| crate::i18n::tf("cannot start the uninstaller ({})", &[&e]))?;
+    Ok(())
+}
+
+/// No companion control off Windows.
+#[cfg(not(target_os = "windows"))]
+pub fn pilot_state() -> PilotState {
+    PilotState::default()
+}
+
+/// No companion control off Windows.
+#[cfg(not(target_os = "windows"))]
+pub fn pilot_do(_action: &str) -> Result<PilotState, String> {
+    Err(crate::i18n::t("unsupported on this platform").to_string())
+}
+
+/// No companion control off Windows.
+#[cfg(not(target_os = "windows"))]
+pub fn uninstall_now(_id: &str) -> Result<(), String> {
+    Err(crate::i18n::t("unsupported on this platform").to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -374,6 +548,18 @@ mod tests {
             setup_asset(&list()[0], "0.3.0"),
             "PixPilot-setup-v0.3.0.exe"
         );
+    }
+
+    /// Live: `PixPilot.exe state` contract + registry + `Run` key.
+    /// `cargo test -p pixtray-app --lib addons -- --ignored`
+    #[cfg(target_os = "windows")]
+    #[test]
+    #[ignore = "talks to the installed exe"]
+    fn live_pilot_state() {
+        let s = pilot_state();
+        assert!(s.installed, "{s:?}");
+        assert!(!s.mcp_json.is_empty(), "{s:?}");
+        println!("{s:?}");
     }
 
     /// Live: real GitHub answer + real registry / FS detection.
