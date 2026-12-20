@@ -4,6 +4,13 @@ Every release of PixTray. Built from the commit history with
 [git-cliff](https://git-cliff.org) (`cliff.toml`); the release notes in
 `docs/release-notes/` tell the same story for people.
 
+## 0.5.1 (2026-12-20)
+
+### Other
+
+- Surface the PrtScn warning and the Win+Shift+S remap guide (issue #63)
+- Merge pull request #66 from OhLasFar/fix/win-shift-s
+
 ## 0.5.0 (2026-12-20)
 
 ### Other
