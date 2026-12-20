@@ -502,6 +502,10 @@ fn handle_request(req: &Request, cfg: &pixtray_core::ConfigHandle) -> Response {
             tray::install_addon(&id);
             Response::ok(req.id, json!("installing"))
         }
+        // PixPilot card: live control state + the one-shot CLI verbs
+        // (`PixPilot.exe arm|stop|state|quit` + autostart / uninstall).
+        #[cfg(target_os = "windows")]
+        "addons.pilot_state" | "addons.pilot" | "addons.uninstall" => addons_control(req),
         #[cfg(target_os = "windows")]
         "update.install" => {
             tray::install_update();
@@ -548,6 +552,41 @@ fn handle_request(req: &Request, cfg: &pixtray_core::ConfigHandle) -> Response {
             "UNKNOWN_METHOD",
             format!("unknown method {:?}", req.method),
         ),
+    }
+}
+
+/// Add-ons control verbs: `PixPilot`'s live state, its one-shot CLI
+/// actions and the app's own uninstaller (Windows only).
+#[cfg(target_os = "windows")]
+fn addons_control(req: &Request) -> Response {
+    match req.method.as_str() {
+        "addons.pilot_state" => Response::ok(
+            req.id,
+            serde_json::to_value(addons::pilot_state()).unwrap_or_default(),
+        ),
+        "addons.pilot" => {
+            let action = req
+                .params
+                .get("action")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string();
+            match addons::pilot_do(&action) {
+                Ok(s) => Response::ok(req.id, serde_json::to_value(s).unwrap_or_default()),
+                Err(e) => Response::err(req.id, "PILOT", e),
+            }
+        }
+        _ => {
+            let id = req
+                .params
+                .get("id")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default();
+            match addons::uninstall_now(id) {
+                Ok(()) => Response::ok(req.id, json!("uninstalling")),
+                Err(e) => Response::err(req.id, "UNINSTALL", e),
+            }
+        }
     }
 }
 

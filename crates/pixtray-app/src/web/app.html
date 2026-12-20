@@ -1279,6 +1279,17 @@ RENDER.about = main => {
 };
 // ---------- addons ----------
 let ADDONS = null;
+/** PixPilot live control state (`pilot_state` message). */
+let PILOT = null;
+/** Switch look for a state that is not in PixTray's config: click runs
+ * an `addons_pilot` action instead of `setCfg`. */
+const pilotSw = (on, action, label) => {
+  const s = el('button', 'sw press');
+  s.setAttribute('role', 'switch'); s.setAttribute('aria-label', label);
+  s.setAttribute('aria-checked', String(!!on));
+  s.addEventListener('click', () => send({ type: 'addons_pilot', action }));
+  return s;
+};
 /** "0.3.0" vs "0.10.0": numeric, ignores the v and any -suffix. */
 const verCmp = (a, b) => {
   const p = s => String(s).replace(/^v/i, '').split('-')[0].split('.').map(x => parseInt(x, 10) || 0);
@@ -1292,7 +1303,7 @@ RENDER.addons = main => {
   const c = Card('PixPilot',
     'Le compagnon qui donne des mains à tes agents : PixTray leur montre l\u2019écran, PixPilot peut cliquer, taper et scroller, y compris dans une fenêtre en arrière-plan. Uniquement pendant une session que tu armes toi-même, avec arrêt d\u2019urgence ; les surfaces sensibles restent refusées.',
     Btn('GitHub', 'ghost sm', () => send({ type: 'open_url', url: 'https://github.com/OhLasFar/PixPilot' }), 'open'),
-    Btn('Vérifier', 'outline sm', () => { toast('Vérification…'); send({ type: 'addons_check' }); }, 'check'));
+    Btn('Vérifier', 'outline sm', () => { toast('Vérification…'); send({ type: 'addons_check' }); send({ type: 'addons_pilot_state' }); }, 'check'));
   const b = body(c, true);
   const a = (ADDONS || []).find(x => x.id === 'pixpilot');
   if (!a) {
@@ -1311,6 +1322,30 @@ RENDER.addons = main => {
       else acts.push(Btn('Réinstaller', 'outline sm', () => send({ type: 'addons_install', id: a.id }), 'check'));
     }
     b.appendChild(Row(label, a.message || '', ...acts));
+    // Live control surface: the card becomes PixPilot's settings page
+    // (its own window stays hidden while PixTray exists).
+    if (a.installed) {
+      if (PILOT === null) send({ type: 'addons_pilot_state' });
+      const pp = PILOT || {};
+      b.appendChild(Row('Contrôle agent',
+        pp.hotkey ? 'PixPilot peut cliquer, taper et scroller, y compris en arrière-plan. Arrêt d’urgence : Ctrl+Alt+F10.' : (pp.message || 'Démarre PixPilot d’abord : l’arrêt d’urgence Ctrl+Alt+F10 doit être enregistré pour armer.'),
+        pp.armed ? Badge('bad', 'armé', true) : Badge('muted', 'arrêté', true),
+        pp.armed
+          ? Btn('Désactiver', 'outline sm', () => send({ type: 'addons_pilot', action: 'stop' }), 'x')
+          : Btn('Activer', 'primary sm', () => send({ type: 'addons_pilot', action: 'arm' }), 'bot')));
+      b.appendChild(Row('En cours',
+        pp.running ? 'Le résident PixPilot vit dans le tray, près de l’horloge.' : 'Aucun résident : PixPilot ne tourne pas.',
+        pp.running ? Badge('ok', 'en cours', true) : Badge('muted', 'arrêté', true),
+        pp.running
+          ? Btn('Quitter', 'outline sm', () => send({ type: 'addons_pilot', action: 'quit' }), 'x')
+          : Btn('Démarrer', 'outline sm', () => send({ type: 'addons_pilot', action: 'start' }), 'open')));
+      b.appendChild(Row('Démarrer avec Windows', 'Lance PixPilot à la connexion.',
+        pilotSw(pp.autostart, pp.autostart ? 'autostart_off' : 'autostart_on', 'Démarrer avec Windows')));
+      if (pp.mcp_json) b.appendChild(Row('Config MCP', 'À coller dans la config de ton client MCP.',
+        Btn('Copier', 'outline sm', () => send({ type: 'copy_text', text: pp.mcp_json }), 'copy')));
+      b.appendChild(Row('Désinstaller', 'Retire PixPilot de ce PC ; son désinstallateur demande confirmation.',
+        Btn('Désinstaller', 'danger sm', () => send({ type: 'addons_uninstall', id: 'pixpilot' }), 'trash')));
+    }
   }
   p.appendChild(c);
   p.appendChild(Card('Comment ça marche',
@@ -1481,6 +1516,7 @@ if (wv) wv.addEventListener('message', ev => {
     case 'goto': gotoTarget(m.goto); break;
     case 'update': S.update = m.update; toast(m.update.message || 'OK', m.update.state !== 'error'); if (page === 'about') render(); break;
     case 'addons': ADDONS = m.addons; if (page === 'addons') render(); break;
+    case 'pilot_state': PILOT = m.pilot; if (page === 'addons') render(); break;
     case 'plan': {
       const pre = el('div', 'code'); pre.textContent = m.diff;
       Dialog({ title: 'Écrire la config de ' + m.name, body: `Fichier : <b>${esc(m.path)}</b>` + (m.backup ? `<br>Sauvegarde d\u2019abord : ${esc(m.backup)}` : ''), extra: pre, wide: true, ok: 'Écrire', onOk: () => send({ type: 'write', client: m.client }) });

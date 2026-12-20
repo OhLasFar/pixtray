@@ -221,6 +221,36 @@ const FR: &[(&str, &str)] = &[
         "Downloading and installing… the app's installer will open.",
         "Téléchargement et installation… l’installateur de l’app va s’ouvrir.",
     ),
+    // add-ons: PixPilot live control
+    ("PixPilot is not installed", "PixPilot n'est pas installé"),
+    (
+        "cannot run PixPilot ({})",
+        "impossible de lancer PixPilot ({})",
+    ),
+    (
+        "cannot start PixPilot ({})",
+        "impossible de démarrer PixPilot ({})",
+    ),
+    ("PixPilot refused ({})", "PixPilot a refusé ({})"),
+    ("{} ({})", "{} ({})"),
+    ("unknown add-on action", "action d'extension inconnue"),
+    (
+        "the uninstaller is missing",
+        "le désinstallateur est introuvable",
+    ),
+    (
+        "cannot start the uninstaller ({})",
+        "impossible de lancer le désinstallateur ({})",
+    ),
+    (
+        "The app's uninstaller is running.",
+        "Le désinstallateur de l'app tourne.",
+    ),
+    ("unreadable answer", "réponse illisible"),
+    (
+        "unsupported on this platform",
+        "non pris en charge sur cette plateforme",
+    ),
     ("Installing PixTray {}…", "Installation de PixTray {}…"),
     ("nothing to install", "aucune mise à jour à installer"),
     (
