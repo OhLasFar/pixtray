@@ -58,6 +58,15 @@ const EN = {
   'Ce que les agents ne voient jamais, et la trace de tout ce qu’ils ont vu.': 'What agents never see, and a record of everything they saw.',
   'Combien de temps garder les captures.': 'How long to keep captures.',
   'Clic droit sur l’icône du tray = menu': 'Right click on the tray icon = menu',
+  // add-ons
+  'Applications': 'Apps', 'Extensions': 'Add-ons',
+  'Des compagnons de PixTray, installés directement depuis leurs releases GitHub.': 'PixTray companions, installed straight from their GitHub releases.',
+  'Le compagnon qui donne des mains à tes agents : PixTray leur montre l’écran, PixPilot peut cliquer, taper et scroller, y compris dans une fenêtre en arrière-plan. Uniquement pendant une session que tu armes toi-même, avec arrêt d’urgence ; les surfaces sensibles restent refusées.': 'The companion that gives your agents hands: PixTray shows them the screen, PixPilot can click, type and scroll, including in a background window. Only during a session you arm yourself, with an emergency stop; sensitive surfaces stay refused.',
+  'Comment ça marche': 'How it works',
+  '« Installer » télécharge l’installateur officiel depuis GitHub, vérifie son empreinte SHA-256 avec le SHA256SUMS.txt de la release, puis le lance. Même règle que les mises à jour de PixTray : api.github.com et github.com uniquement, rien sur toi n’est envoyé.': '"Install" downloads the official installer from GitHub, checks its SHA-256 fingerprint against the release\u2019s SHA256SUMS.txt, then runs it. Same rule as PixTray updates: api.github.com and github.com only, nothing about you is sent.',
+  'non installé': 'not installed', 'installé': 'installed', 'installée': 'installed', 'Installé': 'Installed',
+  'Pas encore installé': 'Not installed yet', 'PixTray (tray) ne répond pas.': 'PixTray (tray) is not answering.',
+  'Mettre à jour': 'Update', 'Réinstaller': 'Reinstall', 'Installer': 'Install', 'État': 'Status', 'Vérifier': 'Check',
   'Autoriser les agents IA': 'Allow AI agents', 'Autoriser les agents IA ?': 'Allow AI agents?', 'Autoriser': 'Allow',
   // common
   'Annuler': 'Cancel', 'Supprimer': 'Delete', 'Renommer': 'Rename', 'Créer': 'Create', 'Copier': 'Copy', 'Ajouter': 'Add',
@@ -189,7 +198,7 @@ const RX = [
   [/^Supprimer le dossier (.+) \?$/, 'Delete the folder $1?'], [/^Écrire la config de (.+)$/, 'Write the config of $1'],
   [/^Copier la commande pour (.+)$/, 'Copy the command for $1'], [/^Documentation de (.+)$/, 'Documentation for $1'],
   [/^Appuie sur (.+) : image \+ fichier \+ chemin vont dans le presse-papiers\.$/, 'Press $1: image + file + path go to the clipboard.'],
-  [/^Dernière vérification : (.+)$/, 'Last check: $1'], [/^v(.+) disponible$/, 'v$1 available'], [/^(\d+) masq\.$/, '$1 masked'],
+  [/^Dernière vérification : (.+)$/, 'Last check: $1'], [/^v(.+) disponible$/, 'v$1 available'], [/^v(.+) installée$/, 'v$1 installed'], [/^(\d+) masq\.$/, '$1 masked'],
   [/^Image illisible : (.+)$/, 'Unreadable image: $1'], [/^Étape (\d+)(.*)$/, 'Step $1$2'],
   [/^Prochaine étape : (\d+) · clic = badge, glisser = badge \+ cadre, double-clic = commentaire$/, 'Next step: $1 · click = badge, drag = badge + box, double-click = comment'],
   [/^Étape (\d+) : ce que l'agent doit savoir \(Entrée = valider\)$/, 'Step $1: what the agent should know (Enter = confirm)'],
@@ -203,8 +212,8 @@ const HTML_EN = {
   'Tous les réglages reviennent par défaut, <b>le MCP repasse sur OFF</b>. Les captures restent.': 'Every setting goes back to default, <b>MCP goes back to OFF</b>. Captures stay.',
   '<span class="kbd">Ctrl+A</span> tout · <span class="kbd">Ctrl+C</span> copier · <span class="kbd">Ctrl+Maj+C</span> références · <span class="kbd">F2</span> renommer · <span class="kbd">E</span> annoter · <span class="kbd">Entrée</span> voir · <span class="kbd">Suppr</span> supprimer · <span class="kbd">Échap</span> désélectionner':
     '<span class="kbd">Ctrl+A</span> all · <span class="kbd">Ctrl+C</span> copy · <span class="kbd">Ctrl+Shift+C</span> references · <span class="kbd">F2</span> rename · <span class="kbd">E</span> annotate · <span class="kbd">Enter</span> view · <span class="kbd">Del</span> delete · <span class="kbd">Esc</span> deselect',
-  '<p>Capture d’écran Windows et serveur MCP local pour agents IA : ils voient, ils ne touchent jamais.</p><p>Aucune télémétrie. Tes captures restent sur ce PC ; le seul accès réseau est la vérification des mises à jour sur GitHub (désactivable ci-dessous).</p><p>Licence GPL-3.0-or-later. Polices Figtree, Syne et JetBrains Mono sous SIL OFL 1.1.</p>':
-    '<p>Windows screenshots and a local MCP server for AI agents: they see, they never touch.</p><p>No telemetry. Your captures stay on this PC; the only network access is the update check on GitHub (can be turned off below).</p><p>License GPL-3.0-or-later. Figtree, Syne and JetBrains Mono fonts under SIL OFL 1.1.</p>',
+  '<p>Capture d’écran Windows et serveur MCP local pour agents IA : ils voient, ils ne touchent jamais.</p><p>Aucune télémétrie. Tes captures restent sur ce PC ; le seul accès réseau va sur GitHub (mises à jour et extensions, désactivable ci-dessous).</p><p>Licence GPL-3.0-or-later. Polices Figtree, Syne et JetBrains Mono sous SIL OFL 1.1.</p>':
+    '<p>Windows screenshots and a local MCP server for AI agents: they see, they never touch.</p><p>No telemetry. Your captures stay on this PC; the only network access goes to GitHub (updates and add-ons, can be turned off below).</p><p>License GPL-3.0-or-later. Figtree, Syne and JetBrains Mono fonts under SIL OFL 1.1.</p>',
 };
 const HTML_RX = [
   [/^Le dossier et <b>ses (\d+) capture\(s\)<\/b> sont supprimés du disque\.$/, 'The folder and <b>its $1 capture(s)</b> are deleted from the disk.'],

@@ -608,6 +608,8 @@ const PAGES = [
   { grp: 'Bibliothèque' },
   { id: 'captures', icon: 'img', label: 'Mes captures', eye: 'Bibliothèque', title: 'Mes captures', desc: 'Clic pour sélectionner, Ctrl/Maj pour en prendre plusieurs, glisse sur un dossier pour ranger. Double-clic pour voir en grand.' },
   { id: 'bundles', icon: 'box', label: 'Bundles', eye: 'Bibliothèque', title: 'Bundles', desc: 'Un bundle = un dossier + manifest.json : un seul chemin pour donner plusieurs captures à un agent.' },
+  { grp: 'Applications' },
+  { id: 'addons', icon: 'grid', label: 'Extensions', eye: 'Applications', title: 'Extensions', desc: 'Des compagnons de PixTray, installés directement depuis leurs releases GitHub.' },
   { grp: 'Réglages' },
   { id: 'general', icon: 'gear', label: 'Général', eye: 'Réglages', title: 'Général', desc: 'Démarrage, langue et journal.' },
   { id: 'capture', icon: 'cam', label: 'Capture', eye: 'Réglages', title: 'Capture', desc: 'Format, minuteur, curseur et nommage des fichiers.' },
@@ -1267,13 +1269,52 @@ RENDER.storage = main => {
 RENDER.about = main => {
   const p = Panel(main);
   const c = Card('PixTray ' + S.version); const a = el('div', 'about');
-  a.innerHTML = I18N.html('<p>Capture d\u2019écran Windows et serveur MCP local pour agents IA : ils voient, ils ne touchent jamais.</p><p>Aucune télémétrie. Tes captures restent sur ce PC ; le seul accès réseau est la vérification des mises à jour sur GitHub (désactivable ci-dessous).</p><p>Licence GPL-3.0-or-later. Polices Figtree, Syne et JetBrains Mono sous SIL OFL 1.1.</p>');
+  a.innerHTML = I18N.html('<p>Capture d\u2019écran Windows et serveur MCP local pour agents IA : ils voient, ils ne touchent jamais.</p><p>Aucune télémétrie. Tes captures restent sur ce PC ; le seul accès réseau va sur GitHub (mises à jour et extensions, désactivable ci-dessous).</p><p>Licence GPL-3.0-or-later. Polices Figtree, Syne et JetBrains Mono sous SIL OFL 1.1.</p>');
   const src = el('button', 'linkb', 'Code source'); src.addEventListener('click', () => send({ type: 'open_url', url: 'https://github.com/OhLasFar/pixtray' }));
   const pp = el('p'); pp.appendChild(src); a.appendChild(pp);
   body(c).appendChild(a); p.appendChild(c);
   p.appendChild(UpdateCard());
   const w = Card('Bienvenue', 'Les raccourcis, le profil et les agents en trois écrans.', Btn('Revoir l\u2019accueil', 'outline sm', () => Welcome(), 'info'));
   p.appendChild(w);
+};
+// ---------- addons ----------
+let ADDONS = null;
+/** "0.3.0" vs "0.10.0": numeric, ignores the v and any -suffix. */
+const verCmp = (a, b) => {
+  const p = s => String(s).replace(/^v/i, '').split('-')[0].split('.').map(x => parseInt(x, 10) || 0);
+  const x = p(a), y = p(b);
+  for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0);
+  return 0;
+};
+RENDER.addons = main => {
+  const p = Panel(main);
+  if (ADDONS === null) send({ type: 'addons_check' });
+  const c = Card('PixPilot',
+    'Le compagnon qui donne des mains à tes agents : PixTray leur montre l\u2019écran, PixPilot peut cliquer, taper et scroller, y compris dans une fenêtre en arrière-plan. Uniquement pendant une session que tu armes toi-même, avec arrêt d\u2019urgence ; les surfaces sensibles restent refusées.',
+    Btn('GitHub', 'ghost sm', () => send({ type: 'open_url', url: 'https://github.com/OhLasFar/PixPilot' }), 'open'),
+    Btn('Vérifier', 'outline sm', () => { toast('Vérification…'); send({ type: 'addons_check' }); }, 'check'));
+  const b = body(c, true);
+  const a = (ADDONS || []).find(x => x.id === 'pixpilot');
+  if (!a) {
+    b.appendChild(Row('État', ADDONS === null ? 'Vérification…' : 'PixTray (tray) ne répond pas.', el('span')));
+  } else {
+    const newer = !!a.installed && !!a.latest_version && verCmp(a.latest_version, a.installed_version || '0') > 0;
+    const badge = a.state === 'error' ? Badge('bad', 'erreur', true)
+      : !a.installed ? Badge('muted', 'non installé', true)
+      : newer ? Badge('promo', 'v' + a.latest_version + ' disponible', true)
+      : a.installed_version ? Badge('ok', 'à jour', true) : Badge('muted', 'installé', true);
+    const label = a.installed ? (a.installed_version ? 'v' + a.installed_version + ' installée' : 'Installé') : 'Pas encore installé';
+    const acts = [badge];
+    if (a.latest_version) {
+      if (!a.installed) acts.push(Btn('Installer', 'primary sm', () => send({ type: 'addons_install', id: a.id }), 'check'));
+      else if (newer) acts.push(Btn('Mettre à jour', 'primary sm', () => send({ type: 'addons_install', id: a.id }), 'check'));
+      else acts.push(Btn('Réinstaller', 'outline sm', () => send({ type: 'addons_install', id: a.id }), 'check'));
+    }
+    b.appendChild(Row(label, a.message || '', ...acts));
+  }
+  p.appendChild(c);
+  p.appendChild(Card('Comment ça marche',
+    '« Installer » télécharge l\u2019installateur officiel depuis GitHub, vérifie son empreinte SHA-256 avec le SHA256SUMS.txt de la release, puis le lance. Même règle que les mises à jour de PixTray : api.github.com et github.com uniquement, rien sur toi n\u2019est envoyé.'));
 };
 function UpdateCard() {
   const u = S.update || {}, rel = u.release;
@@ -1439,6 +1480,7 @@ if (wv) wv.addEventListener('message', ev => {
     case 'mics': S.mics = m.list; if (page === 'capture') render(); break;
     case 'goto': gotoTarget(m.goto); break;
     case 'update': S.update = m.update; toast(m.update.message || 'OK', m.update.state !== 'error'); if (page === 'about') render(); break;
+    case 'addons': ADDONS = m.addons; if (page === 'addons') render(); break;
     case 'plan': {
       const pre = el('div', 'code'); pre.textContent = m.diff;
       Dialog({ title: 'Écrire la config de ' + m.name, body: `Fichier : <b>${esc(m.path)}</b>` + (m.backup ? `<br>Sauvegarde d\u2019abord : ${esc(m.backup)}` : ''), extra: pre, wide: true, ok: 'Écrire', onOk: () => send({ type: 'write', client: m.client }) });

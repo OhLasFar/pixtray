@@ -57,6 +57,19 @@ pub fn install_update() {
     });
 }
 
+/// Add-ons page: download + verify + run the app's installer on a
+/// worker (tens of MB), toast the outcome.
+pub fn install_addon(id: &str) {
+    let id = id.to_string();
+    std::thread::spawn(move || match crate::addons::install_now(&id) {
+        Ok(v) => notify(
+            "PixTray",
+            &crate::i18n::tf("Installing {}: its installer is running", &[&v]),
+        ),
+        Err(e) => notify("PixTray", &crate::i18n::tf("Install failed: {}", &[&e])),
+    });
+}
+
 /// Toast for a newly found version, once per version; clicking installs.
 pub fn announce_update(state: &crate::update::UpdateState) {
     let Some(rel) = &state.release else {
