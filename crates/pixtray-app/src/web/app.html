@@ -1067,6 +1067,12 @@ RENDER.shortcuts = main => {
   b.append(Row('Capture', 'Image + fichier + chemin : l\u2019app où tu colles choisit le format.', KeyBox('shortcuts.capture')),
     Row('Couper l\u2019accès des agents', 'Coupe le MCP tout de suite, où que tu sois.', KeyBox('shortcuts.agent_kill_switch')));
   p.appendChild(c);
+  if (S.prtsc_snipping) {
+    p.appendChild(Card('Impr. écran ouvre l’Outil Capture', 'Windows garde la touche pour sa propre capture : ton raccourci PixTray ne répondra pas. Rends-la à PixTray (réglage Windows, réversible).',
+      Btn('Reprendre Impr. écran', 'primary sm', () => send({ type: 'reclaim_prtsc' }), 'key')));
+  }
+  p.appendChild(Card('Win+Maj+S reste à Windows', 'Ce combo appartient à l’Outil Capture : aucune application ne peut s’en emparer. Pour garder le réflexe, remappe-le vers ton raccourci PixTray avec PowerToys Keyboard Manager ou AutoHotkey.',
+    Btn('Guide de remappage', 'outline sm', () => send({ type: 'open_url', url: 'https://github.com/OhLasFar/pixtray/blob/main/docs/guide.md#shortcuts' }), 'key')));
   const c2 = Card('Dans « Mes captures »'); const k = el('div', 'note');
   k.innerHTML = I18N.html('<span class="kbd">Ctrl+A</span> tout · <span class="kbd">Ctrl+C</span> copier · <span class="kbd">Ctrl+Maj+C</span> références · <span class="kbd">F2</span> renommer · <span class="kbd">E</span> annoter · <span class="kbd">Entrée</span> voir · <span class="kbd">Suppr</span> supprimer · <span class="kbd">Échap</span> désélectionner');
   k.style.marginTop = '0'; body(c2).appendChild(k); p.appendChild(c2);

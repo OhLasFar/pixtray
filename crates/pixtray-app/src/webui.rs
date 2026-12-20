@@ -789,6 +789,7 @@ fn handle(app: &App, msg: Msg) {
             // Only links PixTray itself shows (client docs, source,
             // add-on repos).
             let known = url == "https://github.com/OhLasFar/pixtray"
+                || url == "https://github.com/OhLasFar/pixtray/blob/main/docs/guide.md#shortcuts"
                 || crate::addons::list()
                     .iter()
                     .any(|a| url == format!("https://github.com/{}", a.repo))
