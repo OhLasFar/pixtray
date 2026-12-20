@@ -204,6 +204,23 @@ const FR: &[(&str, &str)] = &[
     ("PixTray is up to date.", "PixTray est à jour."),
     ("PixTray {} is available.", "PixTray {} est disponible."),
     ("Could not check ({}).", "Vérification impossible ({})."),
+    // add-ons
+    ("unknown add-on", "extension inconnue"),
+    ("No release of {} yet.", "Pas encore de release de {}."),
+    ("{} {} is available", "{} {} est disponible"),
+    (
+        "the installer is missing from the release",
+        "l’installateur manque dans la release",
+    ),
+    (
+        "Installing {}: its installer is running",
+        "Installation de {} : son installateur tourne",
+    ),
+    ("Install failed: {}", "Installation échouée : {}"),
+    (
+        "Downloading and installing… the app's installer will open.",
+        "Téléchargement et installation… l’installateur de l’app va s’ouvrir.",
+    ),
     ("Installing PixTray {}…", "Installation de PixTray {}…"),
     ("nothing to install", "aucune mise à jour à installer"),
     (

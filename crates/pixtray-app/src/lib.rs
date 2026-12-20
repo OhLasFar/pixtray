@@ -5,6 +5,7 @@
 //! doubles as the single-instance guard), serves requests from the CLI and
 //! MCP helpers, and will host the tray icon and egui windows (ADR-001).
 
+pub mod addons;
 pub mod agent;
 pub mod annot_link;
 pub mod capture;
@@ -484,6 +485,23 @@ fn handle_request(req: &Request, cfg: &pixtray_core::ConfigHandle) -> Response {
             req.id,
             serde_json::to_value(update::check_now()).unwrap_or_default(),
         ),
+        // Add-ons: install companion apps (PixPilot) from their releases.
+        #[cfg(target_os = "windows")]
+        "addons.check" => Response::ok(
+            req.id,
+            serde_json::to_value(addons::check_now()).unwrap_or_default(),
+        ),
+        #[cfg(target_os = "windows")]
+        "addons.install" => {
+            let id = req
+                .params
+                .get("id")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string();
+            tray::install_addon(&id);
+            Response::ok(req.id, json!("installing"))
+        }
         #[cfg(target_os = "windows")]
         "update.install" => {
             tray::install_update();

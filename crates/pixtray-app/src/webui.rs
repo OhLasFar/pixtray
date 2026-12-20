@@ -418,6 +418,12 @@ enum Msg {
     Purge,
     UpdateCheck,
     UpdateInstall,
+    /// Add-ons page: check companion apps' latest releases.
+    AddonsCheck,
+    /// Add-ons page: install one add-on (`id` from `addons::list`).
+    AddonsInstall {
+        id: String,
+    },
     AnnotateBundle {
         path: String,
     },
@@ -770,8 +776,12 @@ fn handle(app: &App, msg: Msg) {
             let _ = std::process::Command::new("explorer").arg(dir).spawn();
         }
         Msg::OpenUrl { url } => {
-            // Only links PixTray itself shows (client docs, source).
+            // Only links PixTray itself shows (client docs, source,
+            // add-on repos).
             let known = url == "https://github.com/OhLasFar/pixtray"
+                || crate::addons::list()
+                    .iter()
+                    .any(|a| url == format!("https://github.com/{}", a.repo))
                 || crate::connect::clients(&app.exe)
                     .iter()
                     .any(|c| c.doc == url);
@@ -786,6 +796,21 @@ fn handle(app: &App, msg: Msg) {
                 .unwrap_or_else(|_| crate::update::check_now());
             post(&json!({ "type": "update", "update": s }));
         }
+        Msg::AddonsCheck => {
+            // Asked through the tray (one place does the network call).
+            let s = ipc_call("addons.check").unwrap_or_else(|_| json!([]));
+            post(&json!({ "type": "addons", "addons": s }));
+        }
+        Msg::AddonsInstall { id } => match ipc_call_p("addons.install", json!({ "id": id })) {
+            Ok(_) => toast(
+                true,
+                crate::i18n::t("Downloading and installing… the app's installer will open."),
+            ),
+            Err(e) => toast(
+                false,
+                &crate::i18n::tf("PixTray (tray) does not answer: {}", &[&e]),
+            ),
+        },
         Msg::UpdateInstall => match ipc_call("update.install") {
             Ok(_) => toast(
                 true,
@@ -839,9 +864,14 @@ fn handle(app: &App, msg: Msg) {
 
 /// One request to the tray app over the local IPC pipe.
 fn ipc_call(method: &str) -> Result<Value, String> {
+    ipc_call_p(method, json!({}))
+}
+
+/// [`ipc_call`] with params.
+fn ipc_call_p(method: &str, params: Value) -> Result<Value, String> {
     let mut conn =
         pixtray_ipc::connect(&pixtray_ipc::endpoint_name()).map_err(|e| e.to_string())?;
-    let resp = pixtray_ipc::call(&mut conn, method, json!({})).map_err(|e| e.to_string())?;
+    let resp = pixtray_ipc::call(&mut conn, method, params).map_err(|e| e.to_string())?;
     resp.result
         .ok_or_else(|| crate::i18n::t("empty answer").to_string())
 }

@@ -38,7 +38,8 @@ pub const REPO: &str = "OhLasFar/pixtray";
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 /// Release asset that replaces the running exe.
 pub const EXE_ASSET: &str = "pixtray.exe";
-const SUMS_ASSET: &str = "SHA256SUMS.txt";
+/// `SHA256SUMS.txt` release asset (add-ons reuse it).
+pub const SUMS_ASSET: &str = "SHA256SUMS.txt";
 /// Ed25519 signature of `SHA256SUMS.txt` (base64), made by the release
 /// workflow with the key in the `RELEASE_SIGNING_KEY` secret.
 const SIG_ASSET: &str = "SHA256SUMS.txt.sig";
@@ -473,7 +474,7 @@ pub fn after_update(pid: u32) {
 /// HTTPS GET through `WinHTTP` (system proxy, TLS by Windows).
 #[cfg(target_os = "windows")]
 #[allow(unsafe_code, clippy::cast_possible_truncation)]
-mod net {
+pub(crate) mod net {
     // SAFETY (whole module): every handle is checked for null before use
     // and closed exactly once by `H::drop`; buffers passed to `WinHTTP`
     // are sized by the lengths given with them.
