@@ -162,6 +162,16 @@ impl Agents {
             tr.target = Some(format!("ocr of capture {capture_id}"));
         }
         let n = out_lines.len();
+        // #67: a small region was magnified for the engine; when it still
+        // finds nothing, tell the agent a larger crop may read better.
+        let note = (n == 0 && pixtray_security::scale::ocr_scale_factor(img.w, img.h) > 1.0).then(
+            || {
+                format!(
+                    "the region is small ({}x{} px) and OCR may still miss small text: retry with a larger crop",
+                    img.w, img.h
+                )
+            },
+        );
         let mut sc = json!({
             "capture_id": capture_id,
             "w": img.w,
@@ -177,9 +187,15 @@ impl Agents {
         if let Some(o) = origin {
             sc["origin"] = o;
         }
+        if let Some(h) = &note {
+            sc["hint"] = json!(h);
+        }
         Ok(answer(
             if n == 0 {
-                "no text found".to_string()
+                match &note {
+                    Some(h) => format!("no text found; {h}"),
+                    None => "no text found".to_string(),
+                }
             } else {
                 format!("{n} line(s) of text (bbox in capture pixels):\n{text}")
             },

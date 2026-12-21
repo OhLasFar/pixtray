@@ -3,9 +3,11 @@
 
 use crate::redact::{BoxF, OcrLine, OcrWord};
 
-/// Recognise text in an RGBA image with the user's OCR languages, at the
-/// image's native resolution. Images wider or taller than the engine's
-/// limit are processed in tiles. Coordinates are in input pixels.
+/// Recognise text in an RGBA image with the user's OCR languages. Images
+/// wider or taller than the engine's limit are processed in tiles, and a
+/// small side under [`crate::scale::OCR_SMALL_SIDE`] is magnified first:
+/// the engine reads ~11 px text poorly (issue #67). Coordinates are in
+/// input pixels either way.
 #[allow(
     clippy::cast_possible_wrap,
     clippy::cast_precision_loss,
@@ -31,6 +33,8 @@ pub fn ocr_languages() -> Vec<String> {
 /// OCR with a given language (`fr`, `en-US`...) or the user's profile
 /// languages when `None`. An uninstalled language is an error that says
 /// how to add it. Lines read twice where tiles overlap are dropped.
+/// Images under [`crate::scale::OCR_SMALL_SIDE`] on a side are magnified
+/// first; returned boxes stay in input pixels.
 #[allow(
     clippy::cast_possible_wrap,
     clippy::cast_precision_loss,
@@ -38,7 +42,31 @@ pub fn ocr_languages() -> Vec<String> {
     clippy::cast_sign_loss
 )]
 pub fn ocr_lang(rgba: &[u8], w: u32, h: u32, lang: Option<&str>) -> Result<Vec<OcrLine>, String> {
-    let lines = ocr_tiles(rgba, w, h, lang)?;
+    // #67: the engine misses the ~11 px text of small regions, so grow
+    // them first (and stay above its 40 px floor), then map boxes back.
+    let f = crate::scale::ocr_scale_factor(w, h);
+    let up = if f > 1.0 {
+        crate::scale::upscale_rgba(rgba, w, h, f)
+    } else {
+        None
+    };
+    let (buf, w, h) = up
+        .as_ref()
+        .map_or((rgba, w, h), |(u, w2, h2)| (u.as_slice(), *w2, *h2));
+    let mut lines = ocr_tiles(buf, w, h, lang)?;
+    if up.is_some() {
+        for line in &mut lines {
+            for word in &mut line.words {
+                let r = &mut word.rect;
+                *r = BoxF {
+                    x: r.x / f,
+                    y: r.y / f,
+                    w: r.w / f,
+                    h: r.h / f,
+                };
+            }
+        }
+    }
     Ok(crate::redact::dedupe_lines(lines))
 }
 

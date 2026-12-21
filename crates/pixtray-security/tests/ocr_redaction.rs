@@ -5,8 +5,8 @@
 #![cfg(target_os = "windows")]
 
 use pixtray_annotate::{Color, Image, RectF, RedactMode, Shape, Style, annotate, redact_regions};
-use pixtray_security::Redactor;
 use pixtray_security::win::ocr;
+use pixtray_security::{OcrLine, Redactor};
 
 fn scene() -> Image {
     let base = Image::filled(900, 220, Color::WHITE);
@@ -38,6 +38,64 @@ fn scene() -> Image {
         ],
     )
     .expect("render")
+}
+
+/// #67: a region under 150 px is magnified before OCR so its small text
+/// still reads; word boxes come back in input pixels, not magnified ones.
+#[test]
+fn small_images_are_magnified_for_ocr() {
+    let base = Image::filled(220, 60, Color::WHITE);
+    let img = annotate(
+        &base,
+        &[pixtray_annotate::Op::Draw {
+            shape: Shape::Text {
+                at: pixtray_annotate::Pt::new(10.0, 12.0),
+                text: "Small crop".into(),
+                size: 20.0,
+                bold: false,
+                bubble: None,
+                outline: None,
+                tail: None,
+            },
+            style: Style {
+                color: Color::BLACK,
+                ..Style::default()
+            },
+        }],
+    )
+    .expect("render");
+    let lines = match ocr(&img.rgba, img.w, img.h) {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!("OCR unavailable on this machine, skipping: {e}");
+            return;
+        }
+    };
+    assert!(!lines.is_empty(), "magnified small image read no text");
+    let text = lines
+        .iter()
+        .map(OcrLine::text)
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(text.to_lowercase().contains("small"), "{text}");
+    let (iw, ih) = (f64::from(img.w), f64::from(img.h));
+    for l in &lines {
+        for w in &l.words {
+            let (x, y, r, b) = (
+                f64::from(w.rect.x),
+                f64::from(w.rect.y),
+                f64::from(w.rect.x + w.rect.w),
+                f64::from(w.rect.y + w.rect.h),
+            );
+            assert!(
+                x >= -0.5 && y >= -0.5 && r <= iw + 0.5 && b <= ih + 0.5,
+                "box outside the input image: {:?} in {}x{}",
+                w.rect,
+                img.w,
+                img.h
+            );
+        }
+    }
 }
 
 #[test]
