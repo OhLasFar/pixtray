@@ -1659,6 +1659,10 @@
           "h": {
             "type": "integer"
           },
+          "hint": {
+            "description": "Why nothing was read and what to try, e.g. a too-small region.",
+            "type": "string"
+          },
           "lines": {
             "items": {
               "properties": {

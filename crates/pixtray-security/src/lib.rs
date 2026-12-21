@@ -6,6 +6,7 @@
 //!
 //! - [`policy`]: window allow/deny lists and blackout geometry (S2)
 //! - [`redact`]: secret detection for text, titles and OCR (S3)
+//! - [`scale`]: small-image magnification before OCR (issue #67)
 //! - [`audit`]: JSONL journal of every agent call (S4)
 //! - [`limits`]: per-client quotas and the path sandbox (S5)
 //! - `win` (Windows): local OCR and UIA password fields (S3)
@@ -14,6 +15,7 @@ pub mod audit;
 pub mod limits;
 pub mod policy;
 pub mod redact;
+pub mod scale;
 #[cfg(target_os = "windows")]
 pub mod win;
 

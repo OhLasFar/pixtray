@@ -496,7 +496,7 @@ pub fn all() -> Vec<ToolDef> {
         ToolDef {
             name: "ocr",
             title: "Read the text on screen",
-            description: "The text of a capture, or of a fresh capture of target, with line boxes (and word boxes with include_words, at most max_words of them: words_truncated says when more were found; on a busy full screen, target a window or a region instead). Much cheaper than an image when you only need to read. Runs locally with Windows OCR; secrets are masked. lang: auto (the user's languages) or a tag such as en, fr, en-US; a language that is not installed returns OCR_LANGUAGE_MISSING with how to add it. Boxes are in capture pixels; with target, origin maps them to the screen.",
+            description: "The text of a capture, or of a fresh capture of target, with line boxes (and word boxes with include_words, at most max_words of them: words_truncated says when more were found; on a busy full screen, target a window or a region instead). Much cheaper than an image when you only need to read. Runs locally with Windows OCR; secrets are masked. lang: auto (the user's languages) or a tag such as en, fr, en-US; a language that is not installed returns OCR_LANGUAGE_MISSING with how to add it. Boxes are in capture pixels; with target, origin maps them to the screen. Minimum region: a side under 150 px is magnified before OCR and can still miss text; when it does (see hint), retry with a larger crop.",
             input: obj(
                 json!({
                     "capture_id": {"type": "string"},
@@ -523,7 +523,8 @@ pub fn all() -> Vec<ToolDef> {
                 "words": {"type": "array", "items": {"type": "object", "properties": {"text": {"type": "string"}, "bbox": rect_schema()}}},
                 "words_truncated": {"type": "boolean"},
                 "masked": {"type": "integer"},
-                "origin": {"type": "object"}
+                "origin": {"type": "object"},
+                "hint": {"type": "string", "description": "Why nothing was read and what to try, e.g. a too-small region."}
             }, "required": ["text", "lines"]})),
             read_only: true,
         },
