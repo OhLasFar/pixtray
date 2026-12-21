@@ -4,7 +4,17 @@ Every release of PixTray. Built from the commit history with
 [git-cliff](https://git-cliff.org) (`cliff.toml`); the release notes in
 `docs/release-notes/` tell the same story for people.
 
+## 0.5.2 (2026-12-21)
+
+### Other
+
+- Magnify small regions before OCR (issue #67) (#68)
+
 ## 0.5.1 (2026-12-20)
+
+### Build and release
+
+- V0.5.1
 
 ### Other
 
@@ -12,6 +22,10 @@ Every release of PixTray. Built from the commit history with
 - Merge pull request #66 from OhLasFar/fix/win-shift-s
 
 ## 0.5.0 (2026-12-20)
+
+### Build and release
+
+- V0.5.0
 
 ### Other
 
