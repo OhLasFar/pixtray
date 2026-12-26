@@ -7,13 +7,13 @@
     "url": "https://github.com/OhLasFar/pixtray",
     "source": "github"
   },
-  "version": "0.5.2",
+  "version": "0.6.0",
   "packages": [
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/OhLasFar/pixtray/releases/download/v0.5.2/pixtray-mcp-v0.5.2-windows-x64.mcpb",
-      "version": "0.5.2",
-      "fileSha256": "9b13851f7880dbfdde93a04522da3e5bd3d8caf628a5cd5371899a1dd1691344",
+      "identifier": "https://github.com/OhLasFar/pixtray/releases/download/v0.6.0/pixtray-mcp-v0.6.0-windows-x64.mcpb",
+      "version": "0.6.0",
+      "fileSha256": "7aaa36422464a8463b2a32648697cfd2c63d09a65b80ef75df657830c81f53c8",
       "transport": {
         "type": "stdio"
       }
