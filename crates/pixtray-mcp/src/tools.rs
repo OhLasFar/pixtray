@@ -241,7 +241,7 @@ pub fn all() -> Vec<ToolDef> {
         ToolDef {
             name: "focus_window",
             title: "Bring a window to the front",
-            description: "Bring a window to the foreground (restoring it if minimized) so it can be captured. The user is asked to confirm unless they allowed it permanently for you. Returns previous_window_id for restore_focus. Never clicks or types.",
+            description: "Bring a window to the foreground (restoring it if minimized) so it can be captured. The user is asked to confirm unless they allowed it permanently for you or set security.confirm.bypass_all (auto-approves every prompt). Returns previous_window_id for restore_focus. Never clicks or types.",
             input: {
                 let mut p = window_ref_props();
                 p["restore_if_minimized"] = json!({"type": "boolean", "default": true});
@@ -531,7 +531,7 @@ pub fn all() -> Vec<ToolDef> {
         ToolDef {
             name: "start_recording",
             title: "Start recording the screen",
-            description: "Record a short interaction (GIF or MP4) of a screen, region or window, so you can then look at its key frames with extract_frames. The user confirms first and sees a pink frame with a Stop button the whole time (they can end it). Windows hidden from agents are blacked out in the file. Returns recording_id; call stop_recording when the interaction is over (it also stops by itself after max_duration_s). One recording at a time.",
+            description: "Record a short interaction (GIF or MP4) of a screen, region or window, so you can then look at its key frames with extract_frames. The user confirms first (auto-approved when security.confirm.bypass_all is set) and sees a pink frame with a Stop button the whole time (they can end it). Windows hidden from agents are blacked out in the file. Returns recording_id; call stop_recording when the interaction is over (it also stops by itself after max_duration_s). One recording at a time.",
             input: obj(
                 json!({
                     "target": {
@@ -545,7 +545,7 @@ pub fn all() -> Vec<ToolDef> {
                     },
                     "format": {"type": "string", "enum": ["gif", "mp4"], "default": "gif"},
                     "max_duration_s": {"type": "integer", "minimum": 1, "maximum": 120, "default": 30, "description": "GIF at most 60."},
-                    "audio": {"type": "boolean", "default": false, "description": "MP4 only: also record the microphone the user chose in PixTray > Recording. The user is asked separately for sound; refused when no microphone is set."}
+                    "audio": {"type": "boolean", "default": false, "description": "MP4 only: also record the microphone the user chose in PixTray > Recording. The user is asked separately for sound (auto-approved by security.confirm.bypass_all); refused when no microphone is set."}
                 }),
                 &["target"],
             ),
@@ -604,7 +604,7 @@ pub fn all() -> Vec<ToolDef> {
         ToolDef {
             name: "report_bug",
             title: "Prepare a PixTray bug report",
-            description: "When PixTray itself misbehaves (a tool errors, hangs or returns something wrong), prepare a GitHub issue for its maintainers. The user is asked first and sees what the report holds. Give your agent name and model so the maintainers know which agent found it. Returns a title and an English Markdown body with your description, your agent and model, PixTray and system versions, the last agent calls and recent log lines with secrets masked. PixTray sends nothing: show the report to the user and, with their OK, file it with the returned gh command (body on stdin) or let them open the returned URL. Reports must be in English.",
+            description: "When PixTray itself misbehaves (a tool errors, hangs or returns something wrong), prepare a GitHub issue for its maintainers. The user is asked first (auto-approved by security.confirm.bypass_all) and sees what the report holds. Give your agent name and model so the maintainers know which agent found it. Returns a title and an English Markdown body with your description, your agent and model, PixTray and system versions, the last agent calls and recent log lines with secrets masked. PixTray sends nothing: show the report to the user and, with their OK, file it with the returned gh command (body on stdin) or let them open the returned URL. Reports must be in English.",
             input: obj(
                 json!({
                     "title": {"type": "string", "maxLength": 120, "description": "Short English summary, e.g. \"capture fails on a second monitor\""},

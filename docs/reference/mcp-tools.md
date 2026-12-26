@@ -187,7 +187,7 @@ Example `tools/call` params:
 
 **Bring a window to the front**
 
-Bring a window to the foreground (restoring it if minimized) so it can be captured. The user is asked to confirm unless they allowed it permanently for you. Returns previous_window_id for restore_focus. Never clicks or types.
+Bring a window to the foreground (restoring it if minimized) so it can be captured. The user is asked to confirm unless they allowed it permanently for you or set security.confirm.bypass_all (auto-approves every prompt). Returns previous_window_id for restore_focus. Never clicks or types.
 
 | Argument | Type | Default | Details |
 |---|---|---|---|
@@ -584,11 +584,11 @@ Example `tools/call` params:
 
 **Start recording the screen**
 
-Record a short interaction (GIF or MP4) of a screen, region or window, so you can then look at its key frames with extract_frames. The user confirms first and sees a pink frame with a Stop button the whole time (they can end it). Windows hidden from agents are blacked out in the file. Returns recording_id; call stop_recording when the interaction is over (it also stops by itself after max_duration_s). One recording at a time.
+Record a short interaction (GIF or MP4) of a screen, region or window, so you can then look at its key frames with extract_frames. The user confirms first (auto-approved when security.confirm.bypass_all is set) and sees a pink frame with a Stop button the whole time (they can end it). Windows hidden from agents are blacked out in the file. Returns recording_id; call stop_recording when the interaction is over (it also stops by itself after max_duration_s). One recording at a time.
 
 | Argument | Type | Default | Details |
 |---|---|---|---|
-| `audio` | boolean | `false` | MP4 only: also record the microphone the user chose in PixTray > Recording. The user is asked separately for sound; refused when no microphone is set. |
+| `audio` | boolean | `false` | MP4 only: also record the microphone the user chose in PixTray > Recording. The user is asked separately for sound (auto-approved by security.confirm.bypass_all); refused when no microphone is set. |
 | `format` | string | `"gif"` | One of `gif`, `mp4`. |
 | `max_duration_s` | integer | `30` | GIF at most 60. 1 to 120. |
 | `target` (required) | object (see shapes) |  | What to record (same shapes as capture). `type`: `screen`, `region`, `window`, `focused_window`. |
@@ -672,7 +672,7 @@ Example `tools/call` params:
 
 **Prepare a PixTray bug report** · read-only
 
-When PixTray itself misbehaves (a tool errors, hangs or returns something wrong), prepare a GitHub issue for its maintainers. The user is asked first and sees what the report holds. Give your agent name and model so the maintainers know which agent found it. Returns a title and an English Markdown body with your description, your agent and model, PixTray and system versions, the last agent calls and recent log lines with secrets masked. PixTray sends nothing: show the report to the user and, with their OK, file it with the returned gh command (body on stdin) or let them open the returned URL. Reports must be in English.
+When PixTray itself misbehaves (a tool errors, hangs or returns something wrong), prepare a GitHub issue for its maintainers. The user is asked first (auto-approved by security.confirm.bypass_all) and sees what the report holds. Give your agent name and model so the maintainers know which agent found it. Returns a title and an English Markdown body with your description, your agent and model, PixTray and system versions, the last agent calls and recent log lines with secrets masked. PixTray sends nothing: show the report to the user and, with their OK, file it with the returned gh command (body on stdin) or let them open the returned URL. Reports must be in English.
 
 | Argument | Type | Default | Details |
 |---|---|---|---|

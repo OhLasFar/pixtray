@@ -751,6 +751,14 @@ const FR: &[(&str, &str)] = &[
     ),
     ("Full-screen capture", "Capture de l'écran entier"),
     (
+        "Bypass all agent permission prompts",
+        "Ignorer toutes les demandes d'autorisation de l'agent",
+    ),
+    (
+        "Agents act without asking; still logged and masked, deny lists still apply.",
+        "Les agents agissent sans demander ; journal et masquage toujours actifs, listes de blocage appliquées.",
+    ),
+    (
         "Notify on every agent capture",
         "Notification à chaque capture d'un agent",
     ),
