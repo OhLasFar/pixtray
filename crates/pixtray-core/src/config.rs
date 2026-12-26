@@ -219,6 +219,7 @@ pub struct ZoneRule {
 }
 
 /// Which agent actions need an explicit user click (S4).
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ConfirmConfig {
@@ -230,6 +231,10 @@ pub struct ConfirmConfig {
     pub full_screen: bool,
     /// Clients the user answered "always" for (`client:action`).
     pub always: Vec<String>,
+    /// Auto-approve every consent prompt: `PixTray` never asks, it just
+    /// does it. Deny lists, masking and quotas still apply; only the
+    /// dialogs are skipped. Off by default.
+    pub bypass_all: bool,
 }
 
 impl Default for SecurityConfig {
@@ -269,6 +274,7 @@ impl Default for ConfirmConfig {
             focus: true,
             full_screen: false,
             always: Vec::new(),
+            bypass_all: false,
         }
     }
 }
@@ -675,6 +681,10 @@ mod tests {
         assert!(!cfg.mcp.enabled, "MCP must default OFF");
         assert!(!cfg.mcp.http.enabled, "MCP HTTP must default OFF");
         assert!(!cfg.upload.enabled, "upload must default OFF");
+        assert!(
+            !cfg.security.confirm.bypass_all,
+            "consent bypass must default OFF"
+        );
         assert_eq!(cfg.mcp.http.bind, "127.0.0.1");
     }
 

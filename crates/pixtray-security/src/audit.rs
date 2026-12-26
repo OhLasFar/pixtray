@@ -38,6 +38,11 @@ pub struct AuditEntry {
     /// Regions masked before the agent saw the image.
     #[serde(default)]
     pub redactions_count: u32,
+    /// Consent prompts `security.confirm.bypass_all` auto-approved
+    /// during this call (their `client:action` keys). Empty when the
+    /// user was really asked or no prompt was needed.
+    #[serde(default)]
+    pub bypassed_consents: Vec<String>,
 }
 
 /// Append-only journal, safe to share between threads.

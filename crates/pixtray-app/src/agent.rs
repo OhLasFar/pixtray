@@ -5,6 +5,8 @@
 //! confirmation -> tool-specific policy (deny/allow lists, quotas,
 //! confirmations) -> capture -> masking -> audit. Agents get eyes, never
 //! hands: nothing in this module clicks, types or moves the mouse.
+//! `security.confirm.bypass_all` turns every confirmation into an
+//! automatic approval; the audit entry then lists the bypassed prompts.
 
 // Pixel geometry is bounded by screen sizes (< 2^24), so these casts are
 // exact; tool helpers keep uniform `Result` signatures for dispatch.
@@ -58,6 +60,11 @@ thread_local! {
     /// reported it (named pipe client id, `SO_PEERCRED`). For a stdio agent
     /// this is the `pixtray mcp` process the agent started (issue #45).
     static PEER_PID: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
+    /// Consent prompts `security.confirm.bypass_all` auto-approved on
+    /// this thread during the call being served: the audit entry lists
+    /// them, so a bypass never reads as a user click.
+    static CONSENT_BYPASSED: std::cell::RefCell<Vec<String>> =
+        const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// Mark the IPC connection the current thread serves.
@@ -260,6 +267,7 @@ impl Agents {
         let res = self
             .dispatch(&client, &tool, &args, &mut trace)
             .map(fit_budget);
+        let bypassed = CONSENT_BYPASSED.with(std::cell::RefCell::take);
         let (result, bytes) = match &res {
             Ok(v) => ("ok".to_string(), v.to_string().len() as u64),
             Err(e) => (e.code.to_string(), 0),
@@ -281,6 +289,7 @@ impl Agents {
             result,
             bytes: bytes.max(trace.bytes),
             redactions_count: trace.redactions,
+            bypassed_consents: bypassed,
         });
         if let Err(e) = logged {
             // Never silent (SEC-10): the call went through unaudited.
@@ -362,6 +371,13 @@ impl Agents {
         text: &str,
         buttons: [&str; 2],
     ) -> Result<(), ToolError> {
+        // The user turned every prompt off: approve like an "always"
+        // answer, without a dialog. Deny lists, masking and quotas are
+        // policy, not prompts; they still apply (SEC-02/03/05).
+        if cfg.security.confirm.bypass_all {
+            CONSENT_BYPASSED.with(|b| b.borrow_mut().push(key.to_string()));
+            return Ok(());
+        }
         let conn = CONNECTION.with(std::cell::Cell::get);
         if Self::always(cfg, key)
             || self
@@ -1432,6 +1448,63 @@ mod tests {
             a.rate_check("x", &cfg).map_err(|e| e.code),
             Err("RATE_LIMITED")
         );
+    }
+
+    /// `bypass_all` skips every prompt, writes no "always" grant and
+    /// beats a refusal that stuck; the audit names what it skipped (S4).
+    #[test]
+    fn bypass_all_auto_approves_and_the_audit_says_so() {
+        let (dir, a) = hub(true);
+        let mut c = a.cfg.get();
+        c.security.confirm.new_client = true;
+        c.security.confirm.bypass_all = true;
+        a.cfg.save(&c).expect("save");
+        // A refusal sticks the key for a minute; bypass is evaluated
+        // first and must not be blocked by it.
+        a.session_denied
+            .lock()
+            .expect("denied")
+            .push(("t:connect".to_string(), Instant::now()));
+        let v = a
+            .call(&json!({"client": "t", "tool": "bundle_list", "args": {}}))
+            .expect("bypassed call");
+        assert_eq!(v["structured"]["bundles"], json!([]));
+        // Nobody answered "always": no permanent grant was written.
+        assert!(a.cfg.get().security.confirm.always.is_empty());
+        let log = AuditLog::new(&dir.path().join("audit")).recent(5);
+        assert_eq!(log.len(), 1);
+        assert_eq!(log[0].result, "ok");
+        assert_eq!(log[0].bypassed_consents, ["t:connect".to_string()]);
+    }
+
+    /// Deny lists are policy, not prompts: bypass never lifts them.
+    #[test]
+    fn bypass_all_never_lifts_a_deny() {
+        let (dir, a) = hub(true);
+        let mut c = a.cfg.get();
+        c.security.confirm.new_client = true;
+        c.security.confirm.bypass_all = true;
+        c.security.deny_processes = vec!["secret-app.exe".into()];
+        a.cfg.save(&c).expect("save");
+        let id = a
+            .store()
+            .expect("store")
+            .insert_capture(&pixtray_store::NewCapture {
+                kind: pixtray_store::CaptureKind::Image,
+                path: dir.path().join("captures").join("x.png"),
+                window_process: Some("secret-app.exe".into()),
+                ..Default::default()
+            })
+            .expect("insert");
+        let e = a
+            .call(&json!({"client": "t", "tool": "get_capture", "args": {"capture_id": id}}))
+            .expect_err("denied");
+        assert_eq!(e.code, "DENIED_BY_POLICY");
+        // The connect prompt was bypassed, then the deny list won.
+        let log = AuditLog::new(&dir.path().join("audit")).recent(5);
+        assert_eq!(log.len(), 1);
+        assert_eq!(log[0].result, "DENIED_BY_POLICY");
+        assert_eq!(log[0].bypassed_consents, ["t:connect".to_string()]);
     }
 }
 

@@ -369,6 +369,7 @@ impl Agents {
             },
             bytes: tr.bytes,
             redactions_count: tr.redactions,
+            bypassed_consents: Vec::new(),
         });
         res
     }
