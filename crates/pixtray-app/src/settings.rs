@@ -81,7 +81,7 @@ mod imp {
         (Tab::Bundles, "bundle session dossier folder"),
         (
             Tab::Agents,
-            "mcp agent claude codex cursor gemini grok connecter tester confirmation quota http connect test",
+            "mcp agent claude codex cursor gemini grok connecter tester confirmation quota http connect test ignorer bypass",
         ),
         (
             Tab::Security,
@@ -519,6 +519,13 @@ mod imp {
             ui.checkbox(&mut cf.new_client, t("First contact from a new client"));
             ui.checkbox(&mut cf.focus, t("Bring to front (focus_window)"));
             ui.checkbox(&mut cf.full_screen, t("Full-screen capture"));
+            ui.checkbox(&mut cf.bypass_all, t("Bypass all agent permission prompts"));
+            if cf.bypass_all {
+                ui.colored_label(
+                    egui::Color32::from_rgb(230, 120, 0),
+                    t("Agents act without asking; still logged and masked, deny lists still apply."),
+                );
+            }
             ui.checkbox(
                 &mut self.cfg.security.notify_agent_captures,
                 t("Notify on every agent capture"),

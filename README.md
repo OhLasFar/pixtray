@@ -150,7 +150,9 @@ record the screen (after your OK, with a visible frame).
   real protection. If a check cannot run, nothing is shared.
 - Confirmations (new client, bring to front, whole screen), per-client
   quotas, an **audit log** of every call, and `Ctrl+Alt+Shift+K` to cut
-  agents off at once.
+  agents off at once. `security.confirm.bypass_all` (Settings > Agents)
+  auto-approves every prompt: agents act without asking, still logged
+  and masked.
 - **No telemetry.** PixTray itself sends nothing anywhere. The only
   network access is the GitHub update check, once a day, can be turned
   off, and sends nothing about you; updates are installed only if the

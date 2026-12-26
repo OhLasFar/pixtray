@@ -243,7 +243,10 @@ rebuild > look" needs no script.
   numbers, IBANs, password fields, and text found by local OCR.
 - Confirmations for bringing a window to the front, recording the
   screen and (optionally) full-screen captures; "Always" is remembered
-  per agent.
+  per agent. Settings > Agents > **Bypass all agent permission prompts**
+  (`security.confirm.bypass_all`) auto-approves every prompt instead:
+  the agent acts without asking, still logged and masked, and the deny
+  lists still apply.
 - A visible sign during agent captures (red dot in the tray icon, a
   toast), quotas, and an audit log of every call (Settings > Security).
 - No telemetry. The only network call is the daily update check on

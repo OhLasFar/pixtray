@@ -1137,8 +1137,10 @@ RENDER.agents = main => {
   const c3 = Card('Confirmations et limites'); const t3 = el('div', 'tiles');
   t3.append(Tile('security.confirm.new_client', 'Nouveau client', 'Demander la première fois qu\u2019un agent se connecte.'),
     Tile('security.confirm.focus', 'Mise au premier plan', 'Demander avant qu\u2019un agent change de fenêtre.'),
-    Tile('security.confirm.full_screen', 'Écran entier', 'Demander avant une capture de tout l\u2019écran.'));
+    Tile('security.confirm.full_screen', 'Écran entier', 'Demander avant une capture de tout l\u2019écran.'),
+    Tile('security.confirm.bypass_all', 'Ignorer toutes les demandes d\u2019autorisation de l\u2019agent', 'Chaque demande est approuvée automatiquement.', (next, go2) => { go2(); render(); }));
   body(c3).appendChild(t3);
+  if (C.security.confirm.bypass_all) { const bw = el('div', 'note'); bw.appendChild(Badge('warn', 'attention')); bw.append(' L\u2019agent agit sans demander ; le journal, le masquage et les listes de blocage s\u2019appliquent toujours.'); body(c3).appendChild(bw); }
   const lim = el('div'); lim.appendChild(Row('Captures par minute et par client', '0 = illimité.', Num('security.captures_per_minute', 0, 120, '/min'))); lim.firstChild.style.padding = '14px 0 0'; lim.firstChild.style.borderTop = '0';
   body(c3).appendChild(lim); p.appendChild(c3);
 

@@ -219,6 +219,7 @@ pub struct ZoneRule {
 }
 
 /// Which agent actions need an explicit user click (S4).
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ConfirmConfig {
@@ -228,6 +229,10 @@ pub struct ConfirmConfig {
     pub focus: bool,
     /// Whole-screen captures by an agent.
     pub full_screen: bool,
+    /// Auto-approve every agent permission prompt: agents act without
+    /// asking (still logged and masked; deny lists still apply). Off by
+    /// default.
+    pub bypass_all: bool,
     /// Clients the user answered "always" for (`client:action`).
     pub always: Vec<String>,
 }
@@ -268,6 +273,7 @@ impl Default for ConfirmConfig {
             new_client: true,
             focus: true,
             full_screen: false,
+            bypass_all: false,
             always: Vec::new(),
         }
     }
