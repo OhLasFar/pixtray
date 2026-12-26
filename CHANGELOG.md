@@ -4,7 +4,19 @@ Every release of PixTray. Built from the commit history with
 [git-cliff](https://git-cliff.org) (`cliff.toml`); the release notes in
 `docs/release-notes/` tell the same story for people.
 
+## 0.6.0 (2026-12-26)
+
+### Other
+
+- Point server.json at v0.5.2
+- Add security.confirm.bypass_all to auto-approve every consent prompt (#69)
+- Settings UI and docs for security.confirm.bypass_all (#70)
+
 ## 0.5.2 (2026-12-21)
+
+### Build and release
+
+- V0.5.2
 
 ### Other
 
