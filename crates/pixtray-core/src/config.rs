@@ -229,12 +229,12 @@ pub struct ConfirmConfig {
     pub focus: bool,
     /// Whole-screen captures by an agent.
     pub full_screen: bool,
-    /// Auto-approve every agent permission prompt: agents act without
-    /// asking (still logged and masked; deny lists still apply). Off by
-    /// default.
-    pub bypass_all: bool,
     /// Clients the user answered "always" for (`client:action`).
     pub always: Vec<String>,
+    /// Auto-approve every consent prompt: `PixTray` never asks, it just
+    /// does it. Deny lists, masking and quotas still apply; only the
+    /// dialogs are skipped. Off by default.
+    pub bypass_all: bool,
 }
 
 impl Default for SecurityConfig {
@@ -273,8 +273,8 @@ impl Default for ConfirmConfig {
             new_client: true,
             focus: true,
             full_screen: false,
-            bypass_all: false,
             always: Vec::new(),
+            bypass_all: false,
         }
     }
 }
@@ -681,6 +681,10 @@ mod tests {
         assert!(!cfg.mcp.enabled, "MCP must default OFF");
         assert!(!cfg.mcp.http.enabled, "MCP HTTP must default OFF");
         assert!(!cfg.upload.enabled, "upload must default OFF");
+        assert!(
+            !cfg.security.confirm.bypass_all,
+            "consent bypass must default OFF"
+        );
         assert_eq!(cfg.mcp.http.bind, "127.0.0.1");
     }
 
